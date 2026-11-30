@@ -106,3 +106,53 @@ export interface QuizAttempt {
   fecha: string;
   answers: Record<string, number>;
 }
+
+export type ProjectRubricBlock = 'teoria' | 'practica';
+
+export interface ProjectRubricCriterion {
+  id: string;
+  bloque: ProjectRubricBlock;
+  titulo: string;
+  descripcion: string;
+  maxPuntos: number;
+  obtenidos: number;
+  motivoDescuento: string;
+}
+
+export interface MoodleEvidenceSnapshot {
+  clasesCompletadas: number;
+  totalClases: number;
+  cuestionariosHechos: number;
+  promedioCuestionarios: number | null;
+  laboratorioPhishing: boolean;
+  mensajesForo: number;
+  tareasEntregadas: number;
+}
+
+export interface UploadControlConfig {
+  abierta: boolean;
+  fechaLimite: string;
+}
+
+export interface FinalProjectSubmission {
+  id: string;
+  curso_id: string | number;
+  grupo: string;
+  equipo: string;
+  integrantes: string;
+  subido_por?: string;
+  comentario?: string;
+  archivo_id?: string;
+  archivo_nombre: string;
+  archivo_url: string;
+  archivo_tipo: string;
+  archivo_tamano: string;
+  evidencia_moodle: MoodleEvidenceSnapshot;
+  fecha: string;
+  estado: 'Enviado para calificar' | 'Calificado';
+  nota_teoria?: number;
+  nota_practica?: number;
+  nota_total?: number;
+  clave?: ProjectRubricCriterion[];
+  retroalimentacion?: string;
+}

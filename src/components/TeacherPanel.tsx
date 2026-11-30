@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PlusCircle,
   CheckCircle2,
@@ -15,12 +15,28 @@ import {
   ClipboardList,
   Link as LinkIcon,
   ShieldCheck,
+  Award,
+  ExternalLink,
+  Users,
+  Lock,
+  Unlock,
+  Trash2,
+  CalendarClock,
 } from 'lucide-react';
-import { UPGRADED_APPS_SCRIPT_CODE } from '../data/cybersecurityCourse';
 import {
+  FINAL_PROJECT_CLAVE_BASE,
+  STUDENT_GROUPS,
+  UPGRADED_APPS_SCRIPT_CODE,
+} from '../data/cybersecurityCourse';
+import {
+  clearAllFinalProjectsInSheets,
   createCourseInSheets,
+  deleteFinalProjectInSheets,
   getAppsScriptUrl,
+  gradeFinalProjectInSheets,
   isSafeHttpUrl,
+  isSafePdfReference,
+  saveUploadConfigInSheets,
   setAppsScriptUrl,
   setLocalProfessorPassword,
   tryExtendedAction,
@@ -29,9 +45,12 @@ import {
 import type {
   Assignment,
   Course,
+  FinalProjectSubmission,
   PdfResource,
+  ProjectRubricCriterion,
   QuizQuestion,
   Submission,
+  UploadControlConfig,
   UserSession,
 } from '../types/moodle';
 
@@ -39,6 +58,11 @@ interface TeacherPanelProps {
   user: UserSession;
   courses: Course[];
   submissions: Submission[];
+  finalProjects: FinalProjectSubmission[];
+  uploadConfig: UploadControlConfig;
+  onSaveUploadConfig: (config: UploadControlConfig) => void;
+  onDeleteFinalProject: (proyectoId: string) => void;
+  onClearAllFinalProjects: () => void;
   onAddCourse: (course: Course) => void;
   onAddLesson: (
     courseId: string | number,
@@ -54,7 +78,30 @@ interface TeacherPanelProps {
     question: QuizQuestion
   ) => void;
   onGradeSubmission: (submissionId: string, puntos: number, retroalimentacion: string) => void;
+  onGradeFinalProject: (
+    proyectoId: string,
+    notaTeoria: number,
+    notaPractica: number,
+    clave: ProjectRubricCriterion[],
+    retroalimentacion: string
+  ) => void;
   onSyncFromSheets: () => Promise<void>;
+}
+
+function isoToDatetimeLocal(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function datetimeLocalToIso(localVal: string): string {
+  if (!localVal) return '';
+  const d = new Date(localVal);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
 const SCORE_PRESETS = [
@@ -76,17 +123,23 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   user,
   courses,
   submissions,
+  finalProjects,
+  uploadConfig,
+  onSaveUploadConfig,
+  onDeleteFinalProject,
+  onClearAllFinalProjects,
   onAddCourse,
   onAddLesson,
   onAddPdfResource,
   onAddAssignment,
   onAddQuizQuestion,
   onGradeSubmission,
+  onGradeFinalProject,
   onSyncFromSheets,
 }) => {
-  const [section, setSection] = useState<'cursos' | 'actividades' | 'entregas' | 'servidor'>(
-    'cursos'
-  );
+  const [section, setSection] = useState<
+    'cursos' | 'actividades' | 'entregas' | 'proyectos' | 'servidor'
+  >('cursos');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [creatingCourse, setCreatingCourse] = useState(false);
@@ -138,6 +191,27 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     Record<string, { puntos: string; retro: string }>
   >({});
 
+  // Final projects rubric grading & upload control state
+  const [projectGroupFilter, setProjectGroupFilter] = useState<string>('todos');
+  const [projectRubricEdits, setProjectRubricEdits] = useState<
+    Record<string, { clave: ProjectRubricCriterion[]; retro: string }>
+  >({});
+  const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
+  const [draftAbierta, setDraftAbierta] = useState<boolean>(uploadConfig.abierta);
+  const [draftFechaLocal, setDraftFechaLocal] = useState<string>(() =>
+    isoToDatetimeLocal(uploadConfig.fechaLimite)
+  );
+  const [savingUploadCfg, setSavingUploadCfg] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftAbierta(uploadConfig.abierta);
+    setDraftFechaLocal(isoToDatetimeLocal(uploadConfig.fechaLimite));
+  }, [uploadConfig.abierta, uploadConfig.fechaLimite]);
+
   // Server & password state
   const [scriptUrl, setScriptUrl] = useState(getAppsScriptUrl());
   const [copiedCode, setCopiedCode] = useState(false);
@@ -181,6 +255,24 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     }
     return submissions;
   }, [submissions, gradeFilter]);
+
+  const projectStats = useMemo(() => {
+    const pending = finalProjects.filter((p) => p.estado !== 'Calificado').length;
+    const graded = finalProjects.filter((p) => p.estado === 'Calificado');
+    const avg = graded.length
+      ? Math.round(graded.reduce((acc, p) => acc + (p.nota_total || 0), 0) / graded.length)
+      : null;
+    return { total: finalProjects.length, pending, gradedCount: graded.length, avg };
+  }, [finalProjects]);
+
+  const visibleFinalProjects = useMemo(() => {
+    if (projectGroupFilter === 'todos') return finalProjects;
+    return finalProjects.filter(
+      (p) =>
+        p.grupo.replace(/\s+/g, '').toLowerCase() ===
+        projectGroupFilter.replace(/\s+/g, '').toLowerCase()
+    );
+  }, [finalProjects, projectGroupFilter]);
 
   const clearFeedback = () => {
     setStatusMsg(null);
@@ -551,7 +643,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Calificar ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : submissions.length})
+            Tareas ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : submissions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('proyectos')}
+            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+              section === 'proyectos'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Proyecto Final ({finalProjects.length})
           </button>
           <button
             type="button"
@@ -1271,7 +1374,554 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 4: SEGURIDAD Y SERVIDOR SHEETS */}
+      {/* TAB 4: PROYECTOS FINALES (CLAVE 40 TEORÍA + 60 PRÁCTICA) */}
+      {section === 'proyectos' && (
+        <div className="space-y-5">
+          {/* Control de Subidas y Privacidad */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                {draftAbierta ? (
+                  <Unlock className="mt-0.5 h-5 w-5 text-emerald-700 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Lock className="mt-0.5 h-5 w-5 text-red-600 shrink-0" aria-hidden="true" />
+                )}
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Control de subidas, fecha límite y limpieza
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Tú decides cuándo permitir o cerrar la recepción de archivos. Solo tú ves los enlaces en Drive; los alumnos quedan bloqueados al cerrarse o vencer la fecha.
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setDraftAbierta(true)}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                    draftAbierta
+                      ? 'bg-white text-emerald-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Subidas abiertas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraftAbierta(false)}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition ${
+                    !draftAbierta
+                      ? 'bg-white text-red-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Subidas cerradas</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+              <div className="sm:col-span-6">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <CalendarClock className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                  <span>Fecha y hora límite automática (opcional)</span>
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="datetime-local"
+                    value={draftFechaLocal}
+                    onChange={(e) => setDraftFechaLocal(e.target.value)}
+                    className="flex-1 min-h-[40px] rounded-lg border border-slate-300 px-3 text-xs font-mono text-slate-800"
+                  />
+                  {draftFechaLocal && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftFechaLocal('')}
+                      className="min-h-[40px] rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="sm:col-span-6 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingUploadCfg}
+                  onClick={async () => {
+                    clearFeedback();
+                    setSavingUploadCfg(true);
+                    const nextCfg: UploadControlConfig = {
+                      abierta: draftAbierta,
+                      fechaLimite: datetimeLocalToIso(draftFechaLocal),
+                    };
+                    onSaveUploadConfig(nextCfg);
+                    try {
+                      const res = await saveUploadConfigInSheets({
+                        rol: user.rol,
+                        token: user.token,
+                        abierta: nextCfg.abierta,
+                        fechaLimite: nextCfg.fechaLimite,
+                      });
+                      if (res.ok) {
+                        setStatusMsg(
+                          nextCfg.abierta
+                            ? 'Subida de proyectos abierta y sincronizada en el servidor.'
+                            : 'Subida de proyectos CERRADA para todos los grupos.'
+                        );
+                      } else {
+                        setErrorMsg(
+                          res.error ||
+                            'Guardado localmente. Recuerda pegar el nuevo Code.gs para aplicarlo en el servidor.'
+                        );
+                      }
+                    } catch {
+                      setStatusMsg('Control de subidas actualizado en este dispositivo.');
+                    } finally {
+                      setSavingUploadCfg(false);
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  {savingUploadCfg && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Guardar control</span>
+                </button>
+
+                {finalProjects.length > 0 && !confirmClearAll && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(true)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Limpiar todas las entregas</span>
+                  </button>
+                )}
+
+                {confirmClearAll && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={clearingAll}
+                      onClick={async () => {
+                        clearFeedback();
+                        setClearingAll(true);
+                        try {
+                          const res = await clearAllFinalProjectsInSheets({
+                            rol: user.rol,
+                            token: user.token,
+                          });
+                          onClearAllFinalProjects();
+                          setConfirmClearAll(false);
+                          if (res.ok) {
+                            setStatusMsg(
+                              'Todas las entregas fueron enviadas a la papelera de Drive y limpiadas de la hoja.'
+                            );
+                          } else {
+                            setStatusMsg(
+                              'Lista limpiada localmente. Si ya habías subido el nuevo Code.gs, revisa la sesión docente.'
+                            );
+                          }
+                        } catch {
+                          onClearAllFinalProjects();
+                          setConfirmClearAll(false);
+                          setStatusMsg('Lista limpiada en este dispositivo.');
+                        } finally {
+                          setClearingAll(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                    >
+                      {clearingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>Confirmar limpieza total</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAll(false)}
+                      className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-xs text-slate-500">Equipos recibidos</p>
+              <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                {projectStats.total}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-xs text-slate-500">Por calificar</p>
+              <p className="mt-1 font-mono text-xl font-bold text-amber-600 tabular-nums">
+                {projectStats.pending}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-xs text-slate-500">Calificados</p>
+              <p className="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums">
+                {projectStats.gradedCount}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <p className="text-xs text-slate-500">Promedio general</p>
+              <p className="mt-1 font-mono text-xl font-bold text-[#1E3A8A] tabular-nums">
+                {projectStats.avg !== null ? `${projectStats.avg}/100` : '—'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap rounded-lg bg-slate-100 p-1">
+              {(['todos', ...STUDENT_GROUPS] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setProjectGroupFilter(g)}
+                  className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition ${
+                    projectGroupFilter === g
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {g === 'todos' ? 'Todos los grupos' : g}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await onSyncFromSheets();
+                setStatusMsg('Proyectos finales actualizados desde Google Sheets y Drive.');
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Actualizar proyectos</span>
+            </button>
+          </div>
+
+          {visibleFinalProjects.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Aún no hay proyectos finales subidos en este filtro.
+            </div>
+          ) : (
+            visibleFinalProjects.map((proj) => {
+              const editState = projectRubricEdits[proj.id] || {
+                clave:
+                  proj.clave && proj.clave.length > 0
+                    ? proj.clave.map((c) => ({ ...c }))
+                    : FINAL_PROJECT_CLAVE_BASE.map((c) => ({ ...c })),
+                retro: proj.retroalimentacion || '',
+              };
+
+              const sumTeoria = editState.clave
+                .filter((c) => c.bloque === 'teoria')
+                .reduce((acc, c) => acc + c.obtenidos, 0);
+              const sumPractica = editState.clave
+                .filter((c) => c.bloque === 'practica')
+                .reduce((acc, c) => acc + c.obtenidos, 0);
+              const sumTotal = sumTeoria + sumPractica;
+
+              const updateCriterion = (
+                critId: string,
+                patch: Partial<ProjectRubricCriterion>
+              ) => {
+                const updatedClave = editState.clave.map((c) =>
+                  c.id === critId ? { ...c, ...patch } : c
+                );
+                setProjectRubricEdits((prev) => ({
+                  ...prev,
+                  [proj.id]: { ...editState, clave: updatedClave },
+                }));
+              };
+
+              const canOpenFile =
+                isSafeHttpUrl(proj.archivo_url) || isSafePdfReference(proj.archivo_url);
+
+              return (
+                <article
+                  key={proj.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
+                >
+                  <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                        <Users className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                        <span>
+                          {proj.grupo} · {proj.equipo}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        <strong>Integrantes:</strong> {proj.integrantes}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Subido por: <strong>{proj.subido_por || proj.integrantes}</strong> · Archivo:{' '}
+                        {proj.archivo_nombre} ({proj.archivo_tamano}) · {proj.fecha}
+                      </p>
+                      {proj.comentario && (
+                        <p className="mt-1 text-xs text-slate-600 italic">"{proj.comentario}"</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-start gap-2 sm:items-end">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canOpenFile && (
+                          <a
+                            href={proj.archivo_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download={
+                              proj.archivo_url.startsWith('data:') ? proj.archivo_nombre : undefined
+                            }
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Abrir archivo en Drive</span>
+                          </a>
+                        )}
+
+                        {confirmDeleteId !== proj.id ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(proj.id)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Eliminar</span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingId === proj.id}
+                              onClick={async () => {
+                                clearFeedback();
+                                setDeletingId(proj.id);
+                                try {
+                                  const res = await deleteFinalProjectInSheets({
+                                    rol: user.rol,
+                                    token: user.token,
+                                    proyectoId: proj.id,
+                                  });
+                                  onDeleteFinalProject(proj.id);
+                                  setConfirmDeleteId(null);
+                                  setStatusMsg(
+                                    res.ok
+                                      ? `Archivo "${proj.archivo_nombre}" enviado a la papelera de Drive y eliminado de la lista.`
+                                      : 'Entrega eliminada de la lista local.'
+                                  );
+                                } catch {
+                                  onDeleteFinalProject(proj.id);
+                                  setConfirmDeleteId(null);
+                                  setStatusMsg('Entrega eliminada localmente.');
+                                } finally {
+                                  setDeletingId(null);
+                                }
+                              }}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                            >
+                              {deletingId === proj.id && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              <span>Confirmar borrado</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <span
+                        className={`text-xs font-bold ${
+                          proj.estado === 'Calificado' ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {proj.estado}
+                        {proj.nota_total !== undefined ? ` · Nota actual: ${proj.nota_total}/100` : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Moodle Evidence Summary */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="text-xs font-bold text-slate-800">
+                      Evidencia automática de interacción en el simulador (Rol Estudiante):
+                    </p>
+                    <p className="mt-1 text-xs text-slate-700 tabular-nums">
+                      Clases: <strong>{proj.evidencia_moodle.clasesCompletadas}/{proj.evidencia_moodle.totalClases}</strong> ·
+                      Quizzes: <strong>{proj.evidencia_moodle.cuestionariosHechos}</strong>
+                      {proj.evidencia_moodle.promedioCuestionarios !== null
+                        ? ` (${proj.evidencia_moodle.promedioCuestionarios}%)`
+                        : ''}{' '}
+                      · Lab. Phishing: <strong>{proj.evidencia_moodle.laboratorioPhishing ? 'Sí' : 'No'}</strong> ·
+                      Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong> ·
+                      Tareas: <strong>{proj.evidencia_moodle.tareasEntregadas}</strong>
+                    </p>
+                  </div>
+
+                  {/* Interactive Key / La Clave (6 Criteria) */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                        <Award className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                        <span>La Clave de Evaluación (ajusta cada acápite y explica descuentos)</span>
+                      </h4>
+                      <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
+                        Teoría: {sumTeoria}/40 · Práctica: {sumPractica}/60 · Total: {sumTotal}/100
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {editState.clave.map((crit) => {
+                        const descontado = Math.max(0, crit.maxPuntos - crit.obtenidos);
+                        return (
+                          <div
+                            key={crit.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+                          >
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900">
+                                  {crit.titulo}{' '}
+                                  <span className="font-normal text-slate-500">
+                                    ({crit.bloque === 'teoria' ? 'Archivo · 40' : 'Oral/Moodle · 60'})
+                                  </span>
+                                </p>
+                                <p className="text-[11px] text-slate-600">{crit.descripcion}</p>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={crit.maxPuntos}
+                                  value={crit.obtenidos}
+                                  onChange={(e) => {
+                                    const val = Math.max(
+                                      0,
+                                      Math.min(crit.maxPuntos, Number(e.target.value) || 0)
+                                    );
+                                    updateCriterion(crit.id, { obtenidos: val });
+                                  }}
+                                  aria-label={`Puntos para ${crit.titulo}`}
+                                  className="w-20 min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-sm font-bold text-slate-900 tabular-nums"
+                                />
+                                <span className="font-mono text-xs text-slate-600 tabular-nums">
+                                  / {crit.maxPuntos} pts
+                                </span>
+                                {descontado > 0 && (
+                                  <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
+                                    (-{descontado})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <input
+                              type="text"
+                              value={crit.motivoDescuento}
+                              onChange={(e) =>
+                                updateCriterion(crit.id, { motivoDescuento: e.target.value })
+                              }
+                              placeholder={
+                                descontado > 0
+                                  ? `Explica por qué descontaste ${descontado} pts (ej. faltó portada o capturas)...`
+                                  : 'Observación opcional para este acápite...'
+                              }
+                              className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                      <input
+                        type="text"
+                        value={editState.retro}
+                        onChange={(e) =>
+                          setProjectRubricEdits((prev) => ({
+                            ...prev,
+                            [proj.id]: { ...editState, retro: e.target.value },
+                          }))
+                        }
+                        placeholder="Valoración general final para el equipo..."
+                        className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingProjectId === proj.id}
+                        onClick={async () => {
+                          clearFeedback();
+                          setSavingProjectId(proj.id);
+                          onGradeFinalProject(
+                            proj.id,
+                            sumTeoria,
+                            sumPractica,
+                            editState.clave,
+                            editState.retro
+                          );
+                          try {
+                            const res = await gradeFinalProjectInSheets({
+                              rol: user.rol,
+                              token: user.token,
+                              proyectoId: proj.id,
+                              notaTeoria: sumTeoria,
+                              notaPractica: sumPractica,
+                              clave: editState.clave,
+                              retroalimentacion: editState.retro,
+                            });
+                            if (res.ok) {
+                              setStatusMsg(
+                                `Clave y calificación (${sumTotal}/100) guardadas en Google Sheets para ${proj.grupo} · ${proj.equipo}.`
+                              );
+                            } else {
+                              setErrorMsg(
+                                res.error ||
+                                  'Guardado localmente. Actualiza Code.gs en Apps Script para sincronizar la clave.'
+                              );
+                            }
+                          } catch {
+                            setStatusMsg(
+                              `Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`
+                            );
+                          } finally {
+                            setSavingProjectId(null);
+                          }
+                        }}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {savingProjectId === proj.id && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        <span>Publicar nota y clave ({sumTotal}/100)</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: SEGURIDAD Y SERVIDOR SHEETS */}
       {section === 'servidor' && (
         <div className="space-y-5">
           {/* Change Professor Password Card */}
@@ -1410,7 +2060,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v1.5)
+                  Código Apps Script blindado (Code.gs v1.6)
                 </h3>
                 <p className="text-xs text-slate-500">
                   Incluye verificación de sesión docente con token temporal, protección contra fórmulas en celdas y privacidad de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.

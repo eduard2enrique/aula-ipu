@@ -1,0 +1,804 @@
+import React, { useState } from 'react';
+import {
+  Award,
+  CalendarClock,
+  Camera,
+  CheckCircle2,
+  Download,
+  FileUp,
+  FolderCheck,
+  GraduationCap,
+  Loader2,
+  Lock,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
+import {
+  FINAL_PROJECT_CLAVE_BASE,
+  PREGUNTA_4_TEXTO,
+  STUDENT_GROUPS,
+} from '../data/cybersecurityCourse';
+import {
+  uploadFinalProjectToDrive,
+  validateFinalProjectFile,
+  type ValidatedProjectFile,
+} from '../services/appsScriptApi';
+import type {
+  FinalProjectSubmission,
+  MoodleEvidenceSnapshot,
+  UploadControlConfig,
+  UserSession,
+} from '../types/moodle';
+
+interface FinalProjectSectionProps {
+  user: UserSession;
+  evidence: MoodleEvidenceSnapshot;
+  finalProjects: FinalProjectSubmission[];
+  uploadConfig: UploadControlConfig;
+  onAddFinalProject: (project: FinalProjectSubmission) => void;
+}
+
+function formatDeadlineDisplay(isoOrLocal: string): string {
+  if (!isoOrLocal) return '';
+  const ms = Date.parse(isoOrLocal);
+  if (Number.isNaN(ms)) return isoOrLocal;
+  return new Date(ms).toLocaleString('es-ES', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
+  user,
+  evidence,
+  finalProjects,
+  uploadConfig,
+  onAddFinalProject,
+}) => {
+  const [subTab, setSubTab] = useState<'guia' | 'evidencia' | 'entrega'>('guia');
+
+  // Upload form state
+  const [grupo, setGrupo] = useState<string>(user.grupo || STUDENT_GROUPS[0]);
+  const [equipo, setEquipo] = useState('');
+  const [integrantes, setIntegrantes] = useState('');
+  const [comentario, setComentario] = useState('');
+  const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const deadlineMs = uploadConfig.fechaLimite ? Date.parse(uploadConfig.fechaLimite) : NaN;
+  const isPastDeadline = !Number.isNaN(deadlineMs) && Date.now() > deadlineMs;
+  const isClosedByTeacher = !uploadConfig.abierta;
+  const isStudentUnauthenticated = user.source !== 'sheets' || !user.token;
+  const uploadsLocked = isClosedByTeacher || isPastDeadline;
+
+  const evidenceChecklist = [
+    {
+      label: 'Sesión iniciada como estudiante del grupo',
+      done: user.rol === 'estudiante' ? user.source === 'sheets' : true,
+      detail:
+        user.rol === 'profesor'
+          ? 'Vista del profesor titular'
+          : user.source === 'sheets'
+          ? `Conectado (${user.grupo || user.nombre})`
+          : 'Inicia sesión con la contraseña real de tu grupo',
+    },
+    {
+      label: 'Clases estudiadas en el Aula Virtual',
+      done: evidence.clasesCompletadas >= 1,
+      detail: `${evidence.clasesCompletadas} de ${evidence.totalClases} completadas`,
+    },
+    {
+      label: 'Cuestionarios autocalificables respondidos',
+      done: evidence.cuestionariosHechos >= 1,
+      detail:
+        evidence.cuestionariosHechos > 0
+          ? `${evidence.cuestionariosHechos} hecho(s)${
+              evidence.promedioCuestionarios !== null
+                ? ` · Promedio ${evidence.promedioCuestionarios}%`
+                : ''
+            }`
+          : 'Pendiente por responder',
+    },
+    {
+      label: 'Laboratorio de Contraseñas y Phishing',
+      done: evidence.laboratorioPhishing,
+      detail: evidence.laboratorioPhishing ? 'Completado' : 'Pendiente en Clase 2',
+    },
+    {
+      label: 'Aportes en el Foro de debate',
+      done: evidence.mensajesForo >= 1,
+      detail: `${evidence.mensajesForo} mensaje(s) publicado(s)`,
+    },
+    {
+      label: 'Tareas enviadas al profesor',
+      done: evidence.tareasEntregadas >= 1,
+      detail: `${evidence.tareasEntregadas} entrega(s) registrada(s)`,
+    },
+  ];
+
+  const handleSelectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError(null);
+    setUploadStatus(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const validated = await validateFinalProjectFile(file);
+      setSelectedFile(validated);
+      setUploadStatus(`Archivo listo: ${validated.fileName} (${validated.sizeLabel}).`);
+    } catch (err) {
+      setSelectedFile(null);
+      setUploadError(err instanceof Error ? err.message : 'Archivo no válido.');
+    }
+  };
+
+  const handleSubmitProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUploadError(null);
+    setUploadStatus(null);
+
+    if (uploadsLocked) {
+      setUploadError(
+        isClosedByTeacher
+          ? 'El profesor cerró la recepción de proyectos finales.'
+          : 'El plazo límite configurado por el profesor ya venció.'
+      );
+      return;
+    }
+
+    if (isStudentUnauthenticated) {
+      setUploadError(
+        'Debes iniciar sesión conectado al servidor con la contraseña de tu grupo para subir el proyecto.'
+      );
+      return;
+    }
+
+    if (!equipo.trim() || !integrantes.trim()) {
+      setUploadError('Escribe el nombre del equipo y los nombres de los integrantes.');
+      return;
+    }
+    if (!selectedFile) {
+      setUploadError(
+        'Adjunta tu proyecto en Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx).'
+      );
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const res = await uploadFinalProjectToDrive({
+        token: user.token,
+        cursoId: 'ciberseguridad-ipu',
+        grupo,
+        equipo: equipo.trim(),
+        integrantes: integrantes.trim(),
+        subidoPor: user.nombre,
+        comentario: comentario.trim(),
+        archivoNombre: selectedFile.fileName,
+        archivoTipo: selectedFile.mimeType,
+        archivoTamano: selectedFile.sizeLabel,
+        archivoBase64: selectedFile.base64,
+        evidenciaMoodle: evidence,
+      });
+
+      if (res.ok) {
+        const savedEntry: FinalProjectSubmission = {
+          id: res.id || `pf-${Date.now()}`,
+          curso_id: 'ciberseguridad-ipu',
+          grupo,
+          equipo: equipo.trim(),
+          integrantes: integrantes.trim(),
+          subido_por: user.nombre,
+          comentario: comentario.trim() || undefined,
+          archivo_nombre: selectedFile.fileName,
+          archivo_url: user.rol === 'profesor' ? res.archivo_url || '' : '',
+          archivo_tipo: selectedFile.mimeType,
+          archivo_tamano: selectedFile.sizeLabel,
+          evidencia_moodle: evidence,
+          fecha:
+            res.fecha ||
+            new Date().toLocaleDateString('es-ES', {
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          estado: 'Enviado para calificar',
+          clave: FINAL_PROJECT_CLAVE_BASE.map((c) => ({ ...c })),
+        };
+        onAddFinalProject(savedEntry);
+        setEquipo('');
+        setIntegrantes('');
+        setComentario('');
+        setSelectedFile(null);
+        setUploadStatus(
+          '¡Proyecto recibido! El archivo quedó guardado de forma privada en el Google Drive del profesor y registrado para su calificación.'
+        );
+      } else {
+        setUploadError(
+          res.error ||
+            'No se pudo completar la subida en el servidor. Verifica el estado de entrega o tu sesión.'
+        );
+      }
+    } catch {
+      setUploadError(
+        'Sin conexión con el servidor en este momento. Conéctate a internet para enviar el archivo al profesor.'
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const visibleProjects =
+    user.rol === 'profesor'
+      ? finalProjects
+      : finalProjects.filter(
+          (p) =>
+            !user.grupo ||
+            p.grupo.replace(/\s+/g, '').toLowerCase() ===
+              user.grupo.replace(/\s+/g, '').toLowerCase()
+        );
+
+  return (
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold text-[#1E3A8A]">
+              EVALUACIÓN FINAL · INFORMÁTICA 12° GRADO · 100 PUNTOS
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold text-slate-900 sm:text-2xl">
+              Proyecto Final: Moodle, plataforma de teleformación
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Parte teórica: <strong className="tabular-nums">40 puntos</strong> (archivo Word/PDF/PPT) · Parte práctica:{' '}
+              <strong className="tabular-nums">60 puntos</strong> (exposición oral, debate e interacción como estudiante en el simulador).
+            </p>
+          </div>
+
+          <a
+            href="./assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            download="Proyecto_Final_Informatica_12mo.pdf"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 shrink-0 self-start"
+          >
+            <Download className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+            <span>Descargar guía oficial (PDF)</span>
+          </a>
+        </div>
+
+        {/* Sub-navigation */}
+        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setSubTab('guia')}
+            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === 'guia'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            1. Orientaciones y Clave (40+60)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('evidencia')}
+            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === 'evidencia'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            2. Práctica Pregunta 4 (Mi Evidencia)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('entrega')}
+            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              subTab === 'entrega'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            3. Subir Proyecto y Ver Clave ({visibleProjects.length})
+          </button>
+        </div>
+      </div>
+
+      {/* SUBTAB 1: ORIENTACIONES Y LA CLAVE */}
+      {subTab === 'guia' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-6">
+            <h3 className="font-display text-base font-bold text-slate-900">
+              Preguntas obligatorias del informe
+            </h3>
+            <ol className="space-y-3 text-sm text-slate-700 list-decimal pl-5">
+              <li>¿Qué es una plataforma de teleformación? ¿Qué es Moodle?</li>
+              <li>¿Cuáles son las características de Moodle y sus métodos interactivos o de acceso?</li>
+              <li>¿Por qué su uso en Cuba? ¿Qué relación tiene con la brecha digital?</li>
+              <li>{PREGUNTA_4_TEXTO.replace(/^4\.\s*/, '')}</li>
+            </ol>
+
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1E3A8A]">
+              <strong>Importante para la exposición:</strong> participan los 5 integrantes con su guión expositivo y explican su experiencia práctica como estudiantes dentro de este simulador de Moodle administrado por el profesor.
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('evidencia')}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+            >
+              <GraduationCap className="h-4 w-4" aria-hidden="true" />
+              <span>Ver mi evidencia de la Pregunta 4</span>
+            </button>
+          </div>
+
+          {/* Rubric Preview */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-6">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Clave oficial de calificación (100 puntos)
+              </h3>
+              <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
+                40 Teoría + 60 Práctica
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {FINAL_PROJECT_CLAVE_BASE.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">
+                      {item.titulo}{' '}
+                      <span className="font-normal text-slate-500">
+                        ({item.bloque === 'teoria' ? 'Teoría' : 'Práctica'})
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">{item.descripcion}</p>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-slate-900 tabular-nums shrink-0">
+                    {item.maxPuntos} pts
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: PREGUNTA 4 STUDENT EVIDENCE CHECKLIST */}
+      {subTab === 'evidencia' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-7">
+            <div className="flex items-start gap-3 border-b border-slate-200 pb-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1E3A8A]">
+                <GraduationCap className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900">
+                  Pregunta 4 · Tu evidencia en Rol Estudiante
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{PREGUNTA_4_TEXTO}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {evidenceChecklist.map((item) => (
+                <div
+                  key={item.label}
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                    item.done
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">{item.label}</p>
+                    <p className="text-[11px] text-slate-600 tabular-nums">{item.detail}</p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-bold shrink-0 ${
+                      item.done ? 'text-emerald-700' : 'text-slate-500'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span>{item.done ? 'Listo' : 'Pendiente'}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setSubTab('entrega')}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+              >
+                <FileUp className="h-4 w-4" aria-hidden="true" />
+                <span>Ir a Subir Proyecto y Ver Clave</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-5">
+            <div className="flex items-center gap-2">
+              <Camera className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Capturas sugeridas para Anexos
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600">
+              Para ganar los <strong>10 puntos de Anexos</strong> (y respaldar los{' '}
+              <strong>20 puntos de interacción práctica</strong>), incluye en tu documento Word, PDF o PowerPoint capturas de pantalla reales de tu equipo usando esta plataforma:
+            </p>
+            <ul className="space-y-2 text-xs text-slate-700">
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                1. Pantalla de entrada o Área personal con tu grupo autenticado.
+              </li>
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                2. Lectura de una clase o documento PDF publicado por el profesor.
+              </li>
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                3. Resultado de un cuestionario autocalificable o laboratorio de phishing.
+              </li>
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                4. Participación del equipo en el Foro de debate y entrega de tarea.
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 3: SUBIR PROYECTO FINAL + VER CLAVE DESGLOSADA */}
+      {subTab === 'entrega' && (
+        <div className="space-y-6">
+          {/* Upload Status / Lock Banner */}
+          {isClosedByTeacher ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
+              <div>
+                <p className="font-bold">Subida de archivos cerrada por el profesor</p>
+                <p className="mt-0.5">
+                  El docente cerró temporalmente o dio por concluida la recepción de proyectos finales. Aún puedes consultar aquí tu entrega registrada y la clave de calificación.
+                </p>
+              </div>
+            </div>
+          ) : isPastDeadline ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+              <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
+              <div>
+                <p className="font-bold">
+                  Plazo límite vencido ({formatDeadlineDisplay(uploadConfig.fechaLimite)})
+                </p>
+                <p className="mt-0.5">
+                  La fecha límite de entrega ha terminado y el sistema bloqueó nuevas subidas automáticamente.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A]">
+              <CalendarClock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-bold">
+                  Recepción de proyectos abierta
+                  {uploadConfig.fechaLimite
+                    ? ` · Fecha límite: ${formatDeadlineDisplay(uploadConfig.fechaLimite)}`
+                    : ' · Sin fecha límite fija'}
+                </p>
+                <p className="mt-0.5">
+                  Los archivos subidos se almacenan de forma privada únicamente para el profesor titular, registrando usuario y hora exacta de envío.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Upload Box */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <FileUp className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Subir Proyecto Final del Equipo (Word, PDF o PowerPoint)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Solo el profesor puede abrir los archivos subidos; tus compañeros no verán enlaces de descarga.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {isStudentUnauthenticated && !uploadsLocked && (
+              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <span>
+                  Estás en modo práctica local sin conexión verificada. Inicia sesión con la contraseña oficial de tu grupo para poder subir archivos.
+                </span>
+              </div>
+            )}
+
+            {/* Automatic Moodle Interaction Evidence Card */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-bold text-slate-800">
+                Evidencia automática que se adjuntará con tu entrega:
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700 sm:grid-cols-4">
+                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
+                  Clases: <strong>{evidence.clasesCompletadas}/{evidence.totalClases}</strong>
+                </div>
+                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
+                  Quizzes: <strong>{evidence.cuestionariosHechos}</strong>
+                  {evidence.promedioCuestionarios !== null
+                    ? ` (${evidence.promedioCuestionarios}%)`
+                    : ''}
+                </div>
+                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200">
+                  Lab. Phishing: <strong>{evidence.laboratorioPhishing ? 'Sí' : 'No'}</strong>
+                </div>
+                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
+                  Foro / Tareas:{' '}
+                  <strong>
+                    {evidence.mensajesForo} / {evidence.tareasEntregadas}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmitProject} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Grupo</label>
+                <select
+                  value={grupo}
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  onChange={(e) => setGrupo(e.target.value)}
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
+                >
+                  {STUDENT_GROUPS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nombre o número del equipo
+                </label>
+                <input
+                  type="text"
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  value={equipo}
+                  onChange={(e) => setEquipo(e.target.value)}
+                  placeholder="Ej. Equipo 2"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Integrantes del equipo (hasta 5 estudiantes)
+                </label>
+                <input
+                  type="text"
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  value={integrantes}
+                  onChange={(e) => setIntegrantes(e.target.value)}
+                  placeholder="Ej. Laura Martínez, Carlos Pérez, Ana Gómez, Luis Díaz, Sofía Ruiz"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Archivo del Proyecto (.docx, .doc, .pdf, .pptx, .ppt — máx. 5 MB)
+                </label>
+                <input
+                  type="file"
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                  onChange={(e) => void handleSelectFile(e)}
+                  className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#1E3A8A] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF] disabled:opacity-60"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nota breve del equipo (opcional)
+                </label>
+                <input
+                  type="text"
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  value={comentario}
+                  onChange={(e) => setComentario(e.target.value)}
+                  placeholder="Ej. Entregamos el informe en PDF con todas las capturas de la práctica."
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                />
+              </div>
+
+              {uploadStatus && (
+                <div className="sm:col-span-2 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+                  <FolderCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{uploadStatus}</span>
+                </div>
+              )}
+
+              {uploadError && (
+                <div className="sm:col-span-2 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-800">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-red-600" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
+
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={uploading || !selectedFile || uploadsLocked || isStudentUnauthenticated}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Subiendo a Google Drive...</span>
+                    </>
+                  ) : uploadsLocked ? (
+                    <>
+                      <Lock className="h-4 w-4" aria-hidden="true" />
+                      <span>Subida cerrada</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileUp className="h-4 w-4" aria-hidden="true" />
+                      <span>Enviar Proyecto Final</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Submitted Projects & Visual Key Breakdown */}
+          <div className="space-y-4">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              Proyectos enviados y Clave de Calificación
+            </h3>
+
+            {visibleProjects.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                Aún no hay proyectos finales registrados para este grupo.
+              </div>
+            ) : (
+              visibleProjects.map((proj) => {
+                const clave =
+                  proj.clave && proj.clave.length > 0 ? proj.clave : FINAL_PROJECT_CLAVE_BASE;
+
+                return (
+                  <article
+                    key={proj.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                          <Users className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                          <span>
+                            {proj.grupo} · {proj.equipo}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          <strong>Integrantes:</strong> {proj.integrantes}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Subido por: <strong>{proj.subido_por || proj.integrantes}</strong> · Archivo:{' '}
+                          {proj.archivo_nombre} ({proj.archivo_tamano}) · {proj.fecha}
+                        </p>
+                      </div>
+
+                      <div className="text-right">
+                        <span
+                          className={`text-xs font-bold ${
+                            proj.estado === 'Calificado' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {proj.estado}
+                        </span>
+                        {proj.nota_total !== undefined && (
+                          <p className="mt-0.5 font-mono text-xl font-bold text-[#1E3A8A] tabular-nums">
+                            {proj.nota_total} / 100 pts
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {proj.estado === 'Calificado' ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                            <p className="text-[11px] text-slate-500">Archivo Digital (Teoría)</p>
+                            <p className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                              {proj.nota_teoria ?? 0} / 40
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                            <p className="text-[11px] text-slate-500">Oral + Simulador (Práctica)</p>
+                            <p className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                              {proj.nota_practica ?? 0} / 60
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 col-span-2 sm:col-span-1">
+                            <p className="text-[11px] text-[#1E3A8A]">Nota Final</p>
+                            <p className="font-mono text-base font-bold text-[#1E3A8A] tabular-nums">
+                              {proj.nota_total ?? 0} / 100
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 overflow-hidden">
+                          <div className="bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-800 flex items-center gap-2 border-b border-slate-200">
+                            <Award className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                            <span>Desglose de La Clave (puntos ganados y descontados)</span>
+                          </div>
+                          <div className="divide-y divide-slate-200">
+                            {clave.map((c) => {
+                              const descontado = Math.max(0, c.maxPuntos - c.obtenidos);
+                              return (
+                                <div key={c.id} className="px-4 py-3 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-900">{c.titulo}</span>
+                                    <div className="flex items-center gap-3 font-mono tabular-nums">
+                                      <span className="font-bold text-slate-900">
+                                        {c.obtenidos} / {c.maxPuntos} pts
+                                      </span>
+                                      {descontado > 0 && (
+                                        <span className="font-semibold text-red-700">
+                                          (-{descontado} pts)
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {c.motivoDescuento ? (
+                                    <p className="mt-1 text-slate-600">
+                                      <strong>Observación del profesor:</strong> {c.motivoDescuento}
+                                    </p>
+                                  ) : descontado === 0 ? (
+                                    <p className="mt-1 text-emerald-700">
+                                      Logrado al máximo sin descuentos.
+                                    </p>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {proj.retroalimentacion && (
+                          <p className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-800">
+                            <strong>Valoración general del profesor:</strong>{' '}
+                            {proj.retroalimentacion}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-600">
+                        Tu entrega ya está registrada de forma privada para el profesor. Cuando la revise y aplique la clave (40 teoría + 60 defensa y simulador), aquí verás el desglose completo de puntos.
+                      </p>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

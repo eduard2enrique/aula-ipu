@@ -1,6 +1,12 @@
-import type { Course, ForumPost, Participant, Submission } from '../types/moodle';
+import type {
+  Course,
+  ForumPost,
+  Participant,
+  ProjectRubricCriterion,
+  Submission,
+} from '../types/moodle';
 
-export const APP_VERSION = 'v1.5';
+export const APP_VERSION = 'v1.6';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -25,7 +31,19 @@ export const CYBERSECURITY_COURSE: Course = {
   codigo: 'CIB-101',
   categoria: 'Informática y Tecnología · 12mo Grado',
   origen: 'local',
-  recursosPdf: [],
+  recursosPdf: [
+    {
+      id: 'pdf-proyecto-final-12mo',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Orientaciones Oficiales · Proyecto Final Teórico-Práctico (12mo)',
+      descripcion:
+        'Guía oficial del proyecto "Moodle: plataforma de teleformación" (40 pts archivo digital + 60 pts exposición oral y simulador).',
+      url: './assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf',
+      origen: 'enlace',
+      tamano: 'PDF Oficial',
+      fecha: 'Curso 2025-2026',
+    },
+  ],
   clases: [
     {
       id: 'clase-1',
@@ -250,35 +268,115 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
   { id: 5, nombre: 'Grupo 12mo 4', usuario: '12mo 4', rol: 'estudiante', grupo: '12mo 4' },
 ];
 
+export const PREGUNTA_4_TEXTO =
+  '4. Práctica: Participación activa como estudiante en Moodle (Simulador del aula): Los integrantes del equipo acceden con su grupo (rol estudiante) al Aula Virtual para estudiar las clases y materiales PDF publicados por el profesor, completar los cuestionarios autocalificables y el laboratorio interactivo, debatir en el foro y entregar sus tareas y proyecto final, adjuntando capturas como evidencia.';
+
+export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
+  {
+    id: 'estructura',
+    bloque: 'teoria',
+    titulo: '1. Estructura física del documento',
+    descripcion: 'Portada, páginas ordenadas, títulos, ortografía, claridad y bibliografía.',
+    maxPuntos: 10,
+    obtenidos: 10,
+    motivoDescuento: '',
+  },
+  {
+    id: 'contenido',
+    bloque: 'teoria',
+    titulo: '2. Contenido teórico y análisis',
+    descripcion: 'Respuestas claras a las preguntas 1, 2 y 3 y explicación de la experiencia en el simulador.',
+    maxPuntos: 20,
+    obtenidos: 20,
+    motivoDescuento: '',
+  },
+  {
+    id: 'anexos',
+    bloque: 'teoria',
+    titulo: '3. Anexos y evidencias visuales',
+    descripcion: 'Capturas de inicio de sesión como estudiante, clases/PDF leídos, cuestionario, foro y tarea.',
+    maxPuntos: 10,
+    obtenidos: 10,
+    motivoDescuento: '',
+  },
+  {
+    id: 'exposicion',
+    bloque: 'practica',
+    titulo: '4. Exposición oral con guión expositivo',
+    descripcion: 'Participación de los 5 integrantes, dominio del contenido, coherencia y fluidez.',
+    maxPuntos: 25,
+    obtenidos: 25,
+    motivoDescuento: '',
+  },
+  {
+    id: 'debate',
+    bloque: 'practica',
+    titulo: '5. Debate y defensa del archivo',
+    descripcion: 'Capacidad de respuesta ante preguntas del profesor y de los compañeros.',
+    maxPuntos: 15,
+    obtenidos: 15,
+    motivoDescuento: '',
+  },
+  {
+    id: 'simulador',
+    bloque: 'practica',
+    titulo: '6. Interacción práctica como estudiante en Moodle',
+    descripcion: 'Consumo de clases y PDFs, cuestionarios resueltos, laboratorio de seguridad, foro y entregas.',
+    maxPuntos: 20,
+    obtenidos: 20,
+    motivoDescuento: '',
+  },
+];
+
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
  * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ
- * Servidor blindado en Google Apps Script
+ * Servidor blindado en Google Apps Script + Drive
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
 const ID_HOJA = '1gJYhxBmV1zI4vF0RkY-Od2L41IUV0oHr4I_BYYlS4Oc';
+const CARPETA_DRIVE = 'Proyectos Finales IPU - Informatica 12mo';
 
-function doGet(e)  { return responder(e); }
-function doPost(e) { return responder(e); }
+function doGet(e) {
+  return responderParametros((e && e.parameter) ? e.parameter : {});
+}
 
-function responder(e) {
-  const p = e.parameter || {};
+function doPost(e) {
+  let body = {};
+  if (e && e.postData && e.postData.contents) {
+    try {
+      body = JSON.parse(e.postData.contents);
+    } catch (err) {
+      body = {};
+    }
+  }
+  const params = Object.assign({}, (e && e.parameter) ? e.parameter : {}, body);
+  return responderParametros(params);
+}
+
+function responderParametros(p) {
   let r;
   try {
     switch (p.accion) {
-      case 'login':            r = login(p.usuario, p.clave); break;
-      case 'getCursos':        r = getCursos(p.usuarioId, p.rol); break;
-      case 'crearCurso':       r = crearCurso(p); break;
-      case 'getCursoDetalle':  r = getCursoDetalle(p.cursoId); break;
-      case 'crearMaterial':    r = crearMaterial(p); break;
-      case 'crearTarea':       r = crearTarea(p); break;
-      case 'entregarTarea':    r = entregarTarea(p); break;
-      case 'getEntregas':      r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
-      case 'calificarEntrega': r = calificarEntrega(p); break;
-      case 'publicarForo':     r = publicarForo(p); break;
-      case 'crearEstudiante':  r = crearEstudiante(p); break;
-      case 'cambiarClave':     r = cambiarClave(p); break;
-      default:                 r = { ok: false, error: 'Accion no valida' };
+      case 'login':                  r = login(p.usuario, p.clave); break;
+      case 'getCursos':              r = getCursos(p.usuarioId, p.rol); break;
+      case 'crearCurso':             r = crearCurso(p); break;
+      case 'getCursoDetalle':        r = getCursoDetalle(p.cursoId); break;
+      case 'crearMaterial':          r = crearMaterial(p); break;
+      case 'crearTarea':             r = crearTarea(p); break;
+      case 'entregarTarea':          r = entregarTarea(p); break;
+      case 'getEntregas':            r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
+      case 'calificarEntrega':       r = calificarEntrega(p); break;
+      case 'publicarForo':           r = publicarForo(p); break;
+      case 'crearEstudiante':        r = crearEstudiante(p); break;
+      case 'cambiarClave':           r = cambiarClave(p); break;
+      case 'subirProyectoFinal':     r = subirProyectoFinal(p); break;
+      case 'getProyectosFinales':    r = getProyectosFinales(p); break;
+      case 'calificarProyectoFinal': r = calificarProyectoFinal(p); break;
+      case 'configurarSubidas':      r = configurarSubidas(p); break;
+      case 'eliminarProyectoFinal':  r = eliminarProyectoFinal(p); break;
+      case 'limpiarProyectosFinales': r = limpiarProyectosFinales(p); break;
+      default:                       r = { ok: false, error: 'Accion no valida' };
     }
   } catch (err) {
     r = { ok: false, error: String(err) };
@@ -288,13 +386,19 @@ function responder(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------- SEGURIDAD Y TOKENS DEL PROFESOR ---------- */
+/* ---------- SEGURIDAD, TOKENS Y CONTROL DE SUBIDAS ---------- */
 
 function emitirTokenProfesor() {
   const token = Utilities.getUuid();
   const exp = Date.now() + (1000 * 60 * 60 * 12); // 12 horas
   PropertiesService.getScriptProperties().setProperty('PROF_TOKEN', token);
   PropertiesService.getScriptProperties().setProperty('PROF_TOKEN_EXP', String(exp));
+  return token;
+}
+
+function emitirTokenEstudiante(usuario) {
+  const token = 'est-' + Utilities.getUuid();
+  CacheService.getScriptCache().put('tok_' + token, String(usuario || 'estudiante'), 21600); // 6 horas
   return token;
 }
 
@@ -305,6 +409,13 @@ function esProfesorAutorizado(p) {
   const exp = Number(props.getProperty('PROF_TOKEN_EXP') || '0');
   if (!saved || Date.now() > exp) return false;
   return String(p.token || '') === saved;
+}
+
+function esUsuarioAutenticado(p) {
+  if (esProfesorAutorizado(p)) return true;
+  const tok = String((p && p.token) || '');
+  if (!tok) return false;
+  return Boolean(CacheService.getScriptCache().get('tok_' + tok));
 }
 
 function sanitizarCelda(val) {
@@ -351,6 +462,8 @@ function login(usuario, clave) {
   const resp = { ok: true, usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
   if (u.rol === 'profesor') {
     resp.token = emitirTokenProfesor();
+  } else {
+    resp.token = emitirTokenEstudiante(u.usuario);
   }
   return resp;
 }
@@ -536,18 +649,266 @@ function crearEstudiante(p) {
   return { ok: true, id: id };
 }
 
+/* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
+
+function obtenerOCrearCarpetaProyectos() {
+  const it = DriveApp.getFoldersByName(CARPETA_DRIVE);
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder(CARPETA_DRIVE);
+}
+
+function asegurarPestanaProyectos() {
+  let h = ss().getSheetByName('proyectos_finales');
+  if (!h) {
+    h = ss().insertSheet('proyectos_finales');
+    h.appendRow([
+      'id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario',
+      'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano',
+      'evidencia_moodle', 'fecha', 'estado',
+      'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion'
+    ]);
+  }
+  return h;
+}
+
+function getConfigSubidas() {
+  const props = PropertiesService.getScriptProperties();
+  const abiertaRaw = props.getProperty('SUBIDA_ABIERTA');
+  const fechaLimite = props.getProperty('SUBIDA_FECHA_LIMITE') || '';
+  return {
+    abierta: abiertaRaw !== 'false',
+    fechaLimite: fechaLimite
+  };
+}
+
+function configurarSubidas(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede controlar las subidas.' };
+  }
+  const props = PropertiesService.getScriptProperties();
+  const abierta = p.abierta === true || String(p.abierta) === 'true';
+  const fechaLimite = String(p.fechaLimite || '').trim().slice(0, 40);
+  props.setProperty('SUBIDA_ABIERTA', abierta ? 'true' : 'false');
+  props.setProperty('SUBIDA_FECHA_LIMITE', fechaLimite);
+  return { ok: true, configSubidas: getConfigSubidas() };
+}
+
+function subirProyectoFinal(p) {
+  if (!esUsuarioAutenticado(p)) {
+    return { ok: false, error: 'Inicia sesión con la contraseña de tu grupo en el servidor para subir archivos.' };
+  }
+  const cfg = getConfigSubidas();
+  if (!cfg.abierta) {
+    return { ok: false, error: 'El profesor cerró la subida de proyectos en este momento.' };
+  }
+  if (cfg.fechaLimite) {
+    const limiteMs = Date.parse(cfg.fechaLimite);
+    if (!isNaN(limiteMs) && Date.now() > limiteMs) {
+      return { ok: false, error: 'El plazo límite de entrega configurado por el profesor ya venció.' };
+    }
+  }
+  if (!p.grupo || !p.equipo || !p.integrantes) {
+    return { ok: false, error: 'Indica grupo, nombre del equipo e integrantes.' };
+  }
+  if (!p.archivoBase64 || !p.archivoNombre) {
+    return { ok: false, error: 'Adjunta un archivo Word, PDF o PowerPoint.' };
+  }
+
+  const nombreOrig = String(p.archivoNombre).trim();
+  const lower = nombreOrig.toLowerCase();
+  const extPermitida =
+    lower.endsWith('.pdf') ||
+    lower.endsWith('.docx') ||
+    lower.endsWith('.doc') ||
+    lower.endsWith('.pptx') ||
+    lower.endsWith('.ppt');
+  if (!extPermitida) {
+    return { ok: false, error: 'Formato no permitido. Usa Word (.doc/.docx), PDF o PowerPoint (.ppt/.pptx).' };
+  }
+
+  const bytes = Utilities.base64Decode(String(p.archivoBase64));
+  if (bytes.length > 6 * 1024 * 1024) {
+    return { ok: false, error: 'El archivo supera el límite de 6 MB.' };
+  }
+
+  const mime = String(p.archivoTipo || 'application/octet-stream');
+  const prefijoGrupo = String(p.grupo).trim().split(' ').join('');
+  const nombreSeguro = prefijoGrupo + '_' + String(p.equipo).trim().slice(0, 30) + '_' + nombreOrig.slice(0, 80);
+
+  const carpeta = obtenerOCrearCarpetaProyectos();
+  const blob = Utilities.newBlob(bytes, mime, nombreSeguro);
+  // Privado: solo el propietario de Google Drive (el profesor) puede abrir y leer este archivo
+  const archivo = carpeta.createFile(blob);
+
+  asegurarPestanaProyectos();
+  const id = 'pf-' + Date.now();
+  const fecha = new Date().toLocaleString('es-ES');
+  const urlArchivo = archivo.getUrl();
+  const archivoId = archivo.getId();
+
+  insertar('proyectos_finales', {
+    id: id,
+    curso_id: p.cursoId || 'ciberseguridad-ipu',
+    grupo: limpiarTexto(p.grupo, 30),
+    equipo: limpiarTexto(p.equipo, 80),
+    integrantes: limpiarTexto(p.integrantes, 300),
+    subido_por: limpiarTexto(p.subidoPor || p.integrantes, 100),
+    comentario: limpiarTexto(p.comentario || '', 400),
+    archivo_id: archivoId,
+    archivo_nombre: limpiarTexto(nombreOrig, 120),
+    archivo_url: urlArchivo,
+    archivo_tipo: limpiarTexto(mime, 100),
+    archivo_tamano: limpiarTexto(p.archivoTamano || '', 30),
+    evidencia_moodle: String(p.evidenciaMoodle || '{}').slice(0, 1500),
+    fecha: fecha,
+    estado: 'Enviado para calificar',
+    nota_teoria: '',
+    nota_practica: '',
+    nota_total: '',
+    clave_json: '[]',
+    retroalimentacion: ''
+  });
+
+  return { ok: true, id: id, fecha: fecha };
+}
+
+function getProyectosFinales(p) {
+  const esProf = esProfesorAutorizado({ rol: 'profesor', token: p.token });
+  const cfg = getConfigSubidas();
+  if (!esProf && !p.grupo) {
+    return { ok: true, proyectos: [], configSubidas: cfg };
+  }
+  asegurarPestanaProyectos();
+  let filas = tabla('proyectos_finales');
+  if (!esProf && p.grupo) {
+    const gNorm = String(p.grupo).trim().toLowerCase().split(' ').join('');
+    filas = filas.filter(f => String(f.grupo || '').trim().toLowerCase().split(' ').join('') === gNorm);
+  }
+  const proyectos = filas.map(f => ({
+    id: String(f.id),
+    curso_id: f.curso_id,
+    grupo: String(f.grupo || ''),
+    equipo: String(f.equipo || ''),
+    integrantes: String(f.integrantes || ''),
+    subido_por: String(f.subido_por || ''),
+    comentario: String(f.comentario || ''),
+    archivo_id: esProf ? String(f.archivo_id || '') : '',
+    archivo_nombre: String(f.archivo_nombre || ''),
+    archivo_url: esProf ? String(f.archivo_url || '') : '',
+    archivo_tipo: String(f.archivo_tipo || ''),
+    archivo_tamano: String(f.archivo_tamano || ''),
+    evidencia_moodle: String(f.evidencia_moodle || '{}'),
+    fecha: String(f.fecha || ''),
+    estado: String(f.estado || 'Enviado para calificar'),
+    nota_teoria: f.nota_teoria !== '' ? Number(f.nota_teoria) : null,
+    nota_practica: f.nota_practica !== '' ? Number(f.nota_practica) : null,
+    nota_total: f.nota_total !== '' ? Number(f.nota_total) : null,
+    clave_json: String(f.clave_json || '[]'),
+    retroalimentacion: String(f.retroalimentacion || '')
+  }));
+  return { ok: true, proyectos: proyectos, configSubidas: cfg };
+}
+
+function calificarProyectoFinal(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede calificar proyectos.' };
+  }
+  const h = asegurarPestanaProyectos();
+  const valores = h.getDataRange().getValues();
+  if (valores.length < 2) return { ok: false, error: 'No hay proyectos registrados.' };
+
+  const cab = valores[0];
+  const col = name => cab.indexOf(name);
+  const idxId = col('id');
+
+  const notaTeoria = Math.max(0, Math.min(40, Number(p.notaTeoria) || 0));
+  const notaPractica = Math.max(0, Math.min(60, Number(p.notaPractica) || 0));
+  const notaTotal = Math.max(0, Math.min(100, notaTeoria + notaPractica));
+
+  for (let i = 1; i < valores.length; i++) {
+    if (String(valores[i][idxId]) === String(p.proyectoId)) {
+      const fila = i + 1;
+      h.getRange(fila, col('estado') + 1).setValue('Calificado');
+      h.getRange(fila, col('nota_teoria') + 1).setValue(notaTeoria);
+      h.getRange(fila, col('nota_practica') + 1).setValue(notaPractica);
+      h.getRange(fila, col('nota_total') + 1).setValue(notaTotal);
+      h.getRange(fila, col('clave_json') + 1).setValue(String(p.claveJson || '[]').slice(0, 4000));
+      h.getRange(fila, col('retroalimentacion') + 1).setValue(limpiarTexto(p.retroalimentacion || '', 800));
+      return { ok: true, nota_total: notaTotal };
+    }
+  }
+  return { ok: false, error: 'Proyecto no encontrado.' };
+}
+
+function eliminarProyectoFinal(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede eliminar archivos.' };
+  }
+  const h = asegurarPestanaProyectos();
+  const valores = h.getDataRange().getValues();
+  if (valores.length < 2) return { ok: false, error: 'No hay proyectos.' };
+  const cab = valores[0];
+  const idxId = cab.indexOf('id');
+  const idxFileId = cab.indexOf('archivo_id');
+
+  for (let i = 1; i < valores.length; i++) {
+    if (String(valores[i][idxId]) === String(p.proyectoId)) {
+      const fileId = idxFileId >= 0 ? String(valores[i][idxFileId] || '') : '';
+      if (fileId) {
+        try {
+          DriveApp.getFileById(fileId).setTrashed(true);
+        } catch (err) {
+          // Si ya fue eliminado manualmente en Drive, continuar borrando la fila
+        }
+      }
+      h.deleteRow(i + 1);
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Proyecto no encontrado.' };
+}
+
+function limpiarProyectosFinales(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede limpiar entregas.' };
+  }
+  const h = asegurarPestanaProyectos();
+  const valores = h.getDataRange().getValues();
+  const cab = valores[0];
+  const idxFileId = cab.indexOf('archivo_id');
+  if (idxFileId >= 0) {
+    for (let i = 1; i < valores.length; i++) {
+      const fileId = String(valores[i][idxFileId] || '');
+      if (fileId) {
+        try {
+          DriveApp.getFileById(fileId).setTrashed(true);
+        } catch (err) {
+          // Ignorar si no existe
+        }
+      }
+    }
+  }
+  const lastRow = h.getLastRow();
+  if (lastRow > 1) {
+    h.deleteRows(2, lastRow - 1);
+  }
+  return { ok: true };
+}
+
 /* EJECUTA ESTA FUNCION UNA SOLA VEZ EN APPS SCRIPT PARA DEJAR TODO LISTO */
 function configurarDefinitivoIPU() {
   const pestanas = {
-    usuarios:   ['id', 'nombre', 'usuario', 'clave', 'rol'],
-    cursos:     ['id', 'titulo', 'descripcion', 'profesor_id'],
-    matriculas: ['id', 'estudiante_id', 'curso_id'],
-    materiales: ['id', 'curso_id', 'titulo', 'tipo', 'contenido'],
-    tareas:     ['id', 'curso_id', 'titulo', 'instrucciones', 'fecha_entrega', 'puntos'],
-    entregas:   ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
-    notas:      ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
-    foro:       ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje']
+    usuarios:          ['id', 'nombre', 'usuario', 'clave', 'rol'],
+    cursos:            ['id', 'titulo', 'descripcion', 'profesor_id'],
+    matriculas:        ['id', 'estudiante_id', 'curso_id'],
+    materiales:        ['id', 'curso_id', 'titulo', 'tipo', 'contenido'],
+    tareas:            ['id', 'curso_id', 'titulo', 'instrucciones', 'fecha_entrega', 'puntos'],
+    entregas:          ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
+    notas:             ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
+    foro:              ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje'],
+    proyectos_finales: ['id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario', 'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano', 'evidencia_moodle', 'fecha', 'estado', 'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion']
   };
+  obtenerOCrearCarpetaProyectos();
   Object.keys(pestanas).forEach(nombre => {
     let h = ss().getSheetByName(nombre);
     if (!h) h = ss().insertSheet(nombre);

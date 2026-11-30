@@ -33,6 +33,7 @@ import {
 import {
   fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
+  fetchFinalProjectsFromSheets,
   fetchSubmissionsFromSheets,
   isSafePdfReference,
   tryExtendedAction,
@@ -40,14 +41,19 @@ import {
 import type {
   Assignment,
   Course,
+  FinalProjectSubmission,
   ForumPost,
   Lesson,
+  MoodleEvidenceSnapshot,
   PdfResource,
+  ProjectRubricCriterion,
   QuizAttempt,
   QuizQuestion,
   Submission,
+  UploadControlConfig,
   UserSession,
 } from './types/moodle';
+import { FinalProjectSection } from './components/FinalProjectSection';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -57,7 +63,13 @@ import { QuizPlayer } from './components/QuizPlayer';
 import { TeacherPanel } from './components/TeacherPanel';
 
 type MainView = 'inicio' | 'curso' | 'foro' | 'notas' | 'docente';
-type CourseTab = 'contenido' | 'tareas' | 'foro' | 'calificaciones' | 'participantes';
+type CourseTab =
+  | 'contenido'
+  | 'tareas'
+  | 'proyecto'
+  | 'foro'
+  | 'calificaciones'
+  | 'participantes';
 
 const STORAGE_KEYS = {
   session: 'aula_ipu_session_v1',
@@ -70,6 +82,8 @@ const STORAGE_KEYS = {
   customPdfs: 'aula_ipu_custom_pdfs_v1',
   customTasks: 'aula_ipu_custom_tasks_v1',
   customQuizzes: 'aula_ipu_custom_quizzes_v1',
+  finalProjects: 'aula_ipu_final_projects_v1',
+  uploadConfig: 'aula_ipu_upload_config_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -138,6 +152,15 @@ export default function App() {
   const [forumPosts, setForumPosts] = useState<ForumPost[]>(() =>
     readStorage<ForumPost[]>(STORAGE_KEYS.forum, INITIAL_FORUM_POSTS)
   );
+  const [finalProjects, setFinalProjects] = useState<FinalProjectSubmission[]>(() =>
+    readStorage<FinalProjectSubmission[]>(STORAGE_KEYS.finalProjects, [])
+  );
+  const [uploadConfig, setUploadConfig] = useState<UploadControlConfig>(() =>
+    readStorage<UploadControlConfig>(STORAGE_KEYS.uploadConfig, {
+      abierta: true,
+      fechaLimite: '',
+    })
+  );
 
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({});
   const [assignmentNotices, setAssignmentNotices] = useState<Record<string, string>>({});
@@ -164,6 +187,8 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.customPdfs, JSON.stringify(customPdfs));
       localStorage.setItem(STORAGE_KEYS.customTasks, JSON.stringify(customTasks));
       localStorage.setItem(STORAGE_KEYS.customQuizzes, JSON.stringify(customQuizzes));
+      localStorage.setItem(STORAGE_KEYS.finalProjects, JSON.stringify(finalProjects));
+      localStorage.setItem(STORAGE_KEYS.uploadConfig, JSON.stringify(uploadConfig));
     } catch {
       // Ignore storage error
     }
@@ -177,6 +202,8 @@ export default function App() {
     customPdfs,
     customTasks,
     customQuizzes,
+    finalProjects,
+    uploadConfig,
   ]);
 
   const syncFromSheets = useCallback(async () => {
@@ -229,6 +256,12 @@ export default function App() {
         setRemoteLessons(details.lessons);
         setRemoteQuizzes(details.quizzesByLesson);
         setRemoteTasks(details.tasks);
+      }
+
+      const remoteProjectsRes = await fetchFinalProjectsFromSheets(user.token, user.grupo);
+      if (remoteProjectsRes) {
+        setFinalProjects(remoteProjectsRes.proyectos);
+        setUploadConfig(remoteProjectsRes.configSubidas);
       }
     } catch {
       // Keep cached data silently when offline
@@ -578,6 +611,30 @@ export default function App() {
     );
   };
 
+  const handleGradeFinalProject = (
+    proyectoId: string,
+    notaTeoria: number,
+    notaPractica: number,
+    clave: ProjectRubricCriterion[],
+    retroalimentacion: string
+  ) => {
+    setFinalProjects((prev) =>
+      prev.map((p) =>
+        p.id === proyectoId
+          ? {
+              ...p,
+              estado: 'Calificado',
+              nota_teoria: notaTeoria,
+              nota_practica: notaPractica,
+              nota_total: notaTeoria + notaPractica,
+              clave,
+              retroalimentacion,
+            }
+          : p
+      )
+    );
+  };
+
   const getMySubmissionForTask = (tareaId: string | number) =>
     submissions.find(
       (s) =>
@@ -596,9 +653,35 @@ export default function App() {
   const totalQuizzes = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0).length;
   const mySubmissionsCount = cyberCourse.tareas.filter((t) => getMySubmissionForTask(t.id)).length;
 
+  const quizPercentages = Object.values(quizAttempts).map((a) =>
+    Math.round((a.score / a.total) * 100)
+  );
+  const myForumCount = forumPosts.filter(
+    (p) => p.autor.trim().toLowerCase() === user.nombre.trim().toLowerCase()
+  ).length;
+
+  const moodleEvidence: MoodleEvidenceSnapshot = {
+    clasesCompletadas: completedLessons.length,
+    totalClases: cyberCourse.clases.length,
+    cuestionariosHechos: myQuizzesCompleted,
+    promedioCuestionarios: quizPercentages.length
+      ? Math.round(quizPercentages.reduce((a, b) => a + b, 0) / quizPercentages.length)
+      : null,
+    laboratorioPhishing: labCompleted,
+    mensajesForo: myForumCount,
+    tareasEntregadas: mySubmissionsCount,
+  };
+
+  const myGroupFinalProject = finalProjects.find(
+    (p) =>
+      !user.grupo ||
+      p.grupo.replace(/\s+/g, '').toLowerCase() === user.grupo.replace(/\s+/g, '').toLowerCase()
+  );
+
   const courseTabLabels: Record<CourseTab, string> = {
     contenido: 'Curso y Recursos',
     tareas: 'Tareas',
+    proyecto: 'Proyecto Final',
     foro: 'Foro',
     calificaciones: 'Calificaciones',
     participantes: 'Participantes',
@@ -700,6 +783,18 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCourseId(CYBERSECURITY_COURSE.id);
+                    setCourseTab('proyecto');
+                    setMainView('curso');
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  <Award className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+                  <span>Proyecto Final (100 pts)</span>
+                </button>
                 {user.source === 'sheets' && (
                   <button
                     type="button"
@@ -892,6 +987,7 @@ export default function App() {
                   [
                     { id: 'contenido', label: 'Curso' },
                     { id: 'tareas', label: `Tareas (${activeCourse.tareas.length})` },
+                    { id: 'proyecto', label: 'Proyecto Final (100 pts)' },
                     { id: 'foro', label: `Foro (${forumPosts.length})` },
                     { id: 'calificaciones', label: 'Calificaciones' },
                     { id: 'participantes', label: 'Participantes' },
@@ -1351,6 +1447,17 @@ export default function App() {
               </div>
             )}
 
+            {/* Course Tab: Proyecto Final */}
+            {courseTab === 'proyecto' && (
+              <FinalProjectSection
+                user={user}
+                evidence={moodleEvidence}
+                finalProjects={finalProjects}
+                uploadConfig={uploadConfig}
+                onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
+              />
+            )}
+
             {/* Course Tab: Foro */}
             {courseTab === 'foro' && (
               <ForumSection
@@ -1369,6 +1476,7 @@ export default function App() {
                 quizAttempts={quizAttempts}
                 labCompleted={labCompleted}
                 submissions={submissions}
+                finalProject={myGroupFinalProject}
               />
             )}
 
@@ -1459,6 +1567,7 @@ export default function App() {
               quizAttempts={quizAttempts}
               labCompleted={labCompleted}
               submissions={submissions}
+              finalProject={myGroupFinalProject}
             />
           </div>
         )}
@@ -1469,12 +1578,20 @@ export default function App() {
             user={user}
             courses={allCourses}
             submissions={submissions}
+            finalProjects={finalProjects}
+            uploadConfig={uploadConfig}
+            onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}
+            onDeleteFinalProject={(proyectoId) =>
+              setFinalProjects((prev) => prev.filter((p) => p.id !== proyectoId))
+            }
+            onClearAllFinalProjects={() => setFinalProjects([])}
             onAddCourse={(course) => setExtraCourses((prev) => [...prev, course])}
             onAddLesson={handleAddLesson}
             onAddPdfResource={handleAddPdfResource}
             onAddAssignment={handleAddAssignment}
             onAddQuizQuestion={handleAddQuizQuestion}
             onGradeSubmission={handleGradeSubmission}
+            onGradeFinalProject={handleGradeFinalProject}
             onSyncFromSheets={syncFromSheets}
           />
         )}
@@ -1639,6 +1756,7 @@ interface GradesSectionProps {
   quizAttempts: Record<string, QuizAttempt>;
   labCompleted: boolean;
   submissions: Submission[];
+  finalProject?: FinalProjectSubmission;
 }
 
 const GradesSection: React.FC<GradesSectionProps> = ({
@@ -1647,6 +1765,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
   quizAttempts,
   labCompleted,
   submissions,
+  finalProject,
 }) => {
   const rows: Array<{
     actividad: string;
@@ -1690,6 +1809,19 @@ const GradesSection: React.FC<GradesSectionProps> = ({
       score: sub?.puntos ?? null,
       max: tarea.puntos || 100,
     });
+  });
+
+  rows.push({
+    actividad: 'Proyecto Final Teórico-Práctico (40 Archivo + 60 Oral/Moodle)',
+    estado: finalProject ? finalProject.estado : 'Sin entregar',
+    retro:
+      finalProject && finalProject.estado === 'Calificado'
+        ? `Teoría: ${finalProject.nota_teoria ?? 0}/40 · Práctica: ${finalProject.nota_practica ?? 0}/60${
+            finalProject.retroalimentacion ? ` — ${finalProject.retroalimentacion}` : ''
+          }`
+        : undefined,
+    score: finalProject?.nota_total ?? null,
+    max: 100,
   });
 
   const validScores = rows.map((r) => r.score).filter((s): s is number => s !== null);

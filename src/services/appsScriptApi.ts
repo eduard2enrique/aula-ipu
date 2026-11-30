@@ -1,10 +1,14 @@
-import { DEFAULT_APPS_SCRIPT_URL } from '../data/cybersecurityCourse';
+import { DEFAULT_APPS_SCRIPT_URL, FINAL_PROJECT_CLAVE_BASE } from '../data/cybersecurityCourse';
 import type {
   Assignment,
   Course,
+  FinalProjectSubmission,
   Lesson,
+  MoodleEvidenceSnapshot,
   PdfResource,
+  ProjectRubricCriterion,
   QuizQuestion,
+  UploadControlConfig,
   UserRole,
   UserSession,
 } from '../types/moodle';
@@ -171,6 +175,29 @@ async function callAppsScript<T>(params: Record<string, string | number | undefi
   }
 }
 
+async function callAppsScriptPost<T>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
+  const baseUrl = getAppsScriptUrl();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(baseUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as T;
+    return data;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export interface LoginResponse {
   ok: boolean;
   error?: string;
@@ -194,11 +221,13 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     throw new Error(res.error || 'No se pudo iniciar sesión en Google Sheets');
   }
 
+  const resolvedUsuario = res.usuario.usuario || usuario.trim();
   return {
     id: res.usuario.id,
     nombre: res.usuario.nombre,
-    usuario: res.usuario.usuario || usuario.trim(),
+    usuario: resolvedUsuario,
     rol: res.usuario.rol,
+    grupo: res.usuario.rol === 'estudiante' ? resolvedUsuario : undefined,
     token: res.token,
     source: 'sheets',
   };
@@ -441,3 +470,272 @@ export async function fetchCourseDetailsFromSheets(
     tasks,
   };
 }
+
+export interface ValidatedProjectFile {
+  base64: string;
+  dataUrl: string;
+  fileName: string;
+  mimeType: string;
+  sizeLabel: string;
+}
+
+export async function validateFinalProjectFile(file: File): Promise<ValidatedProjectFile> {
+  const maxBytes = 5 * 1024 * 1024; // 5 MB
+  const lower = file.name.toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  const isOpenXml = lower.endsWith('.docx') || lower.endsWith('.pptx');
+  const isLegacyOffice = lower.endsWith('.doc') || lower.endsWith('.ppt');
+
+  if (!isPdf && !isOpenXml && !isLegacyOffice) {
+    throw new Error('Formato no permitido. Sube un archivo Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx).');
+  }
+  if (file.size === 0 || file.size > maxBytes) {
+    throw new Error('El archivo supera el límite de 5 MB. Comprime un poco las imágenes si es necesario.');
+  }
+
+  const headerSlice = await file.slice(0, 5).arrayBuffer();
+  const bytes = new Uint8Array(headerSlice);
+  const magicStr = String.fromCharCode(...bytes);
+
+  if (isPdf && magicStr !== '%PDF-') {
+    throw new Error('El archivo PDF no tiene una cabecera válida (%PDF-).');
+  }
+  if (isOpenXml && !(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    throw new Error('El archivo .docx/.pptx no parece ser un documento válido de Office.');
+  }
+  if (isLegacyOffice && !(bytes[0] === 0xd0 && bytes[1] === 0xcf)) {
+    throw new Error('El archivo .doc/.ppt no parece ser un documento válido de Office.');
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.includes(',')) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('No se pudo leer el archivo seleccionado.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Error al leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+
+  const base64 = dataUrl.split(',')[1] || '';
+  const mimeType =
+    file.type ||
+    (isPdf
+      ? 'application/pdf'
+      : lower.endsWith('.docx')
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : lower.endsWith('.pptx')
+      ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      : lower.endsWith('.doc')
+      ? 'application/msword'
+      : 'application/vnd.ms-powerpoint');
+
+  const kb = Math.round(file.size / 1024);
+  const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+
+  return {
+    base64,
+    dataUrl,
+    fileName: file.name,
+    mimeType,
+    sizeLabel,
+  };
+}
+
+export async function uploadFinalProjectToDrive(params: {
+  token?: string;
+  cursoId: string | number;
+  grupo: string;
+  equipo: string;
+  integrantes: string;
+  subidoPor: string;
+  comentario: string;
+  archivoNombre: string;
+  archivoTipo: string;
+  archivoTamano: string;
+  archivoBase64: string;
+  evidenciaMoodle: MoodleEvidenceSnapshot;
+}): Promise<{ ok: boolean; id?: string; archivo_url?: string; fecha?: string; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'subirProyectoFinal',
+    token: params.token,
+    cursoId: params.cursoId,
+    grupo: params.grupo,
+    equipo: params.equipo,
+    integrantes: params.integrantes,
+    subidoPor: params.subidoPor,
+    comentario: params.comentario,
+    archivoNombre: params.archivoNombre,
+    archivoTipo: params.archivoTipo,
+    archivoTamano: params.archivoTamano,
+    archivoBase64: params.archivoBase64,
+    evidenciaMoodle: JSON.stringify(params.evidenciaMoodle),
+  });
+}
+
+interface RemoteFinalProjectRow {
+  id: string;
+  curso_id: string | number;
+  grupo: string;
+  equipo: string;
+  integrantes: string;
+  subido_por?: string;
+  comentario?: string;
+  archivo_id?: string;
+  archivo_nombre: string;
+  archivo_url: string;
+  archivo_tipo: string;
+  archivo_tamano: string;
+  evidencia_moodle?: string;
+  fecha: string;
+  estado: 'Enviado para calificar' | 'Calificado';
+  nota_teoria?: number | null;
+  nota_practica?: number | null;
+  nota_total?: number | null;
+  clave_json?: string;
+  retroalimentacion?: string;
+}
+
+const DEFAULT_EVIDENCE: MoodleEvidenceSnapshot = {
+  clasesCompletadas: 0,
+  totalClases: 2,
+  cuestionariosHechos: 0,
+  promedioCuestionarios: null,
+  laboratorioPhishing: false,
+  mensajesForo: 0,
+  tareasEntregadas: 0,
+};
+
+export interface FinalProjectsFetchResult {
+  proyectos: FinalProjectSubmission[];
+  configSubidas: UploadControlConfig;
+}
+
+export async function fetchFinalProjectsFromSheets(
+  token?: string,
+  grupo?: string
+): Promise<FinalProjectsFetchResult | null> {
+  const res = await tryExtendedAction({
+    accion: 'getProyectosFinales',
+    token,
+    grupo,
+  });
+  if (!res.synced || !res.data || !Array.isArray(res.data.proyectos)) {
+    return null;
+  }
+
+  const rawCfg = res.data.configSubidas as
+    | { abierta?: boolean; fechaLimite?: string }
+    | undefined;
+  const configSubidas: UploadControlConfig = {
+    abierta: rawCfg ? rawCfg.abierta !== false : true,
+    fechaLimite: rawCfg?.fechaLimite ? String(rawCfg.fechaLimite) : '',
+  };
+
+  const proyectos: FinalProjectSubmission[] = (res.data.proyectos as RemoteFinalProjectRow[]).map((r) => {
+    const parsedEvidence = r.evidencia_moodle
+      ? safeParseJson<MoodleEvidenceSnapshot>(r.evidencia_moodle)
+      : null;
+    const parsedClave = r.clave_json
+      ? safeParseJson<ProjectRubricCriterion[]>(r.clave_json)
+      : null;
+
+    return {
+      id: String(r.id),
+      curso_id: r.curso_id,
+      grupo: r.grupo,
+      equipo: r.equipo,
+      integrantes: r.integrantes,
+      subido_por: r.subido_por || undefined,
+      comentario: r.comentario || undefined,
+      archivo_id: r.archivo_id || undefined,
+      archivo_nombre: r.archivo_nombre,
+      archivo_url: isSafeHttpUrl(r.archivo_url) ? r.archivo_url : '',
+      archivo_tipo: r.archivo_tipo,
+      archivo_tamano: r.archivo_tamano,
+      evidencia_moodle: parsedEvidence || DEFAULT_EVIDENCE,
+      fecha: r.fecha,
+      estado: r.estado === 'Calificado' ? 'Calificado' : 'Enviado para calificar',
+      nota_teoria:
+        r.nota_teoria !== null && r.nota_teoria !== undefined ? Number(r.nota_teoria) : undefined,
+      nota_practica:
+        r.nota_practica !== null && r.nota_practica !== undefined
+          ? Number(r.nota_practica)
+          : undefined,
+      nota_total:
+        r.nota_total !== null && r.nota_total !== undefined ? Number(r.nota_total) : undefined,
+      clave:
+        parsedClave && parsedClave.length > 0
+          ? parsedClave
+          : FINAL_PROJECT_CLAVE_BASE.map((c) => ({ ...c })),
+      retroalimentacion: r.retroalimentacion || undefined,
+    };
+  });
+
+  return { proyectos, configSubidas };
+}
+
+export async function gradeFinalProjectInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  proyectoId: string;
+  notaTeoria: number;
+  notaPractica: number;
+  clave: ProjectRubricCriterion[];
+  retroalimentacion: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'calificarProyectoFinal',
+    rol: params.rol,
+    token: params.token,
+    proyectoId: params.proyectoId,
+    notaTeoria: params.notaTeoria,
+    notaPractica: params.notaPractica,
+    claveJson: JSON.stringify(params.clave),
+    retroalimentacion: params.retroalimentacion,
+  });
+}
+
+export async function saveUploadConfigInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  abierta: boolean;
+  fechaLimite: string;
+}): Promise<{ ok: boolean; configSubidas?: UploadControlConfig; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'configurarSubidas',
+    rol: params.rol,
+    token: params.token,
+    abierta: params.abierta,
+    fechaLimite: params.fechaLimite,
+  });
+}
+
+export async function deleteFinalProjectInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  proyectoId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'eliminarProyectoFinal',
+    rol: params.rol,
+    token: params.token,
+    proyectoId: params.proyectoId,
+  });
+}
+
+export async function clearAllFinalProjectsInSheets(params: {
+  rol: UserRole;
+  token?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'limpiarProyectosFinales',
+    rol: params.rol,
+    token: params.token,
+  });
+}
+
+
