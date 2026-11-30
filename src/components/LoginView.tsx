@@ -103,30 +103,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
   };
 
-  const handleOfflineDemo = () => {
-    if (mode === 'profesor') {
-      onLoginSuccess({
-        id: 1,
-        nombre: 'Eduardo Sanamé Durán',
-        usuario: 'profesor',
-        rol: 'profesor',
-        source: 'local',
-      });
-    } else {
-      const displayName = nombreEstudiante.trim()
-        ? `${nombreEstudiante.trim()} (${grupo})`
-        : `Estudiante (${grupo})`;
-      onLoginSuccess({
-        id: `grp-${grupo.replace(/\s+/g, '').toLowerCase()}`,
-        nombre: displayName,
-        usuario: grupo,
-        rol: 'estudiante',
-        grupo,
-        source: 'local',
-      });
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* Top Institutional Bar */}
@@ -355,7 +331,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 </button>
               </form>
 
-              {/* Quick Info / Offline Practice */}
+              {/* Quick Info */}
               <div className="mt-5 border-t border-slate-200 pt-4 text-xs text-slate-500">
                 {mode === 'estudiante' ? (
                   <p>
@@ -365,16 +341,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     <span className="font-mono text-slate-700">12mo 4 → ipu124</span>
                   </p>
                 ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <span>¿Sin conexión ahora?</span>
-                    <button
-                      type="button"
-                      onClick={handleOfflineDemo}
-                      className="font-semibold text-[#1E3A8A] hover:underline"
-                    >
-                      Entrar en modo práctica local
-                    </button>
-                  </div>
+                  <p>
+                    Usuario inicial: <span className="font-mono text-slate-700">profesor</span> · Clave inicial:{' '}
+                    <span className="font-mono text-slate-700">1234</span> (luego puedes cambiarla en tu Google Sheet).
+                  </p>
                 )}
               </div>
             </div>
