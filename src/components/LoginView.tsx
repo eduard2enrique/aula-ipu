@@ -7,7 +7,7 @@ import {
   PROFESSOR_NAME,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
-import { loginWithSheets } from '../services/appsScriptApi';
+import { getLocalProfessorPassword, loginWithSheets } from '../services/appsScriptApi';
 import type { UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -51,7 +51,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         if (
           sheetUninitialized &&
           usuarioProf.trim().toLowerCase() === 'profesor' &&
-          clave.trim() === '1234'
+          clave.trim() === getLocalProfessorPassword()
         ) {
           onLoginSuccess({
             id: 1,
@@ -65,7 +65,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
         if (normalized.includes('no existe')) {
           setError(
-            'Tu hoja de Google aún no tiene la pestaña "usuarios". Entra con profesor / 1234 para copiar Code.gs.'
+            'Tu hoja de Google aún no tiene la pestaña "usuarios". Usa tu contraseña docente actual.'
           );
         } else {
           setError(msg);
@@ -373,8 +373,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   </p>
                 ) : (
                   <p>
-                    Usuario inicial: <span className="font-mono text-slate-700">profesor</span> · Clave inicial:{' '}
-                    <span className="font-mono text-slate-700">1234</span> (luego puedes cambiarla en tu Google Sheet).
+                    Acceso exclusivo para el docente titular ({PROFESSOR_NAME}). Puedes cambiar tu
+                    contraseña dentro de <strong>Panel Docente</strong>.
                   </p>
                 )}
                 <p className="mt-2 font-mono text-[11px] text-slate-400">

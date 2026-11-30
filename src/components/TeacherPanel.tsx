@@ -9,12 +9,14 @@ import {
   ClipboardCheck,
   Loader2,
   RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 import { UPGRADED_APPS_SCRIPT_CODE } from '../data/cybersecurityCourse';
 import {
   createCourseInSheets,
   getAppsScriptUrl,
   setAppsScriptUrl,
+  setLocalProfessorPassword,
   tryExtendedAction,
 } from '../services/appsScriptApi';
 import type { Course, Submission, UserSession } from '../types/moodle';
@@ -62,6 +64,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
   const [scriptUrl, setScriptUrl] = useState(getAppsScriptUrl());
   const [copiedCode, setCopiedCode] = useState(false);
+  const [newProfPass, setNewProfPass] = useState('');
+  const [confirmProfPass, setConfirmProfPass] = useState('');
+  const [savingPass, setSavingPass] = useState(false);
 
   const hasCyberInSheets = courses.some(
     (c) => c.origen === 'sheets' && c.titulo.toLowerCase().includes('ciberseguridad')
@@ -500,21 +505,100 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           </div>
 
+          {/* Change Professor Password Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Cambiar contraseña de profesor
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Usa una clave segura de al menos 8 caracteres (letras y números) para evitar avisos de contraseña débil.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (newProfPass.trim().length < 8) {
+                  setStatusMsg('La contraseña debe tener al menos 8 caracteres.');
+                  return;
+                }
+                if (newProfPass !== confirmProfPass) {
+                  setStatusMsg('Las contraseñas no coinciden.');
+                  return;
+                }
+                setSavingPass(true);
+                setLocalProfessorPassword(newProfPass);
+                const sync = await tryExtendedAction({
+                  accion: 'cambiarClave',
+                  rol: user.rol,
+                  nuevaClave: newProfPass.trim(),
+                });
+                setSavingPass(false);
+                setNewProfPass('');
+                setConfirmProfPass('');
+                setStatusMsg(
+                  sync.synced
+                    ? 'Contraseña actualizada en Google Sheets y en este dispositivo.'
+                    : 'Contraseña actualizada en este dispositivo. Recuerda pegar Code.gs en Apps Script para sincronizarla también en Google Sheets.'
+                );
+              }}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Nueva contraseña segura
+                </label>
+                <input
+                  type="password"
+                  value={newProfPass}
+                  onChange={(e) => setNewProfPass(e.target.value)}
+                  placeholder="Ej. EduardoIPU#2026"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Confirmar contraseña
+                </label>
+                <input
+                  type="password"
+                  value={confirmProfPass}
+                  onChange={(e) => setConfirmProfPass(e.target.value)}
+                  placeholder="Repite la nueva contraseña"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingPass || !newProfPass || !confirmProfPass}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  {savingPass && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Guardar nueva contraseña</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script ampliado (opcional)
+                  Código Apps Script ampliado (Code.gs)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye tus pestañas existentes (materiales, tareas, entregas, notas y foro) para
-                  guardar todo en la nube.
+                  Después de tocar <strong>Copiar Code.gs</strong>, abre <code>script.google.com</code>, pega este código reemplazando el anterior, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y da a <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleCopyCode}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 self-start"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 self-start shrink-0"
               >
                 {copiedCode ? (
                   <>

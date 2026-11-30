@@ -1,6 +1,6 @@
 import type { Course, ForumPost, Participant, Submission } from '../types/moodle';
 
-export const APP_VERSION = 'v1.2';
+export const APP_VERSION = 'v1.3';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -226,6 +226,7 @@ function responder(e) {
       case 'calificarEntrega': r = calificarEntrega(p); break;
       case 'publicarForo':     r = publicarForo(p); break;
       case 'crearEstudiante':  r = crearEstudiante(p); break;
+      case 'cambiarClave':     r = cambiarClave(p); break;
       default:                 r = { ok: false, error: 'Accion no valida' };
     }
   } catch (err) {
@@ -234,6 +235,26 @@ function responder(e) {
   return ContentService
     .createTextOutput(JSON.stringify(r))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function cambiarClave(p) {
+  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede cambiar su clave' };
+  const nueva = String(p.nuevaClave || '').trim();
+  if (nueva.length < 6) return { ok: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' };
+  const h = ss().getSheetByName('usuarios');
+  if (!h) return { ok: false, error: 'No existe la pestana: usuarios' };
+  const valores = h.getDataRange().getValues();
+  const cab = valores[0];
+  const idxRol = cab.indexOf('rol');
+  const idxUsuario = cab.indexOf('usuario');
+  const idxClave = cab.indexOf('clave');
+  for (let i = 1; i < valores.length; i++) {
+    if (String(valores[i][idxRol]) === 'profesor' || String(valores[i][idxUsuario]) === 'profesor') {
+      h.getRange(i + 1, idxClave + 1).setValue(nueva);
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Profesor no encontrado en usuarios' };
 }
 
 function login(usuario, clave) {

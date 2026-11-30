@@ -2,6 +2,23 @@ import { DEFAULT_APPS_SCRIPT_URL } from '../data/cybersecurityCourse';
 import type { Course, UserRole, UserSession } from '../types/moodle';
 
 const SCRIPT_URL_KEY = 'aula_ipu_apps_script_url';
+const PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
+
+export function getLocalProfessorPassword(): string {
+  try {
+    return localStorage.getItem(PROF_PASS_KEY) || '1234';
+  } catch {
+    return '1234';
+  }
+}
+
+export function setLocalProfessorPassword(nuevaClave: string): void {
+  try {
+    localStorage.setItem(PROF_PASS_KEY, nuevaClave.trim());
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function getAppsScriptUrl(): string {
   try {
