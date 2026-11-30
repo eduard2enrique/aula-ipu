@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1E3A8A"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="6"/>
+  <!-- Shield base -->
+  <path d="M256 88L396 140V252C396 341.4 336.2 414.8 256 440C175.8 414.8 116 341.4 116 252V140L256 88Z" fill="#0F172A" stroke="#60A5FA" stroke-width="12" stroke-linejoin="round"/>
+  <!-- Academic mortarboard cap top -->
+  <path d="M256 154L344 194L256 234L168 194L256 154Z" fill="#F59E0B"/>
+  <path d="M204 218V260C204 274 227 288 256 288C285 288 308 274 308 260V218L256 242L204 218Z" fill="#FBBF24"/>
+  <path d="M332 200V256" stroke="#FCD34D" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="332" cy="264" r="9" fill="#FCD34D"/>
+  <!-- Security keyhole / node -->
+  <circle cx="256" cy="340" r="22" fill="#3B82F6"/>
+  <path d="M248 352H264L268 386H244L248 352Z" fill="#3B82F6"/>
+</svg>

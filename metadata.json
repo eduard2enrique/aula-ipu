@@ -1,0 +1,6 @@
+{
+  "name": "Aula Virtual · IPU Antonio López Fernández",
+  "description": "Simulador educativo tipo Moodle (PWA) del IPU Antonio López Fernández con cursos de Ciberseguridad del Prof. Eduardo Sanamé Durán.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
