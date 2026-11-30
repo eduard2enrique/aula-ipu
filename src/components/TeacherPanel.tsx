@@ -201,6 +201,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [draftFechaLocal, setDraftFechaLocal] = useState<string>(() =>
     isoToDatetimeLocal(uploadConfig.fechaLimite)
   );
+  const [draftMaxPorGrupo, setDraftMaxPorGrupo] = useState<number>(uploadConfig.maxPorGrupo ?? 6);
+  const [draftGruposCerrados, setDraftGruposCerrados] = useState<string[]>(
+    uploadConfig.gruposCerrados || []
+  );
   const [savingUploadCfg, setSavingUploadCfg] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
@@ -210,7 +214,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   useEffect(() => {
     setDraftAbierta(uploadConfig.abierta);
     setDraftFechaLocal(isoToDatetimeLocal(uploadConfig.fechaLimite));
-  }, [uploadConfig.abierta, uploadConfig.fechaLimite]);
+    setDraftMaxPorGrupo(uploadConfig.maxPorGrupo ?? 6);
+    setDraftGruposCerrados(uploadConfig.gruposCerrados || []);
+  }, [
+    uploadConfig.abierta,
+    uploadConfig.fechaLimite,
+    uploadConfig.maxPorGrupo,
+    uploadConfig.gruposCerrados,
+  ]);
 
   // Server & password state
   const [scriptUrl, setScriptUrl] = useState(getAppsScriptUrl());
@@ -1425,7 +1436,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
-              <div className="sm:col-span-6">
+              <div className="sm:col-span-5">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                   <CalendarClock className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
                   <span>Fecha y hora límite automática (opcional)</span>
@@ -1449,7 +1460,24 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 </div>
               </div>
 
-              <div className="sm:col-span-6 flex flex-wrap items-center justify-end gap-2">
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Límite por grupo
+                </label>
+                <select
+                  value={draftMaxPorGrupo}
+                  onChange={(e) => setDraftMaxPorGrupo(Number(e.target.value))}
+                  className="mt-1 w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
+                >
+                  <option value={5}>Máx. 5 equipos/grupo</option>
+                  <option value={6}>Máx. 6 equipos/grupo</option>
+                  <option value={8}>Máx. 8 equipos/grupo</option>
+                  <option value={10}>Máx. 10 equipos/grupo</option>
+                  <option value={0}>Sin límite por grupo</option>
+                </select>
+              </div>
+
+              <div className="sm:col-span-4 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={savingUploadCfg}
@@ -1459,6 +1487,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     const nextCfg: UploadControlConfig = {
                       abierta: draftAbierta,
                       fechaLimite: datetimeLocalToIso(draftFechaLocal),
+                      maxPorGrupo: draftMaxPorGrupo,
+                      gruposCerrados: draftGruposCerrados,
                     };
                     onSaveUploadConfig(nextCfg);
                     try {
@@ -1467,11 +1497,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         token: user.token,
                         abierta: nextCfg.abierta,
                         fechaLimite: nextCfg.fechaLimite,
+                        maxPorGrupo: nextCfg.maxPorGrupo,
+                        gruposCerrados: nextCfg.gruposCerrados,
                       });
                       if (res.ok) {
                         setStatusMsg(
                           nextCfg.abierta
-                            ? 'Subida de proyectos abierta y sincronizada en el servidor.'
+                            ? 'Reglas de subida y límites por grupo guardados en el servidor.'
                             : 'Subida de proyectos CERRADA para todos los grupos.'
                         );
                       } else {
@@ -1549,6 +1581,67 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     </button>
                   </div>
                 )}
+              </div>
+            </div>
+
+            {/* Per-group lock toggle chips */}
+            <div className="border-t border-slate-100 pt-3">
+              <p className="text-xs font-semibold text-slate-700">
+                Trancar o abrir subida por grupo específico (luego pulsa Guardar control):
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {STUDENT_GROUPS.map((g) => {
+                  const countInGroup = finalProjects.filter(
+                    (p) =>
+                      p.grupo.replace(/\s+/g, '').toLowerCase() ===
+                      g.replace(/\s+/g, '').toLowerCase()
+                  ).length;
+                  const isLocked = draftGruposCerrados.some(
+                    (x) =>
+                      x.replace(/\s+/g, '').toLowerCase() ===
+                      g.replace(/\s+/g, '').toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() =>
+                        setDraftGruposCerrados((prev) =>
+                          isLocked
+                            ? prev.filter(
+                                (x) =>
+                                  x.replace(/\s+/g, '').toLowerCase() !==
+                                  g.replace(/\s+/g, '').toLowerCase()
+                              )
+                            : [...prev, g]
+                        )
+                      }
+                      className={`flex min-h-[40px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                        isLocked
+                          ? 'border-red-300 bg-red-50 text-red-800'
+                          : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100/60'
+                      }`}
+                    >
+                      <span className="tabular-nums">
+                        {g} ({countInGroup}
+                        {draftMaxPorGrupo > 0 ? `/${draftMaxPorGrupo}` : ''})
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        {isLocked ? (
+                          <>
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            <span>Trancado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="h-3 w-3" aria-hidden="true" />
+                            <span>Abierto</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

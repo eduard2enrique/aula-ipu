@@ -155,12 +155,15 @@ export default function App() {
   const [finalProjects, setFinalProjects] = useState<FinalProjectSubmission[]>(() =>
     readStorage<FinalProjectSubmission[]>(STORAGE_KEYS.finalProjects, [])
   );
-  const [uploadConfig, setUploadConfig] = useState<UploadControlConfig>(() =>
-    readStorage<UploadControlConfig>(STORAGE_KEYS.uploadConfig, {
-      abierta: true,
-      fechaLimite: '',
-    })
-  );
+  const [uploadConfig, setUploadConfig] = useState<UploadControlConfig>(() => {
+    const saved = readStorage<Partial<UploadControlConfig>>(STORAGE_KEYS.uploadConfig, {});
+    return {
+      abierta: saved.abierta !== false,
+      fechaLimite: saved.fechaLimite || '',
+      maxPorGrupo: saved.maxPorGrupo !== undefined ? Number(saved.maxPorGrupo) : 6,
+      gruposCerrados: Array.isArray(saved.gruposCerrados) ? saved.gruposCerrados : [],
+    };
+  });
 
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({});
   const [assignmentNotices, setAssignmentNotices] = useState<Record<string, string>>({});
@@ -672,7 +675,7 @@ export default function App() {
     tareasEntregadas: mySubmissionsCount,
   };
 
-  const myGroupFinalProject = finalProjects.find(
+  const myGroupFinalProjects = finalProjects.filter(
     (p) =>
       !user.grupo ||
       p.grupo.replace(/\s+/g, '').toLowerCase() === user.grupo.replace(/\s+/g, '').toLowerCase()
@@ -1476,7 +1479,7 @@ export default function App() {
                 quizAttempts={quizAttempts}
                 labCompleted={labCompleted}
                 submissions={submissions}
-                finalProject={myGroupFinalProject}
+                groupFinalProjects={myGroupFinalProjects}
               />
             )}
 
@@ -1567,7 +1570,7 @@ export default function App() {
               quizAttempts={quizAttempts}
               labCompleted={labCompleted}
               submissions={submissions}
-              finalProject={myGroupFinalProject}
+              groupFinalProjects={myGroupFinalProjects}
             />
           </div>
         )}
@@ -1756,7 +1759,7 @@ interface GradesSectionProps {
   quizAttempts: Record<string, QuizAttempt>;
   labCompleted: boolean;
   submissions: Submission[];
-  finalProject?: FinalProjectSubmission;
+  groupFinalProjects: FinalProjectSubmission[];
 }
 
 const GradesSection: React.FC<GradesSectionProps> = ({
@@ -1765,7 +1768,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
   quizAttempts,
   labCompleted,
   submissions,
-  finalProject,
+  groupFinalProjects,
 }) => {
   const rows: Array<{
     actividad: string;
@@ -1811,18 +1814,29 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     });
   });
 
-  rows.push({
-    actividad: 'Proyecto Final Teórico-Práctico (40 Archivo + 60 Oral/Moodle)',
-    estado: finalProject ? finalProject.estado : 'Sin entregar',
-    retro:
-      finalProject && finalProject.estado === 'Calificado'
-        ? `Teoría: ${finalProject.nota_teoria ?? 0}/40 · Práctica: ${finalProject.nota_practica ?? 0}/60${
-            finalProject.retroalimentacion ? ` — ${finalProject.retroalimentacion}` : ''
-          }`
-        : undefined,
-    score: finalProject?.nota_total ?? null,
-    max: 100,
-  });
+  if (groupFinalProjects.length === 0) {
+    rows.push({
+      actividad: 'Proyecto Final Teórico-Práctico (40 Archivo + 60 Oral/Moodle)',
+      estado: 'Sin entregar',
+      score: null,
+      max: 100,
+    });
+  } else {
+    groupFinalProjects.forEach((fp) => {
+      rows.push({
+        actividad: `Proyecto Final · ${fp.grupo} · ${fp.equipo} (${fp.integrantes})`,
+        estado: fp.estado,
+        retro:
+          fp.estado === 'Calificado'
+            ? `Teoría: ${fp.nota_teoria ?? 0}/40 · Práctica: ${fp.nota_practica ?? 0}/60${
+                fp.retroalimentacion ? ` — ${fp.retroalimentacion}` : ''
+              }`
+            : undefined,
+        score: fp.nota_total ?? null,
+        max: 100,
+      });
+    });
+  }
 
   const validScores = rows.map((r) => r.score).filter((s): s is number => s !== null);
   const average = validScores.length

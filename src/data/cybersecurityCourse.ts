@@ -271,12 +271,35 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 export const PREGUNTA_4_TEXTO =
   '4. Práctica: Participación activa como estudiante en Moodle (Simulador del aula): Los integrantes del equipo acceden con su grupo (rol estudiante) al Aula Virtual para estudiar las clases y materiales PDF publicados por el profesor, completar los cuestionarios autocalificables y el laboratorio interactivo, debatir en el foro y entregar sus tareas y proyecto final, adjuntando capturas como evidencia.';
 
+export const PROJECT_REQUIRED_SECTIONS = [
+  {
+    titulo: '1. Portada creativa y con estética',
+    detalle: 'Título del proyecto, nombres y apellidos de los integrantes (hasta 5), grupo (12mo 1–4), número de equipo y fecha.',
+  },
+  {
+    titulo: '2. Desarrollo (Preguntas 1 a la 4)',
+    detalle: 'Respuestas claras y fundamentadas a las preguntas 1, 2, 3 y la práctica de la pregunta 4 en el simulador.',
+  },
+  {
+    titulo: '3. Conclusiones',
+    detalle: 'Valoración final del equipo sobre la importancia de Moodle en el aprendizaje y la transformación digital.',
+  },
+  {
+    titulo: '4. Recomendaciones',
+    detalle: 'Sugerencias concretas para aprovechar el Aula Virtual en el IPU Antonio López Fernández.',
+  },
+  {
+    titulo: '5. Anexos y Bibliografía',
+    detalle: 'Capturas de pantalla de su participación como estudiantes en esta app y fuentes consultadas.',
+  },
+] as const;
+
 export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'estructura',
     bloque: 'teoria',
-    titulo: '1. Estructura física del documento',
-    descripcion: 'Portada, páginas ordenadas, títulos, ortografía, claridad y bibliografía.',
+    titulo: '1. Portada, estructura y estética del documento',
+    descripcion: 'Portada (título, integrantes, grupo, estética y creatividad), Desarrollo (1–4), Conclusiones, Recomendaciones y ortografía.',
     maxPuntos: 10,
     obtenidos: 10,
     motivoDescuento: '',
@@ -416,6 +439,13 @@ function esUsuarioAutenticado(p) {
   const tok = String((p && p.token) || '');
   if (!tok) return false;
   return Boolean(CacheService.getScriptCache().get('tok_' + tok));
+}
+
+function obtenerGrupoDeToken(p) {
+  if (esProfesorAutorizado(p)) return '';
+  const tok = String((p && p.token) || '');
+  if (!tok) return '';
+  return String(CacheService.getScriptCache().get('tok_' + tok) || '');
 }
 
 function sanitizarCelda(val) {
@@ -675,9 +705,21 @@ function getConfigSubidas() {
   const props = PropertiesService.getScriptProperties();
   const abiertaRaw = props.getProperty('SUBIDA_ABIERTA');
   const fechaLimite = props.getProperty('SUBIDA_FECHA_LIMITE') || '';
+  const maxRaw = props.getProperty('SUBIDA_MAX_GRUPO');
+  const maxPorGrupo = maxRaw !== null && maxRaw !== '' ? Math.max(0, Number(maxRaw) || 0) : 6;
+  const cerradosRaw = props.getProperty('SUBIDA_GRUPOS_CERRADOS') || '[]';
+  let gruposCerrados = [];
+  try {
+    const parsed = JSON.parse(cerradosRaw);
+    if (Array.isArray(parsed)) gruposCerrados = parsed.map(x => String(x));
+  } catch (err) {
+    gruposCerrados = [];
+  }
   return {
     abierta: abiertaRaw !== 'false',
-    fechaLimite: fechaLimite
+    fechaLimite: fechaLimite,
+    maxPorGrupo: maxPorGrupo,
+    gruposCerrados: gruposCerrados
   };
 }
 
@@ -688,8 +730,22 @@ function configurarSubidas(p) {
   const props = PropertiesService.getScriptProperties();
   const abierta = p.abierta === true || String(p.abierta) === 'true';
   const fechaLimite = String(p.fechaLimite || '').trim().slice(0, 40);
+  const maxPorGrupo = Math.max(0, Math.min(30, Number(p.maxPorGrupo !== undefined ? p.maxPorGrupo : 6) || 0));
+  let gruposCerrados = [];
+  if (Array.isArray(p.gruposCerrados)) {
+    gruposCerrados = p.gruposCerrados.map(x => String(x));
+  } else if (typeof p.gruposCerrados === 'string' && p.gruposCerrados.trim()) {
+    try {
+      const parsed = JSON.parse(p.gruposCerrados);
+      if (Array.isArray(parsed)) gruposCerrados = parsed.map(x => String(x));
+    } catch (err) {
+      gruposCerrados = [];
+    }
+  }
   props.setProperty('SUBIDA_ABIERTA', abierta ? 'true' : 'false');
   props.setProperty('SUBIDA_FECHA_LIMITE', fechaLimite);
+  props.setProperty('SUBIDA_MAX_GRUPO', String(maxPorGrupo));
+  props.setProperty('SUBIDA_GRUPOS_CERRADOS', JSON.stringify(gruposCerrados));
   return { ok: true, configSubidas: getConfigSubidas() };
 }
 
@@ -697,9 +753,22 @@ function subirProyectoFinal(p) {
   if (!esUsuarioAutenticado(p)) {
     return { ok: false, error: 'Inicia sesión con la contraseña de tu grupo en el servidor para subir archivos.' };
   }
+  const esProf = esProfesorAutorizado(p);
+  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const grupoToken = obtenerGrupoDeToken(p);
+  const grupoFinal = (!esProf && grupoToken) ? grupoToken : String(p.grupo || '').trim();
+
+  if (!esProf && grupoToken && norm(p.grupo) && norm(p.grupo) !== norm(grupoToken)) {
+    return { ok: false, error: 'Solo puedes subir el proyecto para tu propio grupo (' + grupoToken + ').' };
+  }
+
   const cfg = getConfigSubidas();
   if (!cfg.abierta) {
     return { ok: false, error: 'El profesor cerró la subida de proyectos en este momento.' };
+  }
+  const grupoBloqueado = cfg.gruposCerrados.some(g => norm(g) === norm(grupoFinal));
+  if (grupoBloqueado) {
+    return { ok: false, error: 'El profesor cerró temporalmente las subidas para el grupo ' + grupoFinal + '.' };
   }
   if (cfg.fechaLimite) {
     const limiteMs = Date.parse(cfg.fechaLimite);
@@ -707,11 +776,27 @@ function subirProyectoFinal(p) {
       return { ok: false, error: 'El plazo límite de entrega configurado por el profesor ya venció.' };
     }
   }
-  if (!p.grupo || !p.equipo || !p.integrantes) {
-    return { ok: false, error: 'Indica grupo, nombre del equipo e integrantes.' };
+  if (!grupoFinal || !p.equipo || !p.integrantes) {
+    return { ok: false, error: 'Indica grupo, número de equipo e integrantes.' };
   }
   if (!p.archivoBase64 || !p.archivoNombre) {
     return { ok: false, error: 'Adjunta un archivo Word, PDF o PowerPoint.' };
+  }
+
+  asegurarPestanaProyectos();
+  const existentes = tabla('proyectos_finales').filter(f => norm(f.grupo) === norm(grupoFinal));
+  if (cfg.maxPorGrupo > 0 && existentes.length >= cfg.maxPorGrupo) {
+    return {
+      ok: false,
+      error: 'El grupo ' + grupoFinal + ' ya alcanzó el límite de ' + cfg.maxPorGrupo + ' entregas permitidas. Contacta al profesor si hace falta liberar un espacio.'
+    };
+  }
+  const equipoYaSubio = existentes.some(f => norm(f.equipo) === norm(p.equipo));
+  if (equipoYaSubio) {
+    return {
+      ok: false,
+      error: 'Ya existe una entrega registrada para ' + String(p.equipo).trim() + ' de ' + grupoFinal + '. Si necesitan reemplazar el archivo, pídanle al profesor que elimine la entrega anterior.'
+    };
   }
 
   const nombreOrig = String(p.archivoNombre).trim();
@@ -732,7 +817,7 @@ function subirProyectoFinal(p) {
   }
 
   const mime = String(p.archivoTipo || 'application/octet-stream');
-  const prefijoGrupo = String(p.grupo).trim().split(' ').join('');
+  const prefijoGrupo = String(grupoFinal).trim().split(' ').join('');
   const nombreSeguro = prefijoGrupo + '_' + String(p.equipo).trim().slice(0, 30) + '_' + nombreOrig.slice(0, 80);
 
   const carpeta = obtenerOCrearCarpetaProyectos();
@@ -740,7 +825,6 @@ function subirProyectoFinal(p) {
   // Privado: solo el propietario de Google Drive (el profesor) puede abrir y leer este archivo
   const archivo = carpeta.createFile(blob);
 
-  asegurarPestanaProyectos();
   const id = 'pf-' + Date.now();
   const fecha = new Date().toLocaleString('es-ES');
   const urlArchivo = archivo.getUrl();
@@ -749,7 +833,7 @@ function subirProyectoFinal(p) {
   insertar('proyectos_finales', {
     id: id,
     curso_id: p.cursoId || 'ciberseguridad-ipu',
-    grupo: limpiarTexto(p.grupo, 30),
+    grupo: limpiarTexto(grupoFinal, 30),
     equipo: limpiarTexto(p.equipo, 80),
     integrantes: limpiarTexto(p.integrantes, 300),
     subido_por: limpiarTexto(p.subidoPor || p.integrantes, 100),

@@ -132,6 +132,8 @@ export interface MoodleEvidenceSnapshot {
 export interface UploadControlConfig {
   abierta: boolean;
   fechaLimite: string;
+  maxPorGrupo: number;
+  gruposCerrados: string[];
 }
 
 export interface FinalProjectSubmission {

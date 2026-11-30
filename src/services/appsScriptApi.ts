@@ -628,11 +628,21 @@ export async function fetchFinalProjectsFromSheets(
   }
 
   const rawCfg = res.data.configSubidas as
-    | { abierta?: boolean; fechaLimite?: string }
+    | {
+        abierta?: boolean;
+        fechaLimite?: string;
+        maxPorGrupo?: number;
+        gruposCerrados?: string[];
+      }
     | undefined;
   const configSubidas: UploadControlConfig = {
     abierta: rawCfg ? rawCfg.abierta !== false : true,
     fechaLimite: rawCfg?.fechaLimite ? String(rawCfg.fechaLimite) : '',
+    maxPorGrupo:
+      rawCfg && rawCfg.maxPorGrupo !== undefined ? Math.max(0, Number(rawCfg.maxPorGrupo) || 0) : 6,
+    gruposCerrados: Array.isArray(rawCfg?.gruposCerrados)
+      ? rawCfg.gruposCerrados.map((g) => String(g))
+      : [],
   };
 
   const proyectos: FinalProjectSubmission[] = (res.data.proyectos as RemoteFinalProjectRow[]).map((r) => {
@@ -704,6 +714,8 @@ export async function saveUploadConfigInSheets(params: {
   token?: string;
   abierta: boolean;
   fechaLimite: string;
+  maxPorGrupo: number;
+  gruposCerrados: string[];
 }): Promise<{ ok: boolean; configSubidas?: UploadControlConfig; error?: string }> {
   return callAppsScriptPost({
     accion: 'configurarSubidas',
@@ -711,6 +723,8 @@ export async function saveUploadConfigInSheets(params: {
     token: params.token,
     abierta: params.abierta,
     fechaLimite: params.fechaLimite,
+    maxPorGrupo: params.maxPorGrupo,
+    gruposCerrados: JSON.stringify(params.gruposCerrados),
   });
 }
 

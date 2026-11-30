@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  FileText,
   FileUp,
   FolderCheck,
   GraduationCap,
@@ -16,6 +17,7 @@ import {
 import {
   FINAL_PROJECT_CLAVE_BASE,
   PREGUNTA_4_TEXTO,
+  PROJECT_REQUIRED_SECTIONS,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
 import {
@@ -36,6 +38,19 @@ interface FinalProjectSectionProps {
   finalProjects: FinalProjectSubmission[];
   uploadConfig: UploadControlConfig;
   onAddFinalProject: (project: FinalProjectSubmission) => void;
+}
+
+const TEAM_OPTIONS = [
+  'Equipo 1',
+  'Equipo 2',
+  'Equipo 3',
+  'Equipo 4',
+  'Equipo 5',
+  'Equipo 6',
+] as const;
+
+function normText(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, '');
 }
 
 function formatDeadlineDisplay(isoOrLocal: string): string {
@@ -61,8 +76,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const [subTab, setSubTab] = useState<'guia' | 'evidencia' | 'entrega'>('guia');
 
   // Upload form state
-  const [grupo, setGrupo] = useState<string>(user.grupo || STUDENT_GROUPS[0]);
-  const [equipo, setEquipo] = useState('');
+  const lockedStudentGroup = user.rol === 'estudiante' && user.grupo ? user.grupo : '';
+  const [grupo, setGrupo] = useState<string>(lockedStudentGroup || STUDENT_GROUPS[0]);
+  const [equipo, setEquipo] = useState<string>(TEAM_OPTIONS[0]);
+  const [subidoPor, setSubidoPor] = useState('');
   const [integrantes, setIntegrantes] = useState('');
   const [comentario, setComentario] = useState('');
   const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
@@ -70,11 +87,25 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  const activeGroup = lockedStudentGroup || grupo;
+
+  const groupProjects = finalProjects.filter(
+    (p) => normText(p.grupo) === normText(activeGroup)
+  );
+
   const deadlineMs = uploadConfig.fechaLimite ? Date.parse(uploadConfig.fechaLimite) : NaN;
   const isPastDeadline = !Number.isNaN(deadlineMs) && Date.now() > deadlineMs;
   const isClosedByTeacher = !uploadConfig.abierta;
+  const isGroupClosed = (uploadConfig.gruposCerrados || []).some(
+    (g) => normText(g) === normText(activeGroup)
+  );
+  const maxPorGrupo = uploadConfig.maxPorGrupo ?? 6;
+  const isGroupFull = maxPorGrupo > 0 && groupProjects.length >= maxPorGrupo;
+  const isTeamAlreadySubmitted = groupProjects.some(
+    (p) => normText(p.equipo) === normText(equipo)
+  );
   const isStudentUnauthenticated = user.source !== 'sheets' || !user.token;
-  const uploadsLocked = isClosedByTeacher || isPastDeadline;
+  const uploadsLocked = isClosedByTeacher || isGroupClosed || isPastDeadline || isGroupFull;
 
   const evidenceChecklist = [
     {
@@ -141,11 +172,27 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     setUploadError(null);
     setUploadStatus(null);
 
-    if (uploadsLocked) {
+    if (isClosedByTeacher || isGroupClosed) {
       setUploadError(
-        isClosedByTeacher
-          ? 'El profesor cerró la recepción de proyectos finales.'
-          : 'El plazo límite configurado por el profesor ya venció.'
+        isGroupClosed
+          ? `El profesor cerró temporalmente las subidas para el grupo ${activeGroup}.`
+          : 'El profesor cerró la recepción de proyectos finales.'
+      );
+      return;
+    }
+    if (isPastDeadline) {
+      setUploadError('El plazo límite configurado por el profesor ya venció.');
+      return;
+    }
+    if (isGroupFull) {
+      setUploadError(
+        `El grupo ${activeGroup} ya alcanzó el límite de ${maxPorGrupo} entregas permitidas.`
+      );
+      return;
+    }
+    if (isTeamAlreadySubmitted) {
+      setUploadError(
+        `${equipo} de ${activeGroup} ya tiene una entrega registrada. Si necesitan cambiar el archivo, pídanle al profesor que elimine la anterior.`
       );
       return;
     }
@@ -157,8 +204,14 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       return;
     }
 
-    if (!equipo.trim() || !integrantes.trim()) {
-      setUploadError('Escribe el nombre del equipo y los nombres de los integrantes.');
+    if (!subidoPor.trim()) {
+      setUploadError(
+        'Escribe el nombre del jefe de equipo o estudiante que está realizando la entrega.'
+      );
+      return;
+    }
+    if (!integrantes.trim()) {
+      setUploadError('Escribe los nombres y apellidos de los integrantes del equipo.');
       return;
     }
     if (!selectedFile) {
@@ -168,15 +221,17 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       return;
     }
 
+    const uploaderLabel = `${subidoPor.trim()} (${activeGroup})`;
+
     setUploading(true);
     try {
       const res = await uploadFinalProjectToDrive({
         token: user.token,
         cursoId: 'ciberseguridad-ipu',
-        grupo,
-        equipo: equipo.trim(),
+        grupo: activeGroup,
+        equipo,
         integrantes: integrantes.trim(),
-        subidoPor: user.nombre,
+        subidoPor: uploaderLabel,
         comentario: comentario.trim(),
         archivoNombre: selectedFile.fileName,
         archivoTipo: selectedFile.mimeType,
@@ -189,10 +244,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         const savedEntry: FinalProjectSubmission = {
           id: res.id || `pf-${Date.now()}`,
           curso_id: 'ciberseguridad-ipu',
-          grupo,
-          equipo: equipo.trim(),
+          grupo: activeGroup,
+          equipo,
           integrantes: integrantes.trim(),
-          subido_por: user.nombre,
+          subido_por: uploaderLabel,
           comentario: comentario.trim() || undefined,
           archivo_nombre: selectedFile.fileName,
           archivo_url: user.rol === 'profesor' ? res.archivo_url || '' : '',
@@ -211,12 +266,12 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           clave: FINAL_PROJECT_CLAVE_BASE.map((c) => ({ ...c })),
         };
         onAddFinalProject(savedEntry);
-        setEquipo('');
+        setSubidoPor('');
         setIntegrantes('');
         setComentario('');
         setSelectedFile(null);
         setUploadStatus(
-          '¡Proyecto recibido! El archivo quedó guardado de forma privada en el Google Drive del profesor y registrado para su calificación.'
+          `¡Proyecto de ${equipo} (${activeGroup}) recibido! Quedó guardado de forma privada para el profesor.`
         );
       } else {
         setUploadError(
@@ -237,10 +292,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     user.rol === 'profesor'
       ? finalProjects
       : finalProjects.filter(
-          (p) =>
-            !user.grupo ||
-            p.grupo.replace(/\s+/g, '').toLowerCase() ===
-              user.grupo.replace(/\s+/g, '').toLowerCase()
+          (p) => !user.grupo || normText(p.grupo) === normText(user.grupo)
         );
 
   return (
@@ -284,7 +336,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            1. Orientaciones y Clave (40+60)
+            1. Estructura, Preguntas y Clave (40+60)
           </button>
           <button
             type="button"
@@ -306,41 +358,65 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            3. Subir Proyecto y Ver Clave ({visibleProjects.length})
+            3. Subir Proyecto y Ver Nota ({visibleProjects.length})
           </button>
         </div>
       </div>
 
-      {/* SUBTAB 1: ORIENTACIONES Y LA CLAVE */}
+      {/* SUBTAB 1: ESTRUCTURA, PREGUNTAS Y LA CLAVE */}
       {subTab === 'guia' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-6">
-            <h3 className="font-display text-base font-bold text-slate-900">
-              Preguntas obligatorias del informe
-            </h3>
-            <ol className="space-y-3 text-sm text-slate-700 list-decimal pl-5">
-              <li>¿Qué es una plataforma de teleformación? ¿Qué es Moodle?</li>
-              <li>¿Cuáles son las características de Moodle y sus métodos interactivos o de acceso?</li>
-              <li>¿Por qué su uso en Cuba? ¿Qué relación tiene con la brecha digital?</li>
-              <li>{PREGUNTA_4_TEXTO.replace(/^4\.\s*/, '')}</li>
-            </ol>
-
-            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1E3A8A]">
-              <strong>Importante para la exposición:</strong> participan los 5 integrantes con su guión expositivo y explican su experiencia práctica como estudiantes dentro de este simulador de Moodle administrado por el profesor.
+          <div className="space-y-6 lg:col-span-6">
+            {/* Estructura obligatoria del proyecto */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Estructura obligatoria del documento (lo que no debe faltar)
+                </h3>
+              </div>
+              <div className="space-y-2">
+                {PROJECT_REQUIRED_SECTIONS.map((sec) => (
+                  <div
+                    key={sec.titulo}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5"
+                  >
+                    <p className="text-xs font-bold text-slate-900">{sec.titulo}</p>
+                    <p className="mt-0.5 text-xs text-slate-600">{sec.detalle}</p>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSubTab('evidencia')}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
-            >
-              <GraduationCap className="h-4 w-4" aria-hidden="true" />
-              <span>Ver mi evidencia de la Pregunta 4</span>
-            </button>
+            {/* Desarrollo: Preguntas 1 a 4 */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Desarrollo: preguntas obligatorias (1 a la 4)
+              </h3>
+              <ol className="space-y-3 text-sm text-slate-700 list-decimal pl-5">
+                <li>¿Qué es una plataforma de teleformación? ¿Qué es Moodle?</li>
+                <li>¿Cuáles son las características de Moodle y sus métodos interactivos o de acceso?</li>
+                <li>¿Por qué su uso en Cuba? ¿Qué relación tiene con la brecha digital?</li>
+                <li>{PREGUNTA_4_TEXTO.replace(/^4\.\s*/, '')}</li>
+              </ol>
+
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1E3A8A]">
+                <strong>Importante para la exposición:</strong> participan los 5 integrantes con su guión expositivo, defendiendo su documento y explicando su experiencia práctica como estudiantes dentro de este simulador.
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSubTab('evidencia')}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+              >
+                <GraduationCap className="h-4 w-4" aria-hidden="true" />
+                <span>Ver mi evidencia de la Pregunta 4</span>
+              </button>
+            </div>
           </div>
 
           {/* Rubric Preview */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-6 self-start">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-base font-bold text-slate-900">
                 Clave oficial de calificación (100 puntos)
@@ -424,7 +500,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
               >
                 <FileUp className="h-4 w-4" aria-hidden="true" />
-                <span>Ir a Subir Proyecto y Ver Clave</span>
+                <span>Ir a Subir Proyecto y Ver Nota</span>
               </button>
             </div>
           </div>
@@ -437,8 +513,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </h3>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
-              Para ganar los <strong>10 puntos de Anexos</strong> (y respaldar los{' '}
-              <strong>20 puntos de interacción práctica</strong>), incluye en tu documento Word, PDF o PowerPoint capturas de pantalla reales de tu equipo usando esta plataforma:
+              Para respaldar tus <strong>10 puntos de Anexos</strong> y los{' '}
+              <strong>20 puntos de interacción práctica</strong>, incluye capturas reales de tu equipo usando esta plataforma:
             </p>
             <ul className="space-y-2 text-xs text-slate-700">
               <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
@@ -451,7 +527,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 3. Resultado de un cuestionario autocalificable o laboratorio de phishing.
               </li>
               <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                4. Participación del equipo en el Foro de debate y entrega de tarea.
+                4. Participación del equipo en el Foro de debate y entrega de tarea/proyecto.
               </li>
             </ul>
           </div>
@@ -468,7 +544,17 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               <div>
                 <p className="font-bold">Subida de archivos cerrada por el profesor</p>
                 <p className="mt-0.5">
-                  El docente cerró temporalmente o dio por concluida la recepción de proyectos finales. Aún puedes consultar aquí tu entrega registrada y la clave de calificación.
+                  El docente cerró la recepción de proyectos finales. Aquí abajo puedes consultar las entregas y notas de tu grupo.
+                </p>
+              </div>
+            </div>
+          ) : isGroupClosed ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
+              <div>
+                <p className="font-bold">Subidas cerradas para el grupo {activeGroup}</p>
+                <p className="mt-0.5">
+                  El profesor trancó las subidas para tu grupo. Si tu equipo necesita entregar o corregir un archivo, avísale directamente en clase.
                 </p>
               </div>
             </div>
@@ -484,18 +570,33 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 </p>
               </div>
             </div>
+          ) : isGroupFull ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+              <div>
+                <p className="font-bold">
+                  Cupo completo en {activeGroup} ({groupProjects.length}/{maxPorGrupo} entregas)
+                </p>
+                <p className="mt-0.5">
+                  Ya se alcanzó el máximo de archivos permitidos para este grupo. Si hubo una subida errónea, pide al profesor que la elimine.
+                </p>
+              </div>
+            </div>
           ) : (
             <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A]">
               <CalendarClock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-bold">
-                  Recepción de proyectos abierta
+                  Recepción abierta para {activeGroup}
+                  {maxPorGrupo > 0
+                    ? ` · Cupos usados: ${groupProjects.length}/${maxPorGrupo}`
+                    : ''}
                   {uploadConfig.fechaLimite
-                    ? ` · Fecha límite: ${formatDeadlineDisplay(uploadConfig.fechaLimite)}`
-                    : ' · Sin fecha límite fija'}
+                    ? ` · Límite: ${formatDeadlineDisplay(uploadConfig.fechaLimite)}`
+                    : ''}
                 </p>
                 <p className="mt-0.5">
-                  Los archivos subidos se almacenan de forma privada únicamente para el profesor titular, registrando usuario y hora exacta de envío.
+                  Solo <strong>1 representante (jefe de equipo u otro integrante)</strong> sube el archivo por equipo. Queda guardado de forma privada únicamente para el profesor.
                 </p>
               </div>
             </div>
@@ -503,17 +604,15 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
 
           {/* Upload Box */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <FileUp className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Subir Proyecto Final del Equipo (Word, PDF o PowerPoint)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Solo el profesor puede abrir los archivos subidos; tus compañeros no verán enlaces de descarga.
-                  </p>
-                </div>
+            <div className="flex items-center gap-2">
+              <FileUp className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Subir Proyecto Final del Equipo (Word, PDF o PowerPoint)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Asegúrate de que el archivo incluya portada (título, integrantes, grupo), desarrollo (1–4), conclusiones, recomendaciones y anexos.
+                </p>
               </div>
             </div>
 
@@ -556,37 +655,71 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
             <form onSubmit={handleSubmitProject} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Grupo</label>
-                <select
-                  value={grupo}
-                  disabled={uploadsLocked || isStudentUnauthenticated}
-                  onChange={(e) => setGrupo(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
-                >
-                  {STUDENT_GROUPS.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
+                {lockedStudentGroup ? (
+                  <div className="mt-1 flex min-h-[42px] items-center justify-between rounded-lg border border-slate-300 bg-slate-100 px-3 text-sm font-semibold text-slate-800">
+                    <span>{lockedStudentGroup}</span>
+                    <span className="text-[11px] font-normal text-slate-500">Verificado</span>
+                  </div>
+                ) : (
+                  <select
+                    value={grupo}
+                    disabled={uploadsLocked || isStudentUnauthenticated}
+                    onChange={(e) => setGrupo(e.target.value)}
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
+                  >
+                    {STUDENT_GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
-                  Nombre o número del equipo
+                  Número de equipo
+                </label>
+                <select
+                  value={equipo}
+                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  onChange={(e) => setEquipo(e.target.value)}
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
+                >
+                  {TEAM_OPTIONS.map((eq) => {
+                    const taken = groupProjects.some((p) => normText(p.equipo) === normText(eq));
+                    return (
+                      <option key={eq} value={eq}>
+                        {eq}
+                        {taken ? ' (Ya enviado)' : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                {isTeamAlreadySubmitted && (
+                  <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                    {equipo} ya subió su archivo en {activeGroup}. Selecciona el equipo correcto o pide al profesor liberar el anterior.
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Estudiante que realiza la entrega (Jefe de equipo o representante)
                 </label>
                 <input
                   type="text"
                   disabled={uploadsLocked || isStudentUnauthenticated}
-                  value={equipo}
-                  onChange={(e) => setEquipo(e.target.value)}
-                  placeholder="Ej. Equipo 2"
+                  value={subidoPor}
+                  onChange={(e) => setSubidoPor(e.target.value)}
+                  placeholder="Ej. Laura Martínez Pérez (Jefa de equipo)"
                   className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Integrantes del equipo (hasta 5 estudiantes)
+                  Todos los integrantes del equipo (hasta 5 estudiantes)
                 </label>
                 <input
                   type="text"
@@ -604,7 +737,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 </label>
                 <input
                   type="file"
-                  disabled={uploadsLocked || isStudentUnauthenticated}
+                  disabled={uploadsLocked || isStudentUnauthenticated || isTeamAlreadySubmitted}
                   accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                   onChange={(e) => void handleSelectFile(e)}
                   className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#1E3A8A] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF] disabled:opacity-60"
@@ -620,7 +753,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                   disabled={uploadsLocked || isStudentUnauthenticated}
                   value={comentario}
                   onChange={(e) => setComentario(e.target.value)}
-                  placeholder="Ej. Entregamos el informe en PDF con todas las capturas de la práctica."
+                  placeholder="Ej. Entregamos el informe en PDF con portada, conclusiones, recomendaciones y anexos."
                   className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
                 />
               </div>
@@ -642,7 +775,13 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               <div className="sm:col-span-2">
                 <button
                   type="submit"
-                  disabled={uploading || !selectedFile || uploadsLocked || isStudentUnauthenticated}
+                  disabled={
+                    uploading ||
+                    !selectedFile ||
+                    uploadsLocked ||
+                    isStudentUnauthenticated ||
+                    isTeamAlreadySubmitted
+                  }
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
                 >
                   {uploading ? (
@@ -658,7 +797,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                   ) : (
                     <>
                       <FileUp className="h-4 w-4" aria-hidden="true" />
-                      <span>Enviar Proyecto Final</span>
+                      <span>Enviar Proyecto Final ({equipo})</span>
                     </>
                   )}
                 </button>
@@ -669,7 +808,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           {/* Submitted Projects & Visual Key Breakdown */}
           <div className="space-y-4">
             <h3 className="font-display text-lg font-bold text-slate-900">
-              Proyectos enviados y Clave de Calificación
+              Equipos enviados y Calificación por Clave
             </h3>
 
             {visibleProjects.length === 0 ? (
