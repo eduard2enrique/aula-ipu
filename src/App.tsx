@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import {
+  APP_VERSION,
   CYBERSECURITY_COURSE,
   INITIAL_FORUM_POSTS,
   INITIAL_PARTICIPANTS,
@@ -1073,6 +1074,27 @@ export default function App() {
             onSyncFromSheets={syncFromSheets}
           />
         )}
+
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs text-slate-400">
+          <span>
+            {INSTITUTION_NAME} · Simulador Moodle · <strong className="font-mono text-slate-500">{APP_VERSION}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg) {
+                  await reg.update();
+                }
+              }
+              window.location.reload();
+            }}
+            className="font-medium text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline"
+          >
+            Buscar actualización
+          </button>
+        </footer>
       </main>
 
       {/* Mobile Bottom Tab Bar (Thumb Zone) */}

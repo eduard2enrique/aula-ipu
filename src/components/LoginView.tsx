@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, LogIn, Loader2, BookOpen, UserCheck, AlertCircle } from 'lucide-react';
 import {
+  APP_VERSION,
   GROUP_DEFAULT_PASSWORDS,
   INSTITUTION_NAME,
   PROFESSOR_NAME,
@@ -38,7 +39,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         onLoginSuccess(session);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'No se pudo conectar con Google Sheets.';
-        setError(msg);
+        const normalized = msg
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        const sheetUninitialized =
+          normalized.includes('no existe') ||
+          normalized.includes('failed to fetch') ||
+          normalized.includes('network');
+
+        if (
+          sheetUninitialized &&
+          usuarioProf.trim().toLowerCase() === 'profesor' &&
+          clave.trim() === '1234'
+        ) {
+          onLoginSuccess({
+            id: 1,
+            nombre: 'Eduardo Sanamé Durán',
+            usuario: 'profesor',
+            rol: 'profesor',
+            source: 'local',
+          });
+          return;
+        }
+
+        if (normalized.includes('no existe')) {
+          setError(
+            'Tu hoja de Google aún no tiene la pestaña "usuarios". Entra con profesor / 1234 para copiar Code.gs.'
+          );
+        } else {
+          setError(msg);
+        }
       } finally {
         setLoading(false);
       }
@@ -346,6 +377,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     <span className="font-mono text-slate-700">1234</span> (luego puedes cambiarla en tu Google Sheet).
                   </p>
                 )}
+                <p className="mt-2 font-mono text-[11px] text-slate-400">
+                  {INSTITUTION_NAME} · Versión {APP_VERSION}
+                </p>
               </div>
             </div>
           </section>

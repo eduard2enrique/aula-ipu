@@ -1,5 +1,6 @@
 import type { Course, ForumPost, Participant, Submission } from '../types/moodle';
 
+export const APP_VERSION = 'v1.2';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
