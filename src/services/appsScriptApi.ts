@@ -230,7 +230,37 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     grupo: res.usuario.rol === 'estudiante' ? resolvedUsuario : undefined,
     token: res.token,
     source: 'sheets',
+    authNote: res.token
+      ? undefined
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v1.7 e implementa una nueva versión.',
   };
+}
+
+export async function authenticateStudentGroupWithSheets(
+  grupo: string,
+  clave: string,
+  nombreEstudiante?: string
+): Promise<UserSession> {
+  let lastErr: unknown = null;
+  const candidates = [grupo.trim(), grupo.replace(/\s+/g, '')];
+  for (const candidate of candidates) {
+    try {
+      const session = await loginWithSheets(candidate, clave);
+      return {
+        ...session,
+        nombre:
+          nombreEstudiante && nombreEstudiante.trim()
+            ? `${nombreEstudiante.trim()} (${grupo})`
+            : session.nombre,
+        grupo,
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error('No se pudo verificar el grupo en Google Sheets.');
 }
 
 export interface GetCursosResponse {
@@ -587,6 +617,8 @@ interface RemoteFinalProjectRow {
   archivo_id?: string;
   archivo_nombre: string;
   archivo_url: string;
+  archivo_preview_url?: string;
+  archivo_download_url?: string;
   archivo_tipo: string;
   archivo_tamano: string;
   evidencia_moodle?: string;
@@ -601,7 +633,7 @@ interface RemoteFinalProjectRow {
 
 const DEFAULT_EVIDENCE: MoodleEvidenceSnapshot = {
   clasesCompletadas: 0,
-  totalClases: 2,
+  totalClases: 3,
   cuestionariosHechos: 0,
   promedioCuestionarios: null,
   laboratorioPhishing: false,
@@ -653,6 +685,18 @@ export async function fetchFinalProjectsFromSheets(
       ? safeParseJson<ProjectRubricCriterion[]>(r.clave_json)
       : null;
 
+    const safeFileUrl = isSafeHttpUrl(r.archivo_url) ? r.archivo_url : '';
+    const derivedDriveId =
+      r.archivo_id ||
+      (safeFileUrl.match(/\/d\/([^/]+)/)?.[1] ?? safeFileUrl.match(/[?&]id=([^&]+)/)?.[1] ?? '');
+
+    const previewCandidate =
+      r.archivo_preview_url ||
+      (derivedDriveId ? `https://drive.google.com/file/d/${derivedDriveId}/preview` : '');
+    const downloadCandidate =
+      r.archivo_download_url ||
+      (derivedDriveId ? `https://drive.google.com/uc?export=download&id=${derivedDriveId}` : '');
+
     return {
       id: String(r.id),
       curso_id: r.curso_id,
@@ -661,9 +705,11 @@ export async function fetchFinalProjectsFromSheets(
       integrantes: r.integrantes,
       subido_por: r.subido_por || undefined,
       comentario: r.comentario || undefined,
-      archivo_id: r.archivo_id || undefined,
+      archivo_id: derivedDriveId || undefined,
       archivo_nombre: r.archivo_nombre,
-      archivo_url: isSafeHttpUrl(r.archivo_url) ? r.archivo_url : '',
+      archivo_url: safeFileUrl,
+      archivo_preview_url: isSafeHttpUrl(previewCandidate) ? previewCandidate : undefined,
+      archivo_download_url: isSafeHttpUrl(downloadCandidate) ? downloadCandidate : undefined,
       archivo_tipo: r.archivo_tipo,
       archivo_tamano: r.archivo_tamano,
       evidencia_moodle: parsedEvidence || DEFAULT_EVIDENCE,

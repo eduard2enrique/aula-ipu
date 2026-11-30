@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ShieldCheck, AlertTriangle, Eye, EyeOff, CheckCircle2, XCircle, Lock } from 'lucide-react';
+import {
+  ShieldCheck,
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  XCircle,
+  Lock,
+} from 'lucide-react';
 
 interface PasswordLabProps {
   onLabCompleted: () => void;
@@ -138,10 +146,10 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ onLabCompleted, labCom
             Laboratorio práctico de Ciberseguridad
           </h4>
           <p className="text-xs text-slate-500">
-            Pon a prueba contraseñas en tiempo real y entrena tu ojo contra el phishing
+            Pon a prueba la fortaleza de contraseñas y entrena para detectar mensajes phishing
           </p>
         </div>
-        <div className="inline-flex rounded-lg bg-slate-100 p-1 self-start">
+        <div className="flex flex-wrap rounded-lg bg-slate-100 p-1 self-start">
           <button
             type="button"
             onClick={() => setActiveTab('password')}
@@ -162,12 +170,12 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ onLabCompleted, labCom
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            2. Detector Phishing ({correctCount}/{PHISHING_CASES.length})
+            2. Phishing ({correctCount}/{PHISHING_CASES.length})
           </button>
         </div>
       </div>
 
-      {activeTab === 'password' ? (
+      {activeTab === 'password' && (
         <div className="mt-5 space-y-4">
           <div>
             <label
@@ -259,7 +267,9 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ onLabCompleted, labCom
             ))}
           </div>
         </div>
-      ) : (
+      )}
+
+      {activeTab === 'phishing' && (
         <div className="mt-5 space-y-4">
           {PHISHING_CASES.map((item, idx) => {
             const selected = answers[item.id];

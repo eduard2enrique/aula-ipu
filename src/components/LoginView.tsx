@@ -15,7 +15,11 @@ import {
   PROFESSOR_NAME,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
-import { loginWithSheets, verifyLocalProfessorPassword } from '../services/appsScriptApi';
+import {
+  authenticateStudentGroupWithSheets,
+  loginWithSheets,
+  verifyLocalProfessorPassword,
+} from '../services/appsScriptApi';
 import type { UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
@@ -145,29 +149,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setLoading(true);
 
     try {
+      let serverReason =
+        'No se pudo contactar con el servidor de Google Sheets en este momento.';
       try {
-        const session = await loginWithSheets(grupo, clave);
-        setFailedAttempts(0);
-        onLoginSuccess({
-          ...session,
-          nombre: nombreEstudiante.trim() ? `${nombreEstudiante.trim()} (${grupo})` : `${session.nombre}`,
+        const session = await authenticateStudentGroupWithSheets(
           grupo,
-        });
+          clave,
+          nombreEstudiante
+        );
+        setFailedAttempts(0);
+        onLoginSuccess(session);
         return;
-      } catch {
-        try {
-          const sessionNoSpace = await loginWithSheets(grupo.replace(/\s+/g, ''), clave);
-          setFailedAttempts(0);
-          onLoginSuccess({
-            ...sessionNoSpace,
-            nombre: nombreEstudiante.trim()
-              ? `${nombreEstudiante.trim()} (${grupo})`
-              : `${sessionNoSpace.nombre}`,
-            grupo,
-          });
-          return;
-        } catch {
-          // Continuar a validación local del grupo
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        const normalized = msg
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        if (normalized.includes('incorrect') || normalized.includes('no existe')) {
+          serverReason =
+            'El servidor respondió, pero este grupo aún no coincide en Google Sheets (ejecuta configurarDefinitivoIPU en Apps Script y publica una nueva versión, o revisa la contraseña).';
+        } else if (msg) {
+          serverReason = `Sin conexión verificada con Google Sheets (${msg}).`;
         }
       }
 
@@ -181,6 +184,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           rol: 'estudiante',
           grupo,
           source: 'local',
+          authNote: serverReason,
         });
         return;
       }

@@ -1,26 +1,31 @@
 import React, { useState } from 'react';
 import {
-  Award,
-  CalendarClock,
-  Camera,
-  CheckCircle2,
+  CheckSquare,
   Download,
   FileText,
   FileUp,
   FolderCheck,
   GraduationCap,
+  KeyRound,
   Loader2,
   Lock,
   ShieldAlert,
+  Square,
   Users,
+  Award,
+  CalendarClock,
+  Camera,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   FINAL_PROJECT_CLAVE_BASE,
   PREGUNTA_4_TEXTO,
+  PROJECT_CLAVE_CHECK_ITEMS,
   PROJECT_REQUIRED_SECTIONS,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
 import {
+  authenticateStudentGroupWithSheets,
   uploadFinalProjectToDrive,
   validateFinalProjectFile,
   type ValidatedProjectFile,
@@ -38,6 +43,7 @@ interface FinalProjectSectionProps {
   finalProjects: FinalProjectSubmission[];
   uploadConfig: UploadControlConfig;
   onAddFinalProject: (project: FinalProjectSubmission) => void;
+  onUpgradeSession: (session: UserSession) => void;
 }
 
 const TEAM_OPTIONS = [
@@ -72,6 +78,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   finalProjects,
   uploadConfig,
   onAddFinalProject,
+  onUpgradeSession,
 }) => {
   const [subTab, setSubTab] = useState<'guia' | 'evidencia' | 'entrega'>('guia');
 
@@ -86,6 +93,16 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [preChecks, setPreChecks] = useState({
+    portada: false,
+    desarrollo: false,
+    anexos: false,
+  });
+
+  // Inline server reconnect state when user landed in local mode or older Apps Script without token
+  const [reconnectClave, setReconnectClave] = useState('');
+  const [reconnecting, setReconnecting] = useState(false);
+  const [reconnectMsg, setReconnectMsg] = useState<string | null>(null);
 
   const activeGroup = lockedStudentGroup || grupo;
 
@@ -270,8 +287,9 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         setIntegrantes('');
         setComentario('');
         setSelectedFile(null);
+        setPreChecks({ portada: false, desarrollo: false, anexos: false });
         setUploadStatus(
-          `¡Proyecto de ${equipo} (${activeGroup}) recibido! Quedó guardado de forma privada para el profesor.`
+          `¡Entrega confirmada! ${equipo} (${activeGroup}) subió "${selectedFile.fileName}" (${selectedFile.sizeLabel}) al buzón privado del profesor.`
         );
       } else {
         setUploadError(
@@ -285,6 +303,37 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       );
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleReconnectGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconnectClave.trim()) return;
+    setReconnecting(true);
+    setReconnectMsg(null);
+    try {
+      const upgraded = await authenticateStudentGroupWithSheets(
+        activeGroup,
+        reconnectClave,
+        user.nombre.replace(/\s*\([^)]*\)$/, '')
+      );
+      if (!upgraded.token) {
+        setReconnectMsg(
+          'El servidor respondió, pero falta actualizar Code.gs v1.7 en Google Apps Script e implementar una Nueva versión para emitir tokens de subida.'
+        );
+        return;
+      }
+      onUpgradeSession(upgraded);
+      setReconnectClave('');
+      setReconnectMsg('¡Conexión verificada! Ya puedes adjuntar y enviar el proyecto.');
+    } catch (err) {
+      setReconnectMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo verificar el grupo en Google Sheets. Revisa tu conexión o la contraseña.'
+      );
+    } finally {
+      setReconnecting(false);
     }
   };
 
@@ -617,11 +666,52 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
             </div>
 
             {isStudentUnauthenticated && !uploadsLocked && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-                <span>
-                  Estás en modo práctica local sin conexión verificada. Inicia sesión con la contraseña oficial de tu grupo para poder subir archivos.
-                </span>
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3 text-xs text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-bold">
+                      Sesión en modo práctica local (subida a Google Drive aún sin verificar)
+                    </p>
+                    <p className="text-amber-900">
+                      {user.authNote ||
+                        'Tu entrada actual se validó solo en el teléfono sin confirmar con Google Sheets. Conecta tu grupo con el servidor para habilitar la subida.'}
+                    </p>
+                  </div>
+                </div>
+
+                {user.rol === 'estudiante' && (
+                  <form
+                    onSubmit={(e) => void handleReconnectGroup(e)}
+                    className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                  >
+                    <div className="relative flex-1">
+                      <KeyRound
+                        className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-amber-700"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="password"
+                        value={reconnectClave}
+                        onChange={(e) => setReconnectClave(e.target.value)}
+                        placeholder={`Escribe la contraseña de ${activeGroup} para verificar conexión`}
+                        className="w-full min-h-[40px] rounded-lg border border-amber-300 bg-white pr-3 pl-8 text-xs text-slate-900"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={reconnecting || !reconnectClave.trim()}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {reconnecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>Conectar y habilitar subida</span>
+                    </button>
+                  </form>
+                )}
+
+                {reconnectMsg && (
+                  <p className="font-semibold text-amber-950">{reconnectMsg}</p>
+                )}
               </div>
             )}
 
@@ -731,17 +821,82 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 />
               </div>
 
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                <p className="text-xs font-bold text-slate-800">
+                  Comprobación rápida antes de subir (tu archivo debe incluir):
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 text-xs">
+                  {[
+                    {
+                      key: 'portada' as const,
+                      label: 'Portada (título, integrantes, grupo)',
+                    },
+                    {
+                      key: 'desarrollo' as const,
+                      label: 'Preguntas 1–4, Conclusiones y Recomendaciones',
+                    },
+                    {
+                      key: 'anexos' as const,
+                      label: 'Anexos con capturas reales y Bibliografía',
+                    },
+                  ].map((chk) => (
+                    <label
+                      key={chk.key}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 transition ${
+                        preChecks[chk.key]
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={preChecks[chk.key]}
+                        disabled={uploadsLocked || isStudentUnauthenticated}
+                        onChange={(e) =>
+                          setPreChecks((prev) => ({ ...prev, [chk.key]: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded accent-[#1E3A8A]"
+                      />
+                      <span>{chk.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700">
                   Archivo del Proyecto (.docx, .doc, .pdf, .pptx, .ppt — máx. 5 MB)
                 </label>
-                <input
-                  type="file"
-                  disabled={uploadsLocked || isStudentUnauthenticated || isTeamAlreadySubmitted}
-                  accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-                  onChange={(e) => void handleSelectFile(e)}
-                  className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#1E3A8A] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF] disabled:opacity-60"
-                />
+                <div className="mt-1 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 space-y-2">
+                  <input
+                    type="file"
+                    disabled={uploadsLocked || isStudentUnauthenticated || isTeamAlreadySubmitted}
+                    accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    onChange={(e) => void handleSelectFile(e)}
+                    className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-[#1E3A8A] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF] disabled:opacity-60"
+                  />
+                  {selectedFile ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                      <span className="font-semibold">
+                        Listo para enviar: {selectedFile.fileName} ({selectedFile.sizeLabel})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFile(null);
+                          setUploadStatus(null);
+                        }}
+                        className="font-semibold text-emerald-800 underline"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Recomendado: PDF o Word con máximo 4–5 páginas para lectura rápida del profesor.
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="sm:col-span-2">
@@ -889,8 +1044,9 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                           <div className="divide-y divide-slate-200">
                             {clave.map((c) => {
                               const descontado = Math.max(0, c.maxPuntos - c.obtenidos);
+                              const checkItems = PROJECT_CLAVE_CHECK_ITEMS[c.id] || [];
                               return (
-                                <div key={c.id} className="px-4 py-3 text-xs">
+                                <div key={c.id} className="px-4 py-3 text-xs space-y-2">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-bold text-slate-900">{c.titulo}</span>
                                     <div className="flex items-center gap-3 font-mono tabular-nums">
@@ -904,12 +1060,49 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                                       )}
                                     </div>
                                   </div>
+
+                                  {checkItems.length > 0 && c.checks && (
+                                    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                      {checkItems.map((chk) => {
+                                        const marked = c.checks?.[chk.id] !== false;
+                                        return (
+                                          <div
+                                            key={chk.id}
+                                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                                              marked
+                                                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                                                : 'border-red-200 bg-red-50/70 text-red-900'
+                                            }`}
+                                          >
+                                            <span className="flex items-center gap-1.5 min-w-0">
+                                              {marked ? (
+                                                <CheckSquare
+                                                  className="h-3.5 w-3.5 shrink-0 text-emerald-700"
+                                                  aria-hidden="true"
+                                                />
+                                              ) : (
+                                                <Square
+                                                  className="h-3.5 w-3.5 shrink-0 text-red-600"
+                                                  aria-hidden="true"
+                                                />
+                                              )}
+                                              <span className="truncate">{chk.label}</span>
+                                            </span>
+                                            <span className="font-mono font-bold shrink-0 tabular-nums">
+                                              {marked ? `+${chk.puntos}` : `0/${chk.puntos}`}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
                                   {c.motivoDescuento ? (
-                                    <p className="mt-1 text-slate-600">
+                                    <p className="text-slate-600">
                                       <strong>Observación del profesor:</strong> {c.motivoDescuento}
                                     </p>
                                   ) : descontado === 0 ? (
-                                    <p className="mt-1 text-emerald-700">
+                                    <p className="text-emerald-700">
                                       Logrado al máximo sin descuentos.
                                     </p>
                                   ) : null}

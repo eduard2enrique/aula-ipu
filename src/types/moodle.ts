@@ -8,6 +8,7 @@ export interface UserSession {
   grupo?: string;
   token?: string;
   source: 'sheets' | 'local';
+  authNote?: string;
 }
 
 export interface QuizQuestion {
@@ -109,6 +110,12 @@ export interface QuizAttempt {
 
 export type ProjectRubricBlock = 'teoria' | 'practica';
 
+export interface ProjectRubricCheckItem {
+  id: string;
+  label: string;
+  puntos: number;
+}
+
 export interface ProjectRubricCriterion {
   id: string;
   bloque: ProjectRubricBlock;
@@ -117,6 +124,7 @@ export interface ProjectRubricCriterion {
   maxPuntos: number;
   obtenidos: number;
   motivoDescuento: string;
+  checks?: Record<string, boolean>;
 }
 
 export interface MoodleEvidenceSnapshot {
@@ -147,6 +155,8 @@ export interface FinalProjectSubmission {
   archivo_id?: string;
   archivo_nombre: string;
   archivo_url: string;
+  archivo_preview_url?: string;
+  archivo_download_url?: string;
   archivo_tipo: string;
   archivo_tamano: string;
   evidencia_moodle: MoodleEvidenceSnapshot;

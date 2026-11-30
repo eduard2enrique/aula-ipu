@@ -168,6 +168,7 @@ export default function App() {
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({});
   const [assignmentNotices, setAssignmentNotices] = useState<Record<string, string>>({});
   const [forumDraft, setForumDraft] = useState('');
+  const [forumNotice, setForumNotice] = useState<string | null>(null);
   const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad'>('todos');
 
   useEffect(() => {
@@ -505,6 +506,7 @@ export default function App() {
   const handlePostForum = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!forumDraft.trim()) return;
+    setForumNotice(null);
 
     const post: ForumPost = {
       id: `foro-${Date.now()}`,
@@ -518,7 +520,7 @@ export default function App() {
     setForumPosts((prev) => [...prev, post]);
     setForumDraft('');
 
-    await tryExtendedAction({
+    const syncRes = await tryExtendedAction({
       accion: 'publicarForo',
       cursoId: activeCourse.id,
       autor: user.nombre,
@@ -526,6 +528,11 @@ export default function App() {
       token: user.token,
       mensaje: post.mensaje,
     });
+    setForumNotice(
+      syncRes.synced
+        ? 'Tu comentario ya es visible para todos los estudiantes y el profesor.'
+        : 'Publicado localmente en este dispositivo (sin conexión con Google Sheets).'
+    );
   };
 
   const handleAddLesson = (
@@ -1458,6 +1465,7 @@ export default function App() {
                 finalProjects={finalProjects}
                 uploadConfig={uploadConfig}
                 onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
+                onUpgradeSession={(upgraded) => setUser(upgraded)}
               />
             )}
 
@@ -1466,7 +1474,10 @@ export default function App() {
               <ForumSection
                 posts={forumPosts}
                 draft={forumDraft}
+                notice={forumNotice}
+                syncing={syncing}
                 onDraftChange={setForumDraft}
+                onRefresh={() => void syncFromSheets()}
                 onSubmit={handlePostForum}
               />
             )}
@@ -1536,7 +1547,10 @@ export default function App() {
             <ForumSection
               posts={forumPosts}
               draft={forumDraft}
+              notice={forumNotice}
+              syncing={syncing}
               onDraftChange={setForumDraft}
+              onRefresh={() => void syncFromSheets()}
               onSubmit={handlePostForum}
             />
           </div>
@@ -1684,19 +1698,36 @@ export default function App() {
 interface ForumSectionProps {
   posts: ForumPost[];
   draft: string;
+  notice?: string | null;
+  syncing?: boolean;
   onDraftChange: (v: string) => void;
+  onRefresh: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
 
 const ForumSection: React.FC<ForumSectionProps> = ({
   posts,
   draft,
+  notice,
+  syncing,
   onDraftChange,
+  onRefresh,
   onSubmit,
 }) => (
   <div className="space-y-5">
-    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A]">
-      <strong>Debate activo:</strong> Lee las intervenciones del grupo y comparte tus dudas o ejemplos reales de seguridad digital.
+    <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A] sm:flex-row sm:items-center sm:justify-between">
+      <p>
+        <strong>Debate compartido (12mo 1 – 12mo 4):</strong> Todos los estudiantes pueden leer, responder y debatir entre sí (hasta 1 000 caracteres por mensaje). Pulsa <strong>Actualizar debate</strong> para cargar respuestas nuevas.
+      </p>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={syncing}
+        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50 self-start sm:self-center"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+        <span>Actualizar debate</span>
+      </button>
     </div>
 
     <div className="space-y-3">
@@ -1713,7 +1744,22 @@ const ForumSection: React.FC<ForumSectionProps> = ({
             <span className="font-bold text-slate-900">
               {post.autor} · {post.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
             </span>
-            <span>{post.fecha}</span>
+            <div className="flex items-center gap-3">
+              <span>{post.fecha}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const mention = `@${post.autor}: `;
+                  if (!draft.startsWith(mention)) {
+                    onDraftChange(mention + draft);
+                  }
+                  document.getElementById('forum-reply')?.focus();
+                }}
+                className="font-semibold text-[#1E3A8A] hover:underline"
+              >
+                Responder
+              </button>
+            </div>
           </div>
           <p className="mt-2.5 text-sm leading-relaxed text-slate-700">{post.mensaje}</p>
         </article>
@@ -1738,9 +1784,10 @@ const ForumSection: React.FC<ForumSectionProps> = ({
         maxLength={1000}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
-        placeholder="Comparte tu experiencia o duda con el profesor y tus compañeros..."
+        placeholder="Comparte tu experiencia, debate con tus compañeros o plantea una duda al profesor..."
         className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
       />
+      {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
       <button
         type="submit"
         disabled={!draft.trim()}

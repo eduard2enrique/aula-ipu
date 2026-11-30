@@ -2,11 +2,12 @@ import type {
   Course,
   ForumPost,
   Participant,
+  ProjectRubricCheckItem,
   ProjectRubricCriterion,
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.6';
+export const APP_VERSION = 'v1.7';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -120,6 +121,32 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'La Disponibilidad garantiza que el servicio esté accesible cuando los usuarios autorizados lo necesiten.',
         },
+        {
+          id: 'q1-6',
+          pregunta: '¿Cuál es la defensa más efectiva para recuperar tus documentos si un ransomware cifra tu equipo?',
+          opciones: [
+            'Pagar el rescate inmediatamente',
+            'Mantener copias de seguridad periódicas desconectadas o en la nube segura',
+            'Cambiar el fondo de pantalla',
+            'Desinstalar el navegador web',
+          ],
+          correcta: 1,
+          explicacion:
+            'Las copias de seguridad (regla 3-2-1) permiten restaurar archivos limpios sin ceder ante extorsiones.',
+        },
+        {
+          id: 'q1-7',
+          pregunta: 'Una aplicación de linterna pide acceso a tus SMS y lista de contactos. ¿Qué principio de ciberseguridad aplicas al negarle esos permisos?',
+          opciones: [
+            'Principio de mínimo privilegio',
+            'Sobreexposición de datos',
+            'Ingeniería inversa',
+            'Acceso anónimo',
+          ],
+          correcta: 0,
+          explicacion:
+            'El principio de mínimo privilegio indica que cada app o usuario solo debe tener los permisos estrictamente necesarios para su función.',
+        },
       ],
     },
     {
@@ -200,6 +227,124 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'En redes abiertas sin contraseña un atacante puede intentar espiar conexiones no cifradas (sin HTTPS).',
         },
+        {
+          id: 'q2-5',
+          pregunta: '¿Cómo se denomina el ataque en el que un intruso se interpone entre tu dispositivo y el router para espiar o alterar la comunicación?',
+          opciones: [
+            'Ataque Hombre en el Medio (Man-in-the-Middle)',
+            'Copia incremental',
+            'Autenticación biométrica',
+            'Compresión de archivos',
+          ],
+          correcta: 0,
+          explicacion:
+            'En un ataque Man-in-the-Middle (MitM) el atacante intercepta el tráfico en tránsito entre dos puntos sin que las víctimas lo noten.',
+        },
+        {
+          id: 'q2-6',
+          pregunta: '¿Qué demuestra el candado o certificado digital válido junto a una dirección HTTPS auténtica?',
+          opciones: [
+            'Que la página no consume datos móviles',
+            'Que la conexión viaja cifrada y el sitio verificó su identidad mediante certificado TLS',
+            'Que el archivo descargado no tiene errores ortográficos',
+            'Que no hace falta usar contraseña',
+          ],
+          correcta: 1,
+          explicacion:
+            'El certificado TLS garantiza que el canal entre tu navegador y el servidor está cifrado e identifica al dominio real.',
+        },
+      ],
+    },
+    {
+      id: 'clase-3',
+      numero: 3,
+      titulo: 'Clase 3: Protocolos de Red Seguros y Defensa en Internet',
+      resumen:
+        'Comprende cómo funcionan los protocolos TCP/IP, HTTP/HTTPS, DNS, SSH, SFTP y correo, y por qué el cifrado protege tus credenciales.',
+      duracion: '35 min',
+      contenido: [
+        {
+          subtitulo: '1. ¿Qué es un protocolo de red y qué riesgo tienen los protocolos sin cifrado?',
+          texto:
+            'Un protocolo es el conjunto de reglas técnicas que permite a dos computadoras o teléfonos intercambiar información de forma ordenada. Cuando un protocolo envía datos en texto plano, cualquier equipo en el camino puede leer contraseñas y archivos.',
+          puntosClave: [
+            'HTTP (puerto 80) transmite páginas web sin cifrado; HTTPS (puerto 443) añade cifrado TLS para proteger contraseñas y sesiones.',
+            'Telnet y FTP envían usuario y clave sin cifrar; sus equivalentes seguros son SSH y SFTP.',
+            'TCP/IP organiza el transporte en paquetes y direcciones IP para que los datos lleguen completos a destino.',
+          ],
+        },
+        {
+          subtitulo: '2. Protocolos clave en el uso diario: DNS, Correo y Acceso Seguro',
+          texto:
+            'Cada vez que abres el Aula Virtual o envías un correo intervienen varios protocolos trabajando en equipo.',
+          puntosClave: [
+            'DNS (Sistema de Nombres de Dominio): Traduce nombres fáciles (ej. aulavirtual.edu) a direcciones IP numéricas. Falsificar esta respuesta se conoce como DNS Spoofing.',
+            'SMTP, IMAP y POP3: SMTP se usa para enviar correos salientes, mientras IMAP/POP3 permiten recibir y sincronizar mensajes (con cifrado TLS/STARTTLS).',
+            'Defensa en nuestra Aula Virtual: Todas las peticiones hacia el servidor viajan cifradas mediante HTTPS con verificación de tokens temporales.',
+          ],
+        },
+      ],
+      quiz: [
+        {
+          id: 'q3-1',
+          pregunta: '¿Cuál es la diferencia fundamental de seguridad entre los protocolos HTTP y HTTPS?',
+          opciones: [
+            'HTTP es más moderno y cifra los datos',
+            'HTTPS cifra la comunicación con TLS para evitar que terceros lean tus credenciales y datos',
+            'HTTP solo funciona en teléfonos Android',
+            'HTTPS únicamente sirve para enviar imágenes',
+          ],
+          correcta: 1,
+          explicacion:
+            'HTTPS combina HTTP con cifrado TLS/SSL, asegurando confidencialidad e integridad en el tránsito por la red.',
+        },
+        {
+          id: 'q3-2',
+          pregunta: '¿Qué función cumple el protocolo DNS cuando escribes una dirección web en el navegador?',
+          opciones: [
+            'Cifra los archivos PDF del curso',
+            'Traduce el nombre de dominio legible a la dirección IP del servidor',
+            'Bloquea automáticamente todas las contraseñas débiles',
+            'Sustituye al sistema operativo del teléfono',
+          ],
+          correcta: 1,
+          explicacion:
+            'El DNS funciona como la agenda telefónica de Internet: convierte nombres de dominio en direcciones IP.',
+        },
+        {
+          id: 'q3-3',
+          pregunta: 'Si necesitas administrar un servidor de forma remota por consola, ¿qué protocolo seguro debes elegir en lugar de Telnet?',
+          opciones: ['FTP simple', 'SSH (Secure Shell)', 'HTTP puerto 80', 'POP3 sin cifrar'],
+          correcta: 1,
+          explicacion:
+            'SSH cifra toda la sesión remota y las credenciales, mientras que Telnet las transmite en texto legible.',
+        },
+        {
+          id: 'q3-4',
+          pregunta: '¿Qué protocolos participan principalmente en el envío y la sincronización del correo electrónico?',
+          opciones: [
+            'SMTP para enviar e IMAP/POP3 para recibir mensajes',
+            'DNS para enviar y USB para recibir',
+            'Telnet para enviar y PNG para recibir',
+            'FTP para enviar y MP3 para recibir',
+          ],
+          correcta: 0,
+          explicacion:
+            'SMTP gestiona el envío de correo saliente, mientras que IMAP y POP3 descargan o sincronizan la bandeja de entrada.',
+        },
+        {
+          id: 'q3-5',
+          pregunta: '¿Por qué es peligroso subir archivos o enviar contraseñas mediante FTP clásico o HTTP sin TLS?',
+          opciones: [
+            'Porque reduce la memoria RAM disponible',
+            'Porque los datos viajan en texto claro y pueden ser capturados en la red',
+            'Porque cambia el formato de PDF a Word',
+            'Porque elimina el historial local del navegador',
+          ],
+          correcta: 1,
+          explicacion:
+            'Sin cifrado TLS o SFTP, cualquier interceptor en la red puede leer la información transmitida tal cual.',
+        },
       ],
     },
   ],
@@ -220,6 +365,15 @@ export const CYBERSECURITY_COURSE: Course = {
       instrucciones:
         'Describe un mensaje sospechoso que hayas recibido o visto (por SMS, WhatsApp o correo) e indica al menos 2 señales de alerta que demuestran que es ingeniería social o phishing.',
       fecha_entrega: 'Próximo Martes · 23:55',
+      puntos: 100,
+    },
+    {
+      id: 'tarea-cib-3',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Tarea 3: Auditoría de protocolos seguros en tu navegación',
+      instrucciones:
+        'Revisa 2 sitios o aplicaciones que utilices para estudiar: indica si usan HTTPS, explica brevemente qué hace el protocolo DNS al abrirlos y por qué SFTP o SSH son más seguros que FTP o Telnet.',
+      fecha_entrega: 'Próximo Viernes · 23:55',
       puntos: 100,
     },
   ],
@@ -294,6 +448,45 @@ export const PROJECT_REQUIRED_SECTIONS = [
   },
 ] as const;
 
+export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]> = {
+  estructura: [
+    { id: 'portada', label: 'Portada creativa (título, integrantes, grupo y equipo)', puntos: 3 },
+    {
+      id: 'secciones',
+      label: 'Estructura completa (Desarrollo 1–4, Conclusiones y Recomendaciones)',
+      puntos: 4,
+    },
+    { id: 'estetica', label: 'Estética, formato limpio y ortografía cuidada', puntos: 3 },
+  ],
+  contenido: [
+    { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 6 },
+    {
+      id: 'preg2',
+      label: 'Pregunta 2: Características de Moodle y métodos interactivos',
+      puntos: 7,
+    },
+    { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 7 },
+  ],
+  anexos: [
+    { id: 'capturas', label: 'Capturas reales del equipo en rol estudiante dentro del aula', puntos: 6 },
+    { id: 'biblio', label: 'Bibliografía y fuentes consultadas correctamente', puntos: 4 },
+  ],
+  exposicion: [
+    { id: 'participan', label: 'Participan los integrantes con su guión expositivo', puntos: 10 },
+    { id: 'dominio', label: 'Dominio del contenido y explicación clara sin leer todo', puntos: 10 },
+    { id: 'fluidez', label: 'Coherencia, fluidez y manejo del tiempo', puntos: 5 },
+  ],
+  debate: [
+    { id: 'respuestas', label: 'Responde con seguridad a las preguntas del profesor', puntos: 10 },
+    { id: 'argumentos', label: 'Argumenta y participa en el debate del aula', puntos: 5 },
+  ],
+  simulador: [
+    { id: 'clases_pdf', label: 'Clases y materiales PDF estudiados en el Aula Virtual', puntos: 6 },
+    { id: 'quiz_lab', label: 'Cuestionarios y Laboratorio de Ciberseguridad completados', puntos: 7 },
+    { id: 'foro_tareas', label: 'Participación en Foro y entrega de Tareas / Proyecto', puntos: 7 },
+  ],
+};
+
 export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'estructura',
@@ -303,6 +496,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 10,
     obtenidos: 10,
     motivoDescuento: '',
+    checks: { portada: true, secciones: true, estetica: true },
   },
   {
     id: 'contenido',
@@ -312,6 +506,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 20,
     obtenidos: 20,
     motivoDescuento: '',
+    checks: { preg1: true, preg2: true, preg3: true },
   },
   {
     id: 'anexos',
@@ -321,6 +516,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 10,
     obtenidos: 10,
     motivoDescuento: '',
+    checks: { capturas: true, biblio: true },
   },
   {
     id: 'exposicion',
@@ -330,6 +526,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 25,
     obtenidos: 25,
     motivoDescuento: '',
+    checks: { participan: true, dominio: true, fluidez: true },
   },
   {
     id: 'debate',
@@ -339,6 +536,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 15,
     obtenidos: 15,
     motivoDescuento: '',
+    checks: { respuestas: true, argumentos: true },
   },
   {
     id: 'simulador',
@@ -348,6 +546,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     maxPuntos: 20,
     obtenidos: 20,
     motivoDescuento: '',
+    checks: { clases_pdf: true, quiz_lab: true, foro_tareas: true },
   },
 ];
 
@@ -411,33 +610,63 @@ function responderParametros(p) {
 
 /* ---------- SEGURIDAD, TOKENS Y CONTROL DE SUBIDAS ---------- */
 
+function obtenerSecretoServidor(nombreProp) {
+  const props = PropertiesService.getScriptProperties();
+  let sec = props.getProperty(nombreProp);
+  if (!sec) {
+    sec = Utilities.getUuid() + '-' + Utilities.getUuid();
+    props.setProperty(nombreProp, sec);
+  }
+  return sec;
+}
+
+function firmarToken(tipo, sujeto, diasValidez) {
+  const exp = Date.now() + (1000 * 60 * 60 * 24 * diasValidez);
+  const sujetoSeguro = String(sujeto || '').split(':').join('_');
+  const carga = tipo + '|' + sujetoSeguro + '|' + exp;
+  const sec = obtenerSecretoServidor(tipo === 'prof' ? 'PROF_SECRET' : 'EST_SECRET');
+  const firma = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(carga, sec));
+  return tipo + ':' + sujetoSeguro + ':' + exp + ':' + firma;
+}
+
+function verificarTokenFirmado(token, tipoEsperado) {
+  const partes = String(token || '').split(':');
+  if (partes.length !== 4 || partes[0] !== tipoEsperado) return null;
+  const exp = Number(partes[2]);
+  if (!exp || Date.now() > exp) return null;
+  const carga = partes[0] + '|' + partes[1] + '|' + partes[2];
+  const sec = obtenerSecretoServidor(tipoEsperado === 'prof' ? 'PROF_SECRET' : 'EST_SECRET');
+  const esperada = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(carga, sec));
+  if (partes[3] !== esperada) return null;
+  return { sujeto: partes[1], exp: exp };
+}
+
 function emitirTokenProfesor() {
-  const token = Utilities.getUuid();
-  const exp = Date.now() + (1000 * 60 * 60 * 12); // 12 horas
+  const token = firmarToken('prof', 'profesor', 7);
   PropertiesService.getScriptProperties().setProperty('PROF_TOKEN', token);
-  PropertiesService.getScriptProperties().setProperty('PROF_TOKEN_EXP', String(exp));
   return token;
 }
 
 function emitirTokenEstudiante(usuario) {
-  const token = 'est-' + Utilities.getUuid();
-  CacheService.getScriptCache().put('tok_' + token, String(usuario || 'estudiante'), 21600); // 6 horas
+  const token = firmarToken('est', String(usuario || 'estudiante'), 14);
+  CacheService.getScriptCache().put('tok_' + token, String(usuario || 'estudiante'), 21600);
   return token;
 }
 
 function esProfesorAutorizado(p) {
   if (!p || p.rol !== 'profesor') return false;
-  const props = PropertiesService.getScriptProperties();
-  const saved = props.getProperty('PROF_TOKEN');
-  const exp = Number(props.getProperty('PROF_TOKEN_EXP') || '0');
-  if (!saved || Date.now() > exp) return false;
-  return String(p.token || '') === saved;
+  const tok = String(p.token || '');
+  if (!tok) return false;
+  if (verificarTokenFirmado(tok, 'prof')) return true;
+  const saved = PropertiesService.getScriptProperties().getProperty('PROF_TOKEN');
+  return Boolean(saved && tok === saved);
 }
 
 function esUsuarioAutenticado(p) {
   if (esProfesorAutorizado(p)) return true;
   const tok = String((p && p.token) || '');
   if (!tok) return false;
+  if (verificarTokenFirmado(tok, 'est')) return true;
   return Boolean(CacheService.getScriptCache().get('tok_' + tok));
 }
 
@@ -445,6 +674,8 @@ function obtenerGrupoDeToken(p) {
   if (esProfesorAutorizado(p)) return '';
   const tok = String((p && p.token) || '');
   if (!tok) return '';
+  const info = verificarTokenFirmado(tok, 'est');
+  if (info && info.sujeto) return info.sujeto;
   return String(CacheService.getScriptCache().get('tok_' + tok) || '');
 }
 
@@ -879,6 +1110,8 @@ function getProyectosFinales(p) {
     archivo_id: esProf ? String(f.archivo_id || '') : '',
     archivo_nombre: String(f.archivo_nombre || ''),
     archivo_url: esProf ? String(f.archivo_url || '') : '',
+    archivo_preview_url: (esProf && f.archivo_id) ? ('https://drive.google.com/file/d/' + String(f.archivo_id) + '/preview') : '',
+    archivo_download_url: (esProf && f.archivo_id) ? ('https://drive.google.com/uc?export=download&id=' + String(f.archivo_id)) : '',
     archivo_tipo: String(f.archivo_tipo || ''),
     archivo_tamano: String(f.archivo_tamano || ''),
     evidencia_moodle: String(f.evidencia_moodle || '{}'),
@@ -916,12 +1149,20 @@ function calificarProyectoFinal(p) {
       h.getRange(fila, col('nota_teoria') + 1).setValue(notaTeoria);
       h.getRange(fila, col('nota_practica') + 1).setValue(notaPractica);
       h.getRange(fila, col('nota_total') + 1).setValue(notaTotal);
-      h.getRange(fila, col('clave_json') + 1).setValue(String(p.claveJson || '[]').slice(0, 4000));
+      h.getRange(fila, col('clave_json') + 1).setValue(String(p.claveJson || '[]').slice(0, 8000));
       h.getRange(fila, col('retroalimentacion') + 1).setValue(limpiarTexto(p.retroalimentacion || '', 800));
       return { ok: true, nota_total: notaTotal };
     }
   }
   return { ok: false, error: 'Proyecto no encontrado.' };
+}
+
+function esArchivoDeCarpetaProyectos(file) {
+  const padres = file.getParents();
+  while (padres.hasNext()) {
+    if (padres.next().getName() === CARPETA_DRIVE) return true;
+  }
+  return false;
 }
 
 function eliminarProyectoFinal(p) {
@@ -940,7 +1181,10 @@ function eliminarProyectoFinal(p) {
       const fileId = idxFileId >= 0 ? String(valores[i][idxFileId] || '') : '';
       if (fileId) {
         try {
-          DriveApp.getFileById(fileId).setTrashed(true);
+          const archivo = DriveApp.getFileById(fileId);
+          if (esArchivoDeCarpetaProyectos(archivo)) {
+            archivo.setTrashed(true);
+          }
         } catch (err) {
           // Si ya fue eliminado manualmente en Drive, continuar borrando la fila
         }
@@ -965,7 +1209,10 @@ function limpiarProyectosFinales(p) {
       const fileId = String(valores[i][idxFileId] || '');
       if (fileId) {
         try {
-          DriveApp.getFileById(fileId).setTrashed(true);
+          const archivo = DriveApp.getFileById(fileId);
+          if (esArchivoDeCarpetaProyectos(archivo)) {
+            archivo.setTrashed(true);
+          }
         } catch (err) {
           // Ignorar si no existe
         }

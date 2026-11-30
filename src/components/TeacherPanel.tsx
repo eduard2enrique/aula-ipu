@@ -22,9 +22,13 @@ import {
   Unlock,
   Trash2,
   CalendarClock,
+  Eye,
+  EyeOff,
+  Download,
 } from 'lucide-react';
 import {
   FINAL_PROJECT_CLAVE_BASE,
+  PROJECT_CLAVE_CHECK_ITEMS,
   STUDENT_GROUPS,
   UPGRADED_APPS_SCRIPT_CODE,
 } from '../data/cybersecurityCourse';
@@ -210,6 +214,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [clearingAll, setClearingAll] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmFinalClose, setConfirmFinalClose] = useState(false);
+  const [closingFinal, setClosingFinal] = useState(false);
+  const [readingProjectId, setReadingProjectId] = useState<string | null>(null);
+  const [copiedRubricId, setCopiedRubricId] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftAbierta(uploadConfig.abierta);
@@ -1581,6 +1589,69 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     </button>
                   </div>
                 )}
+
+                {!confirmFinalClose ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmFinalClose(true)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Cerrar Evaluación Final</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={closingFinal}
+                      onClick={async () => {
+                        clearFeedback();
+                        setClosingFinal(true);
+                        const lockedCfg: UploadControlConfig = {
+                          abierta: false,
+                          fechaLimite: datetimeLocalToIso(draftFechaLocal),
+                          maxPorGrupo: draftMaxPorGrupo,
+                          gruposCerrados: [...STUDENT_GROUPS],
+                        };
+                        setDraftAbierta(false);
+                        setDraftGruposCerrados([...STUDENT_GROUPS]);
+                        onSaveUploadConfig(lockedCfg);
+                        try {
+                          const res = await saveUploadConfigInSheets({
+                            rol: user.rol,
+                            token: user.token,
+                            abierta: lockedCfg.abierta,
+                            fechaLimite: lockedCfg.fechaLimite,
+                            maxPorGrupo: lockedCfg.maxPorGrupo,
+                            gruposCerrados: lockedCfg.gruposCerrados,
+                          });
+                          setConfirmFinalClose(false);
+                          setStatusMsg(
+                            res.ok
+                              ? 'Evaluación Final CERRADA en el servidor: todos los grupos quedaron bloqueados para nuevas subidas.'
+                              : 'Evaluación Final cerrada en la vista local.'
+                          );
+                        } catch {
+                          setConfirmFinalClose(false);
+                          setStatusMsg('Evaluación Final cerrada en este dispositivo.');
+                        } finally {
+                          setClosingFinal(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      {closingFinal && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>Confirmar cierre total</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmFinalClose(false)}
+                      className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1713,8 +1784,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               const editState = projectRubricEdits[proj.id] || {
                 clave:
                   proj.clave && proj.clave.length > 0
-                    ? proj.clave.map((c) => ({ ...c }))
-                    : FINAL_PROJECT_CLAVE_BASE.map((c) => ({ ...c })),
+                    ? proj.clave.map((c) => {
+                        const items = PROJECT_CLAVE_CHECK_ITEMS[c.id] || [];
+                        const defaultChecks: Record<string, boolean> = {};
+                        items.forEach((it) => {
+                          defaultChecks[it.id] = c.checks ? c.checks[it.id] !== false : c.obtenidos >= c.maxPuntos;
+                        });
+                        return { ...c, checks: c.checks || defaultChecks };
+                      })
+                    : FINAL_PROJECT_CLAVE_BASE.map((c) => ({
+                        ...c,
+                        checks: { ...(c.checks || {}) },
+                      })),
                 retro: proj.retroalimentacion || '',
               };
 
@@ -1739,8 +1820,45 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 }));
               };
 
+              const toggleCriterionCheck = (crit: ProjectRubricCriterion, checkId: string) => {
+                const items = PROJECT_CLAVE_CHECK_ITEMS[crit.id] || [];
+                const nextChecks: Record<string, boolean> = {};
+                items.forEach((it) => {
+                  const cur = crit.checks ? crit.checks[it.id] !== false : crit.obtenidos >= crit.maxPuntos;
+                  nextChecks[it.id] = it.id === checkId ? !cur : cur;
+                });
+                const computedSum = items.reduce(
+                  (acc, it) => acc + (nextChecks[it.id] ? it.puntos : 0),
+                  0
+                );
+                const missingLabels = items
+                  .filter((it) => !nextChecks[it.id])
+                  .map((it) => it.label);
+                const wasAutoReason =
+                  !crit.motivoDescuento || crit.motivoDescuento.startsWith('Faltó:');
+                const nextMotivo =
+                  wasAutoReason
+                    ? missingLabels.length > 0
+                      ? `Faltó: ${missingLabels.join('; ')}`
+                      : ''
+                    : crit.motivoDescuento;
+
+                updateCriterion(crit.id, {
+                  checks: nextChecks,
+                  obtenidos: Math.max(0, Math.min(crit.maxPuntos, computedSum)),
+                  motivoDescuento: nextMotivo,
+                });
+              };
+
               const canOpenFile =
                 isSafeHttpUrl(proj.archivo_url) || isSafePdfReference(proj.archivo_url);
+              const previewUrl =
+                proj.archivo_preview_url && isSafeHttpUrl(proj.archivo_preview_url)
+                  ? proj.archivo_preview_url
+                  : isSafePdfReference(proj.archivo_url) && proj.archivo_url.startsWith('data:')
+                  ? proj.archivo_url
+                  : '';
+              const isReaderOpen = readingProjectId === proj.id;
 
               return (
                 <article
@@ -1769,6 +1887,44 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
                     <div className="flex flex-col items-start gap-2 sm:items-end">
                       <div className="flex flex-wrap items-center gap-2">
+                        {previewUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReadingProjectId((cur) => (cur === proj.id ? null : proj.id))
+                            }
+                            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                              isReaderOpen
+                                ? 'bg-[#1E3A8A] text-white'
+                                : 'bg-blue-50 text-[#1E3A8A] border border-blue-200 hover:bg-blue-100'
+                            }`}
+                          >
+                            {isReaderOpen ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Ocultar lector</span>
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Leer archivo aquí</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        {proj.archivo_download_url && isSafeHttpUrl(proj.archivo_download_url) && (
+                          <a
+                            href={proj.archivo_download_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Descargar</span>
+                          </a>
+                        )}
+
                         {canOpenFile && (
                           <a
                             href={proj.archivo_url}
@@ -1780,7 +1936,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                           >
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Abrir archivo en Drive</span>
+                            <span>Abrir en Drive</span>
                           </a>
                         )}
 
@@ -1846,7 +2002,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         }`}
                       >
                         {proj.estado}
-                        {proj.nota_total !== undefined ? ` · Nota actual: ${proj.nota_total}/100` : ''}
+                        {proj.nota_total !== undefined ? ` · Nota entregada: ${proj.nota_total}/100` : ''}
                       </span>
                     </div>
                   </div>
@@ -1868,143 +2024,272 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     </p>
                   </div>
 
-                  {/* Interactive Key / La Clave (6 Criteria) */}
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                        <Award className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-                        <span>La Clave de Evaluación (ajusta cada acápite y explica descuentos)</span>
-                      </h4>
-                      <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
-                        Teoría: {sumTeoria}/40 · Práctica: {sumPractica}/60 · Total: {sumTotal}/100
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {editState.clave.map((crit) => {
-                        const descontado = Math.max(0, crit.maxPuntos - crit.obtenidos);
-                        return (
-                          <div
-                            key={crit.id}
-                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+                  {/* Split Comfortable Workspace: Document Reader (when open) + Summable Checkbox Rubric */}
+                  <div className={isReaderOpen && previewUrl ? 'grid grid-cols-1 gap-5 lg:grid-cols-12' : 'space-y-3'}>
+                    {isReaderOpen && previewUrl && (
+                      <div className="lg:col-span-6 rounded-xl border border-slate-300 bg-slate-50 overflow-hidden flex flex-col">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
+                          <span className="truncate text-xs font-bold text-slate-900">
+                            Lectura cómoda · {proj.archivo_nombre}
+                          </span>
+                          <a
+                            href={proj.archivo_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] font-semibold text-[#1E3A8A] hover:underline shrink-0"
                           >
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900">
-                                  {crit.titulo}{' '}
-                                  <span className="font-normal text-slate-500">
-                                    ({crit.bloque === 'teoria' ? 'Archivo · 40' : 'Oral/Moodle · 60'})
+                            Pantalla completa
+                          </a>
+                        </div>
+                        <iframe
+                          title={`Visor de ${proj.archivo_nombre}`}
+                          src={previewUrl}
+                          className="h-[460px] lg:h-[680px] w-full bg-white"
+                        />
+                        <p className="border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">
+                          Si Google Drive pide iniciar sesión en el marco, toca <strong>Abrir en Drive</strong> o <strong>Descargar</strong> arriba.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Interactive Key / La Clave (Checkboxes + Auto-Sum) */}
+                    <div className={isReaderOpen && previewUrl ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
+                        <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#1E3A8A]">
+                          <Award className="h-4 w-4" aria-hidden="true" />
+                          <span>La Clave · Marca las casillas logradas (suma automática)</span>
+                        </h4>
+                        <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
+                          Teoría: {sumTeoria}/40 · Práctica: {sumPractica}/60 · Total: {sumTotal}/100
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        {editState.clave.map((crit) => {
+                          const descontado = Math.max(0, crit.maxPuntos - crit.obtenidos);
+                          const checkItems = PROJECT_CLAVE_CHECK_ITEMS[crit.id] || [];
+
+                          return (
+                            <div
+                              key={crit.id}
+                              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                            >
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900">
+                                    {crit.titulo}{' '}
+                                    <span className="font-normal text-slate-500">
+                                      ({crit.bloque === 'teoria' ? 'Teoría · 40' : 'Práctica · 60'})
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-600">{crit.descripcion}</p>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const allTrue: Record<string, boolean> = {};
+                                      checkItems.forEach((it) => {
+                                        allTrue[it.id] = true;
+                                      });
+                                      updateCriterion(crit.id, {
+                                        checks: allTrue,
+                                        obtenidos: crit.maxPuntos,
+                                        motivoDescuento: crit.motivoDescuento.startsWith('Faltó:')
+                                          ? ''
+                                          : crit.motivoDescuento,
+                                      });
+                                    }}
+                                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                  >
+                                    Máx
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={crit.maxPuntos}
+                                    value={crit.obtenidos}
+                                    onChange={(e) => {
+                                      const val = Math.max(
+                                        0,
+                                        Math.min(crit.maxPuntos, Number(e.target.value) || 0)
+                                      );
+                                      updateCriterion(crit.id, { obtenidos: val });
+                                    }}
+                                    aria-label={`Puntos para ${crit.titulo}`}
+                                    className="w-16 min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 font-mono text-sm font-bold text-slate-900 tabular-nums"
+                                  />
+                                  <span className="font-mono text-xs text-slate-600 tabular-nums">
+                                    / {crit.maxPuntos}
                                   </span>
-                                </p>
-                                <p className="text-[11px] text-slate-600">{crit.descripcion}</p>
+                                  {descontado > 0 && (
+                                    <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
+                                      (-{descontado})
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
-                              <div className="flex items-center gap-2 shrink-0">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={crit.maxPuntos}
-                                  value={crit.obtenidos}
-                                  onChange={(e) => {
-                                    const val = Math.max(
-                                      0,
-                                      Math.min(crit.maxPuntos, Number(e.target.value) || 0)
+                              {/* Interactive Tappable Checkboxes */}
+                              {checkItems.length > 0 && (
+                                <div className="grid grid-cols-1 gap-1.5">
+                                  {checkItems.map((chk) => {
+                                    const checked = crit.checks
+                                      ? crit.checks[chk.id] !== false
+                                      : crit.obtenidos >= crit.maxPuntos;
+                                    return (
+                                      <label
+                                        key={chk.id}
+                                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition select-none ${
+                                          checked
+                                            ? 'border-emerald-200 bg-white text-slate-900 hover:bg-emerald-50/40'
+                                            : 'border-red-200 bg-red-50/50 text-red-900'
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2.5 min-w-0">
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleCriterionCheck(crit, chk.id)}
+                                            className="h-4 w-4 rounded accent-[#1E3A8A] shrink-0"
+                                          />
+                                          <span className={checked ? '' : 'line-through opacity-80'}>
+                                            {chk.label}
+                                          </span>
+                                        </span>
+                                        <span
+                                          className={`font-mono text-xs font-bold shrink-0 tabular-nums ${
+                                            checked ? 'text-emerald-700' : 'text-red-700'
+                                          }`}
+                                        >
+                                          {checked ? `+${chk.puntos} pts` : `0/${chk.puntos}`}
+                                        </span>
+                                      </label>
                                     );
-                                    updateCriterion(crit.id, { obtenidos: val });
-                                  }}
-                                  aria-label={`Puntos para ${crit.titulo}`}
-                                  className="w-20 min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-sm font-bold text-slate-900 tabular-nums"
-                                />
-                                <span className="font-mono text-xs text-slate-600 tabular-nums">
-                                  / {crit.maxPuntos} pts
-                                </span>
-                                {descontado > 0 && (
-                                  <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
-                                    (-{descontado})
-                                  </span>
-                                )}
-                              </div>
+                                  })}
+                                </div>
+                              )}
+
+                              <input
+                                type="text"
+                                value={crit.motivoDescuento}
+                                onChange={(e) =>
+                                  updateCriterion(crit.id, { motivoDescuento: e.target.value })
+                                }
+                                placeholder={
+                                  descontado > 0
+                                    ? `Motivo del descuento (-${descontado} pts)...`
+                                    : 'Observación opcional para este acápite...'
+                                }
+                                className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
+                              />
                             </div>
-
-                            <input
-                              type="text"
-                              value={crit.motivoDescuento}
-                              onChange={(e) =>
-                                updateCriterion(crit.id, { motivoDescuento: e.target.value })
-                              }
-                              placeholder={
-                                descontado > 0
-                                  ? `Explica por qué descontaste ${descontado} pts (ej. faltó portada o capturas)...`
-                                  : 'Observación opcional para este acápite...'
-                              }
-                              className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                      <input
-                        type="text"
-                        value={editState.retro}
-                        onChange={(e) =>
-                          setProjectRubricEdits((prev) => ({
-                            ...prev,
-                            [proj.id]: { ...editState, retro: e.target.value },
-                          }))
-                        }
-                        placeholder="Valoración general final para el equipo..."
-                        className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                      />
-                      <button
-                        type="button"
-                        disabled={savingProjectId === proj.id}
-                        onClick={async () => {
-                          clearFeedback();
-                          setSavingProjectId(proj.id);
-                          onGradeFinalProject(
-                            proj.id,
-                            sumTeoria,
-                            sumPractica,
-                            editState.clave,
-                            editState.retro
                           );
-                          try {
-                            const res = await gradeFinalProjectInSheets({
-                              rol: user.rol,
-                              token: user.token,
-                              proyectoId: proj.id,
-                              notaTeoria: sumTeoria,
-                              notaPractica: sumPractica,
-                              clave: editState.clave,
-                              retroalimentacion: editState.retro,
-                            });
-                            if (res.ok) {
-                              setStatusMsg(
-                                `Clave y calificación (${sumTotal}/100) guardadas en Google Sheets para ${proj.grupo} · ${proj.equipo}.`
-                              );
-                            } else {
-                              setErrorMsg(
-                                res.error ||
-                                  'Guardado localmente. Actualiza Code.gs en Apps Script para sincronizar la clave.'
-                              );
-                            }
-                          } catch {
-                            setStatusMsg(
-                              `Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`
-                            );
-                          } finally {
-                            setSavingProjectId(null);
+                        })}
+                      </div>
+
+                      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                        <input
+                          type="text"
+                          value={editState.retro}
+                          onChange={(e) =>
+                            setProjectRubricEdits((prev) => ({
+                              ...prev,
+                              [proj.id]: { ...editState, retro: e.target.value },
+                            }))
                           }
-                        }}
-                        className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {savingProjectId === proj.id && (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        )}
-                        <span>Publicar nota y clave ({sumTotal}/100)</span>
-                      </button>
+                          placeholder="Valoración general final para el equipo..."
+                          className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const summary = [
+                              `Proyecto Final · ${proj.grupo} (${proj.equipo})`,
+                              `Integrantes: ${proj.integrantes}`,
+                              `Teoría: ${sumTeoria}/40 | Práctica: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
+                              ...editState.clave.map(
+                                (c) =>
+                                  `- ${c.titulo}: ${c.obtenidos}/${c.maxPuntos}${
+                                    c.motivoDescuento ? ` (${c.motivoDescuento})` : ''
+                                  }`
+                              ),
+                              editState.retro ? `Observación: ${editState.retro}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join('\n');
+                            try {
+                              await navigator.clipboard.writeText(summary);
+                              setCopiedRubricId(proj.id);
+                              window.setTimeout(() => setCopiedRubricId(null), 2000);
+                            } catch {
+                              // Ignore clipboard error
+                            }
+                          }}
+                          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          {copiedRubricId === proj.id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>¡Copiada!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copiar clave</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingProjectId === proj.id}
+                          onClick={async () => {
+                            clearFeedback();
+                            setSavingProjectId(proj.id);
+                            onGradeFinalProject(
+                              proj.id,
+                              sumTeoria,
+                              sumPractica,
+                              editState.clave,
+                              editState.retro
+                            );
+                            try {
+                              const res = await gradeFinalProjectInSheets({
+                                rol: user.rol,
+                                token: user.token,
+                                proyectoId: proj.id,
+                                notaTeoria: sumTeoria,
+                                notaPractica: sumPractica,
+                                clave: editState.clave,
+                                retroalimentacion: editState.retro,
+                              });
+                              if (res.ok) {
+                                setStatusMsg(
+                                  `Nota (${sumTotal}/100) y clave entregadas al equipo ${proj.equipo} (${proj.grupo}) en Google Sheets.`
+                                );
+                              } else {
+                                setErrorMsg(
+                                  res.error ||
+                                    'Guardado localmente. Actualiza Code.gs v1.7 en Apps Script para sincronizar la entrega.'
+                                );
+                              }
+                            } catch {
+                              setStatusMsg(
+                                `Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`
+                              );
+                            } finally {
+                              setSavingProjectId(null);
+                            }
+                          }}
+                          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {savingProjectId === proj.id && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          )}
+                          <span>Entregar nota ({sumTotal}/100)</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -2153,10 +2438,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v1.6)
+                  Código Apps Script blindado (Code.gs v1.7)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye verificación de sesión docente con token temporal, protección contra fórmulas en celdas y privacidad de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye tokens duraderos para estudiantes y profesor, visor directo de archivos en Drive, protección contra fórmulas y privacidad de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button
@@ -2180,6 +2465,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <pre className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-4 font-mono text-xs text-slate-100">
               {UPGRADED_APPS_SCRIPT_CODE}
             </pre>
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-emerald-950">
+                Tu Cuenta de Google y Drive están protegidos
+              </h3>
+            </div>
+            <ul className="space-y-1.5 text-xs text-emerald-900 list-disc pl-4">
+              <li>
+                La aplicación <strong>nunca pide ni guarda tu contraseña de Google</strong> ni lee tu correo Gmail.
+              </li>
+              <li>
+                El permiso de Drive lo ejecuta únicamente tu propio código en <code>script.google.com</code> y solo escribe dentro de la carpeta <em>Proyectos Finales IPU - Informatica 12mo</em>.
+              </li>
+              <li>
+                Al finalizar el curso escolar puedes pulsar <strong>Cerrar Evaluación Final</strong> o archivar la implementación web en Apps Script para cortar todo acceso al instante.
+              </li>
+            </ul>
           </div>
         </div>
       )}
