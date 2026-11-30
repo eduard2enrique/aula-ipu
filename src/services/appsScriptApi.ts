@@ -1,28 +1,130 @@
 import { DEFAULT_APPS_SCRIPT_URL } from '../data/cybersecurityCourse';
-import type { Course, UserRole, UserSession } from '../types/moodle';
+import type {
+  Assignment,
+  Course,
+  Lesson,
+  PdfResource,
+  QuizQuestion,
+  UserRole,
+  UserSession,
+} from '../types/moodle';
 
 const SCRIPT_URL_KEY = 'aula_ipu_apps_script_url';
-const PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
+const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
+const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
+const PASS_SALT = 'ipu-alf-eduardo-2026:';
 
-export function getLocalProfessorPassword(): string {
-  try {
-    return localStorage.getItem(PROF_PASS_KEY) || '1234';
-  } catch {
-    return '1234';
+async function sha256Hex(value: string): Promise<string> {
+  const input = `${PASS_SALT}${value.trim()}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
   }
+  // Fallback deterministic digest if WebCrypto subtle is unavailable in non-secure context
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h1 ^= input.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  return `fb-${(h1 >>> 0).toString(16)}`;
 }
 
-export function setLocalProfessorPassword(nuevaClave: string): void {
+export async function setLocalProfessorPassword(nuevaClave: string): Promise<void> {
   try {
-    localStorage.setItem(PROF_PASS_KEY, nuevaClave.trim());
+    const hash = await sha256Hex(nuevaClave);
+    localStorage.setItem(PROF_PASS_HASH_KEY, hash);
+    localStorage.removeItem(LEGACY_PROF_PASS_KEY);
   } catch {
     // Ignore storage errors
   }
 }
 
+export async function verifyLocalProfessorPassword(claveIngresada: string): Promise<boolean> {
+  try {
+    localStorage.removeItem(LEGACY_PROF_PASS_KEY);
+    const savedHash = localStorage.getItem(PROF_PASS_HASH_KEY);
+    const candidateHash = await sha256Hex(claveIngresada);
+    if (savedHash) {
+      return candidateHash === savedHash;
+    }
+    const defaultHash = await sha256Hex('1234');
+    return candidateHash === defaultHash;
+  } catch {
+    return claveIngresada.trim() === '1234';
+  }
+}
+
+export function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function isSafePdfReference(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith('data:application/pdf;base64,')) {
+    return true;
+  }
+  return isSafeHttpUrl(trimmed);
+}
+
+export async function validateAndReadPdfFile(
+  file: File
+): Promise<{ dataUrl: string; sizeLabel: string }> {
+  const maxBytes = 2 * 1024 * 1024; // 2 MB para almacenamiento seguro en móvil
+  const isPdfExt = file.name.toLowerCase().endsWith('.pdf');
+  const isPdfMime = file.type === 'application/pdf' || file.type === '';
+
+  if (!isPdfExt && file.type !== 'application/pdf') {
+    throw new Error('Solo se permiten archivos en formato PDF (.pdf).');
+  }
+  if (!isPdfMime && !isPdfExt) {
+    throw new Error('El archivo seleccionado no parece un PDF válido.');
+  }
+  if (file.size === 0 || file.size > maxBytes) {
+    throw new Error(
+      'El PDF supera el límite de 2 MB para envío local. Para libros pesados, usa un enlace HTTPS de Google Drive.'
+    );
+  }
+
+  const headerSlice = await file.slice(0, 5).arrayBuffer();
+  const headerBytes = new Uint8Array(headerSlice);
+  const magic = String.fromCharCode(...headerBytes);
+  if (magic !== '%PDF-') {
+    throw new Error('El archivo seleccionado no tiene una cabecera PDF auténtica (%PDF-).');
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:application/pdf')) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('No se pudo leer el archivo PDF.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Error al leer el archivo PDF.'));
+    reader.readAsDataURL(file);
+  });
+
+  const kb = Math.round(file.size / 1024);
+  const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+  return { dataUrl, sizeLabel };
+}
+
 export function getAppsScriptUrl(): string {
   try {
-    return localStorage.getItem(SCRIPT_URL_KEY) || DEFAULT_APPS_SCRIPT_URL;
+    const saved = localStorage.getItem(SCRIPT_URL_KEY);
+    if (saved && isSafeHttpUrl(saved)) {
+      return saved;
+    }
+    return DEFAULT_APPS_SCRIPT_URL;
   } catch {
     return DEFAULT_APPS_SCRIPT_URL;
   }
@@ -31,9 +133,9 @@ export function getAppsScriptUrl(): string {
 export function setAppsScriptUrl(url: string): void {
   try {
     const trimmed = url.trim();
-    if (trimmed) {
+    if (trimmed && isSafeHttpUrl(trimmed)) {
       localStorage.setItem(SCRIPT_URL_KEY, trimmed);
-    } else {
+    } else if (!trimmed) {
       localStorage.removeItem(SCRIPT_URL_KEY);
     }
   } catch {
@@ -51,7 +153,7 @@ async function callAppsScript<T>(params: Record<string, string | number | undefi
   });
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 9000);
+  const timer = window.setTimeout(() => controller.abort(), 9500);
 
   try {
     const res = await fetch(`${baseUrl}?${query.toString()}`, {
@@ -72,6 +174,7 @@ async function callAppsScript<T>(params: Record<string, string | number | undefi
 export interface LoginResponse {
   ok: boolean;
   error?: string;
+  token?: string;
   usuario?: {
     id: string | number;
     nombre: string;
@@ -96,6 +199,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     nombre: res.usuario.nombre,
     usuario: res.usuario.usuario || usuario.trim(),
     rol: res.usuario.rol,
+    token: res.token,
     source: 'sheets',
   };
 }
@@ -136,6 +240,7 @@ export async function fetchCoursesFromSheets(
     origen: 'sheets',
     clases: [],
     tareas: [],
+    recursosPdf: [],
   }));
 }
 
@@ -144,6 +249,7 @@ export async function createCourseInSheets(params: {
   descripcion: string;
   usuarioId: string | number;
   rol: UserRole;
+  token?: string;
 }): Promise<{ ok: boolean; id?: string | number; error?: string }> {
   return callAppsScript({
     accion: 'crearCurso',
@@ -151,6 +257,7 @@ export async function createCourseInSheets(params: {
     descripcion: params.descripcion,
     usuarioId: params.usuarioId,
     rol: params.rol,
+    token: params.token,
   });
 }
 
@@ -180,10 +287,16 @@ export interface RemoteSubmissionRow {
   retroalimentacion?: string;
 }
 
-export async function fetchSubmissionsFromSheets(cursoId: string | number): Promise<RemoteSubmissionRow[] | null> {
+export async function fetchSubmissionsFromSheets(
+  cursoId: string | number,
+  token?: string,
+  estudianteNombre?: string
+): Promise<RemoteSubmissionRow[] | null> {
   const res = await tryExtendedAction({
     accion: 'getEntregas',
     cursoId,
+    token,
+    estudianteNombre,
   });
   if (!res.synced || !res.data || !Array.isArray(res.data.entregas)) {
     return null;
@@ -200,13 +313,131 @@ export interface RemoteForumRow {
   mensaje: string;
 }
 
-export async function fetchForumFromSheets(cursoId: string | number): Promise<RemoteForumRow[] | null> {
+export interface RemoteMaterialRow {
+  id: string | number;
+  curso_id: string | number;
+  titulo: string;
+  tipo: string;
+  contenido: string;
+}
+
+export interface RemoteTaskRow {
+  id: string | number;
+  curso_id: string | number;
+  titulo: string;
+  instrucciones: string;
+  fecha_entrega: string;
+  puntos: number;
+}
+
+export interface RemoteCourseDetails {
+  foro: RemoteForumRow[];
+  pdfs: PdfResource[];
+  lessons: Lesson[];
+  quizzesByLesson: Record<string, QuizQuestion[]>;
+  tasks: Assignment[];
+}
+
+function safeParseJson<T>(raw: string): T | null {
+  try {
+    const cleaned = raw.startsWith("'") ? raw.slice(1) : raw;
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCourseDetailsFromSheets(
+  cursoId: string | number
+): Promise<RemoteCourseDetails | null> {
   const res = await tryExtendedAction({
     accion: 'getCursoDetalle',
     cursoId,
   });
-  if (!res.synced || !res.data || !Array.isArray(res.data.foro)) {
+  if (!res.synced || !res.data) {
     return null;
   }
-  return res.data.foro as RemoteForumRow[];
+
+  const rawForo = Array.isArray(res.data.foro) ? (res.data.foro as RemoteForumRow[]) : [];
+  const rawMateriales = Array.isArray(res.data.materiales)
+    ? (res.data.materiales as RemoteMaterialRow[])
+    : [];
+  const rawTareas = Array.isArray(res.data.tareas) ? (res.data.tareas as RemoteTaskRow[]) : [];
+
+  const pdfs: PdfResource[] = [];
+  const lessons: Lesson[] = [];
+  const quizzesByLesson: Record<string, QuizQuestion[]> = {};
+
+  rawMateriales.forEach((m, index) => {
+    const tipo = String(m.tipo || 'clase').toLowerCase();
+    const contenido = String(m.contenido || '');
+
+    if (tipo === 'pdf') {
+      const parsed = safeParseJson<{ url?: string; descripcion?: string; fecha?: string }>(
+        contenido
+      );
+      const url = parsed?.url || contenido;
+      if (isSafeHttpUrl(url)) {
+        pdfs.push({
+          id: `remote-pdf-${m.id}`,
+          curso_id: m.curso_id,
+          titulo: m.titulo || 'Documento PDF',
+          descripcion: parsed?.descripcion || 'Material de estudio en PDF compartido por el profesor.',
+          url,
+          origen: 'enlace',
+          fecha: parsed?.fecha || 'Google Sheets',
+        });
+      }
+    } else if (tipo === 'quiz') {
+      const parsed = safeParseJson<{
+        lessonId?: string;
+        pregunta?: string;
+        opciones?: string[];
+        correcta?: number;
+        explicacion?: string;
+      }>(contenido);
+      if (parsed && parsed.pregunta && Array.isArray(parsed.opciones) && parsed.opciones.length >= 2) {
+        const targetLesson = parsed.lessonId || 'clase-1';
+        if (!quizzesByLesson[targetLesson]) quizzesByLesson[targetLesson] = [];
+        quizzesByLesson[targetLesson].push({
+          id: `remote-q-${m.id}`,
+          pregunta: parsed.pregunta,
+          opciones: parsed.opciones,
+          correcta: Number(parsed.correcta) || 0,
+          explicacion: parsed.explicacion || 'Pregunta añadida por el profesor.',
+        });
+      }
+    } else if (tipo === 'clase') {
+      lessons.push({
+        id: `remote-clase-${m.id}`,
+        numero: 10 + index,
+        titulo: m.titulo || `Clase adicional ${index + 1}`,
+        resumen: 'Clase publicada por el profesor desde Google Sheets.',
+        duracion: '25 min',
+        contenido: [
+          {
+            subtitulo: 'Desarrollo de la clase',
+            texto: contenido,
+          },
+        ],
+      });
+    }
+  });
+
+  const tasks: Assignment[] = rawTareas.map((t) => ({
+    id: String(t.id),
+    curso_id: t.curso_id,
+    titulo: t.titulo,
+    instrucciones: t.instrucciones,
+    fecha_entrega: t.fecha_entrega || 'Esta semana',
+    puntos: Number(t.puntos) || 100,
+  }));
+
+  return {
+    foro: rawForo,
+    pdfs,
+    lessons,
+    quizzesByLesson,
+    tasks,
+  };
 }

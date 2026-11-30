@@ -13,7 +13,13 @@ import {
   Users,
   Award,
   ChevronRight,
+  ChevronDown,
   SlidersHorizontal,
+  FileText,
+  Download,
+  ExternalLink,
+  Eye,
+  X,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -25,15 +31,20 @@ import {
   PROFESSOR_NAME,
 } from './data/cybersecurityCourse';
 import {
+  fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
-  fetchForumFromSheets,
   fetchSubmissionsFromSheets,
+  isSafePdfReference,
   tryExtendedAction,
 } from './services/appsScriptApi';
 import type {
+  Assignment,
   Course,
   ForumPost,
+  Lesson,
+  PdfResource,
   QuizAttempt,
+  QuizQuestion,
   Submission,
   UserSession,
 } from './types/moodle';
@@ -41,6 +52,7 @@ import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PasswordLab } from './components/PasswordLab';
+import { ProfessorLogo } from './components/ProfessorLogo';
 import { QuizPlayer } from './components/QuizPlayer';
 import { TeacherPanel } from './components/TeacherPanel';
 
@@ -55,6 +67,9 @@ const STORAGE_KEYS = {
   submissions: 'aula_ipu_submissions_v1',
   forum: 'aula_ipu_forum_v1',
   extraCourses: 'aula_ipu_extra_courses_v1',
+  customPdfs: 'aula_ipu_custom_pdfs_v1',
+  customTasks: 'aula_ipu_custom_tasks_v1',
+  customQuizzes: 'aula_ipu_custom_quizzes_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -64,6 +79,16 @@ function readStorage<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function toEmbeddablePdfUrl(url: string): string {
+  if (url.startsWith('data:application/pdf')) return url;
+  // Convert Google Drive /file/d/<ID>/view to /file/d/<ID>/preview for inline viewer
+  const driveMatch = url.match(/https:\/\/drive\.google\.com\/file\/d\/([^/]+)/i);
+  if (driveMatch && driveMatch[1]) {
+    return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
+  }
+  return url;
 }
 
 export default function App() {
@@ -76,10 +101,26 @@ export default function App() {
   const [extraCourses, setExtraCourses] = useState<Course[]>(() =>
     readStorage<Course[]>(STORAGE_KEYS.extraCourses, [])
   );
+  const [customPdfs, setCustomPdfs] = useState<PdfResource[]>(() =>
+    readStorage<PdfResource[]>(STORAGE_KEYS.customPdfs, [])
+  );
+  const [customTasks, setCustomTasks] = useState<Assignment[]>(() =>
+    readStorage<Assignment[]>(STORAGE_KEYS.customTasks, [])
+  );
+  const [customQuizzes, setCustomQuizzes] = useState<Record<string, QuizQuestion[]>>(() =>
+    readStorage<Record<string, QuizQuestion[]>>(STORAGE_KEYS.customQuizzes, {})
+  );
+  const [remoteLessons, setRemoteLessons] = useState<Lesson[]>([]);
+  const [remotePdfs, setRemotePdfs] = useState<PdfResource[]>([]);
+  const [remoteTasks, setRemoteTasks] = useState<Assignment[]>([]);
+  const [remoteQuizzes, setRemoteQuizzes] = useState<Record<string, QuizQuestion[]>>({});
+
   const [selectedCourseId, setSelectedCourseId] = useState<string | number>(
     CYBERSECURITY_COURSE.id
   );
   const [selectedLessonId, setSelectedLessonId] = useState<string>('clase-1');
+  const [activePdfPreview, setActivePdfPreview] = useState<PdfResource | null>(null);
+  const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
   const [syncing, setSyncing] = useState(false);
 
   const [completedLessons, setCompletedLessons] = useState<string[]>(() =>
@@ -98,8 +139,8 @@ export default function App() {
     readStorage<ForumPost[]>(STORAGE_KEYS.forum, INITIAL_FORUM_POSTS)
   );
 
-  const [assignmentDraft, setAssignmentDraft] = useState('');
-  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
+  const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({});
+  const [assignmentNotices, setAssignmentNotices] = useState<Record<string, string>>({});
   const [forumDraft, setForumDraft] = useState('');
   const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad'>('todos');
 
@@ -120,10 +161,23 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.submissions, JSON.stringify(submissions));
       localStorage.setItem(STORAGE_KEYS.forum, JSON.stringify(forumPosts));
       localStorage.setItem(STORAGE_KEYS.extraCourses, JSON.stringify(extraCourses));
+      localStorage.setItem(STORAGE_KEYS.customPdfs, JSON.stringify(customPdfs));
+      localStorage.setItem(STORAGE_KEYS.customTasks, JSON.stringify(customTasks));
+      localStorage.setItem(STORAGE_KEYS.customQuizzes, JSON.stringify(customQuizzes));
     } catch {
       // Ignore storage error
     }
-  }, [completedLessons, quizAttempts, labCompleted, submissions, forumPosts, extraCourses]);
+  }, [
+    completedLessons,
+    quizAttempts,
+    labCompleted,
+    submissions,
+    forumPosts,
+    extraCourses,
+    customPdfs,
+    customTasks,
+    customQuizzes,
+  ]);
 
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
@@ -134,7 +188,11 @@ export default function App() {
         setSheetsCourses(remote);
       }
 
-      const remoteSubs = await fetchSubmissionsFromSheets('ciberseguridad-ipu');
+      const remoteSubs = await fetchSubmissionsFromSheets(
+        'ciberseguridad-ipu',
+        user.token,
+        user.nombre
+      );
       if (remoteSubs) {
         setSubmissions(
           remoteSubs.map((r) => ({
@@ -152,19 +210,25 @@ export default function App() {
         );
       }
 
-      const remoteForum = await fetchForumFromSheets('ciberseguridad-ipu');
-      if (remoteForum && remoteForum.length > 0) {
-        setForumPosts([
-          ...INITIAL_FORUM_POSTS,
-          ...remoteForum.map((f) => ({
-            id: `remote-${f.id}`,
-            curso_id: f.curso_id,
-            autor: f.autor,
-            rol: f.rol,
-            fecha: f.fecha,
-            mensaje: f.mensaje,
-          })),
-        ]);
+      const details = await fetchCourseDetailsFromSheets('ciberseguridad-ipu');
+      if (details) {
+        if (details.foro.length > 0) {
+          setForumPosts([
+            ...INITIAL_FORUM_POSTS,
+            ...details.foro.map((f) => ({
+              id: `remote-${f.id}`,
+              curso_id: f.curso_id,
+              autor: f.autor,
+              rol: f.rol,
+              fecha: f.fecha,
+              mensaje: f.mensaje,
+            })),
+          ]);
+        }
+        setRemotePdfs(details.pdfs);
+        setRemoteLessons(details.lessons);
+        setRemoteQuizzes(details.quizzesByLesson);
+        setRemoteTasks(details.tasks);
       }
     } catch {
       // Keep cached data silently when offline
@@ -180,6 +244,80 @@ export default function App() {
   }, [user, syncFromSheets]);
 
   const allCourses = useMemo(() => {
+    const mergeCourseExtras = (course: Course): Course => {
+      const isCyber =
+        String(course.id) === String(CYBERSECURITY_COURSE.id) ||
+        course.titulo.toLowerCase().includes('ciberseguridad');
+
+      const matchingRemoteLessons = isCyber ? remoteLessons : [];
+      const mergedLessons = [...course.clases];
+      matchingRemoteLessons.forEach((rl) => {
+        if (!mergedLessons.some((l) => l.titulo === rl.titulo)) {
+          mergedLessons.push(rl);
+        }
+      });
+
+      const lessonsWithQuizzes = mergedLessons.map((lesson) => {
+        const extraLocalQs = customQuizzes[lesson.id] || [];
+        const extraRemoteQs = isCyber ? remoteQuizzes[lesson.id] || [] : [];
+        const baseQs = lesson.quiz || [];
+        const seenQ = new Set(baseQs.map((q) => q.pregunta.toLowerCase()));
+        const combinedQs = [...baseQs];
+        [...extraLocalQs, ...extraRemoteQs].forEach((q) => {
+          if (!seenQ.has(q.pregunta.toLowerCase())) {
+            combinedQs.push(q);
+            seenQ.add(q.pregunta.toLowerCase());
+          }
+        });
+        return { ...lesson, quiz: combinedQs };
+      });
+
+      const pdfsForCourse = [
+        ...(course.recursosPdf || []),
+        ...customPdfs.filter(
+          (p) =>
+            String(p.curso_id) === String(course.id) ||
+            (isCyber && String(p.curso_id) === 'ciberseguridad-ipu')
+        ),
+        ...(isCyber ? remotePdfs : []),
+      ];
+      const uniquePdfs: PdfResource[] = [];
+      const seenPdfTitles = new Set<string>();
+      pdfsForCourse.forEach((p) => {
+        const key = `${p.titulo.toLowerCase()}|${p.url}`;
+        if (!seenPdfTitles.has(key) && isSafePdfReference(p.url)) {
+          uniquePdfs.push(p);
+          seenPdfTitles.add(key);
+        }
+      });
+
+      const tasksForCourse = [
+        ...course.tareas,
+        ...customTasks.filter(
+          (t) =>
+            String(t.curso_id) === String(course.id) ||
+            (isCyber && String(t.curso_id) === 'ciberseguridad-ipu')
+        ),
+        ...(isCyber ? remoteTasks : []),
+      ];
+      const uniqueTasks: Assignment[] = [];
+      const seenTaskTitles = new Set<string>();
+      tasksForCourse.forEach((t) => {
+        const key = t.titulo.toLowerCase();
+        if (!seenTaskTitles.has(key)) {
+          uniqueTasks.push(t);
+          seenTaskTitles.add(key);
+        }
+      });
+
+      return {
+        ...course,
+        clases: lessonsWithQuizzes,
+        tareas: uniqueTasks,
+        recursosPdf: uniquePdfs,
+      };
+    };
+
     const merged: Course[] = [CYBERSECURITY_COURSE];
     const seenTitles = new Set<string>([CYBERSECURITY_COURSE.titulo.toLowerCase()]);
 
@@ -195,7 +333,6 @@ export default function App() {
     sheetsCourses.forEach((sc) => {
       const key = sc.titulo.toLowerCase();
       if (key.includes('ciberseguridad')) {
-        // Merge remote metadata into rich Cybersecurity simulator course
         merged[0] = {
           ...merged[0],
           origen: 'sheets',
@@ -207,8 +344,18 @@ export default function App() {
       }
     });
 
-    return merged;
-  }, [sheetsCourses, extraCourses]);
+    return merged.map(mergeCourseExtras);
+  }, [
+    sheetsCourses,
+    extraCourses,
+    customPdfs,
+    customTasks,
+    customQuizzes,
+    remoteLessons,
+    remotePdfs,
+    remoteTasks,
+    remoteQuizzes,
+  ]);
 
   const activeCourse = useMemo(
     () => allCourses.find((c) => String(c.id) === String(selectedCourseId)) || allCourses[0],
@@ -222,25 +369,30 @@ export default function App() {
     );
   }, [activeCourse, selectedLessonId]);
 
+  const cyberCourse = allCourses[0];
+
   const cyberProgress = useMemo(() => {
-    const lessonsTotal = CYBERSECURITY_COURSE.clases.length;
-    const doneLessons = CYBERSECURITY_COURSE.clases.filter((c) =>
+    const lessonsTotal = cyberCourse.clases.length;
+    const doneLessons = cyberCourse.clases.filter((c) =>
       completedLessons.includes(c.id)
     ).length;
-    const quiz1Done = quizAttempts['clase-1'] ? 1 : 0;
-    const quiz2Done = quizAttempts['clase-2'] ? 1 : 0;
-    const hasMySubmission = submissions.some(
-      (s) =>
-        user &&
-        (String(s.estudiante_id) === String(user.id) || s.estudiante_nombre === user.nombre)
-    )
-      ? 1
-      : 0;
+    const quizLessons = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0);
+    const quizzesDone = quizLessons.filter((c) => quizAttempts[c.id]).length;
+    const tasksTotal = cyberCourse.tareas.length;
+    const tasksDone = cyberCourse.tareas.filter((t) =>
+      submissions.some(
+        (s) =>
+          user &&
+          String(s.tarea_id) === String(t.id) &&
+          (String(s.estudiante_id) === String(user.id) ||
+            s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase())
+      )
+    ).length;
 
-    const totalSteps = lessonsTotal + 3; // 2 classes + 2 quizzes + 1 task
-    const completedSteps = doneLessons + quiz1Done + quiz2Done + hasMySubmission;
+    const totalSteps = Math.max(1, lessonsTotal + quizLessons.length + tasksTotal);
+    const completedSteps = doneLessons + quizzesDone + tasksDone;
     return Math.round((completedSteps / totalSteps) * 100);
-  }, [completedLessons, quizAttempts, submissions, user]);
+  }, [cyberCourse, completedLessons, quizAttempts, submissions, user]);
 
   if (!user) {
     return (
@@ -267,13 +419,16 @@ export default function App() {
     if (course.clases.length > 0) {
       setSelectedLessonId(course.clases[0].id);
     }
+    setActivePdfPreview(null);
     setCourseTab('contenido');
     setMainView('curso');
   };
 
   const handleSubmitAssignment = async (e: React.FormEvent, tareaId: string | number) => {
     e.preventDefault();
-    if (!assignmentDraft.trim()) return;
+    const key = String(tareaId);
+    const draft = (assignmentDrafts[key] || '').trim();
+    if (!draft) return;
 
     const newSub: Submission = {
       id: `sub-${Date.now()}`,
@@ -281,7 +436,7 @@ export default function App() {
       curso_id: activeCourse.id,
       estudiante_id: user.id,
       estudiante_nombre: user.nombre,
-      texto: assignmentDraft.trim(),
+      texto: draft,
       fecha: new Date().toLocaleDateString('es-ES', {
         day: '2-digit',
         month: 'short',
@@ -292,7 +447,7 @@ export default function App() {
     };
 
     setSubmissions((prev) => [newSub, ...prev]);
-    setAssignmentDraft('');
+    setAssignmentDrafts((prev) => ({ ...prev, [key]: '' }));
 
     const syncRes = await tryExtendedAction({
       accion: 'entregarTarea',
@@ -303,11 +458,12 @@ export default function App() {
       texto: newSub.texto,
     });
 
-    setAssignmentNotice(
-      syncRes.synced
+    setAssignmentNotices((prev) => ({
+      ...prev,
+      [key]: syncRes.synced
         ? 'Tarea entregada y guardada en Google Sheets.'
-        : 'Tarea entregada en el buzón del Aula Virtual (guardada localmente).'
-    );
+        : 'Tarea guardada en tu buzón del Aula Virtual.',
+    }));
   };
 
   const handlePostForum = async (e: React.FormEvent) => {
@@ -331,6 +487,7 @@ export default function App() {
       cursoId: activeCourse.id,
       autor: user.nombre,
       rol: user.rol,
+      token: user.token,
       mensaje: post.mensaje,
     });
   };
@@ -388,6 +545,25 @@ export default function App() {
     }
   };
 
+  const handleAddPdfResource = (pdf: PdfResource) => {
+    setCustomPdfs((prev) => [pdf, ...prev]);
+  };
+
+  const handleAddAssignment = (assignment: Assignment) => {
+    setCustomTasks((prev) => [...prev, assignment]);
+  };
+
+  const handleAddQuizQuestion = (
+    _courseId: string | number,
+    lessonId: string,
+    question: QuizQuestion
+  ) => {
+    setCustomQuizzes((prev) => ({
+      ...prev,
+      [lessonId]: [...(prev[lessonId] || []), question],
+    }));
+  };
+
   const handleGradeSubmission = (
     submissionId: string,
     puntos: number,
@@ -402,23 +578,37 @@ export default function App() {
     );
   };
 
-  const myQuiz1 = quizAttempts['clase-1'];
-  const myQuiz2 = quizAttempts['clase-2'];
-  const mySubmission = submissions.find(
-    (s) => s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase()
-  );
+  const getMySubmissionForTask = (tareaId: string | number) =>
+    submissions.find(
+      (s) =>
+        String(s.tarea_id) === String(tareaId) &&
+        s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase()
+    );
 
   const visibleCourses =
     courseFilter === 'ciberseguridad'
       ? allCourses.filter((c) => c.titulo.toLowerCase().includes('ciberseguridad'))
       : allCourses;
 
+  const myQuizzesCompleted = cyberCourse.clases.filter(
+    (c) => c.quiz && c.quiz.length > 0 && quizAttempts[c.id]
+  ).length;
+  const totalQuizzes = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0).length;
+  const mySubmissionsCount = cyberCourse.tareas.filter((t) => getMySubmissionForTask(t.id)).length;
+
+  const courseTabLabels: Record<CourseTab, string> = {
+    contenido: 'Curso y Recursos',
+    tareas: 'Tareas',
+    foro: 'Foro',
+    calificaciones: 'Calificaciones',
+    participantes: 'Participantes',
+  };
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-20 md:pb-10">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col pb-20 md:pb-8">
       {/* Desktop Top Bar (3-Zone Contract) & Mobile Compact Header */}
       <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/95 backdrop-blur-md md:h-16">
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 md:gap-8">
-          {/* Zone 1: Single-line Brand Title */}
           <button
             type="button"
             onClick={() => setMainView('inicio')}
@@ -428,7 +618,6 @@ export default function App() {
             <span className="truncate max-w-[190px] sm:max-w-none">{INSTITUTION_NAME}</span>
           </button>
 
-          {/* Zone 2: Concise Desktop Nav Links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
             <button
               type="button"
@@ -479,7 +668,6 @@ export default function App() {
             )}
           </nav>
 
-          {/* Zone 3: Install + Logout */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="header" />
             <button
@@ -496,16 +684,15 @@ export default function App() {
       </header>
 
       {/* Main Container */}
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
         {/* VIEW: INICIO / ÁREA PERSONAL */}
         {mainView === 'inicio' && (
           <div className="space-y-8">
-            {/* Welcome Header */}
             <section className="flex flex-col gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-medium text-slate-500">
                   {INSTITUTION_NAME} · {user.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'} ·{' '}
-                  {user.source === 'sheets' ? 'Sincronizado con Google Sheets' : 'Modo Práctica Local'}
+                  {user.source === 'sheets' ? 'Conectado a Google Sheets' : 'Modo Práctica Local'}
                 </p>
                 <h1 className="mt-1 font-display text-2xl font-bold text-slate-900 sm:text-3xl">
                   Hola, {user.nombre}
@@ -521,7 +708,7 @@ export default function App() {
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                    <span>Actualizar cursos</span>
+                    <span>Sincronizar aula</span>
                   </button>
                 )}
                 {user.rol === 'profesor' && (
@@ -531,7 +718,7 @@ export default function App() {
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span>Gestionar aula</span>
+                    <span>Panel Docente</span>
                   </button>
                 )}
               </div>
@@ -552,15 +739,17 @@ export default function App() {
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs font-medium text-slate-500">Cuestionarios resueltos</p>
+                <p className="text-xs font-medium text-slate-500">Evaluaciones</p>
                 <p className="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">
-                  {(myQuiz1 ? 1 : 0) + (myQuiz2 ? 1 : 0)} / 2
+                  {myQuizzesCompleted} / {totalQuizzes}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
                 <p className="text-xs font-medium text-slate-500">Tareas entregadas</p>
                 <p className="mt-1 font-display text-2xl font-bold text-slate-900 tabular-nums">
-                  {user.rol === 'profesor' ? submissions.length : mySubmission ? 1 : 0}
+                  {user.rol === 'profesor'
+                    ? submissions.length
+                    : `${mySubmissionsCount} / ${cyberCourse.tareas.length}`}
                 </p>
               </div>
             </section>
@@ -569,7 +758,7 @@ export default function App() {
             <section className="space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2 className="font-display text-lg font-bold text-slate-900">
-                  Mis cursos disponibles
+                  Vista general de cursos
                 </h2>
                 <div className="inline-flex rounded-lg bg-slate-100 p-1 self-start">
                   <button
@@ -601,6 +790,7 @@ export default function App() {
                 {visibleCourses.map((course) => {
                   const isCyber = course.titulo.toLowerCase().includes('ciberseguridad');
                   const progress = isCyber ? cyberProgress : 0;
+                  const pdfCount = course.recursosPdf?.length || 0;
 
                   return (
                     <article
@@ -610,6 +800,7 @@ export default function App() {
                       <div>
                         <p className="text-xs font-medium text-slate-500">
                           {course.codigo} · {course.profesor} · {course.clases.length} clases
+                          {pdfCount > 0 ? ` · ${pdfCount} PDF` : ''}
                         </p>
                         <h3 className="mt-2 font-display text-xl font-bold text-slate-900">
                           {course.titulo}
@@ -652,9 +843,33 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW: CURSO (SIMULADOR MOODLE) */}
+        {/* VIEW: CURSO (MOODLE 4.X) */}
         {mainView === 'curso' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
+            {/* Moodle Breadcrumb Trail */}
+            <nav
+              aria-label="Ruta de navegación"
+              className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
+            >
+              <button
+                type="button"
+                onClick={() => setMainView('inicio')}
+                className="font-medium hover:text-[#1E3A8A] hover:underline"
+              >
+                Área personal
+              </button>
+              <span aria-hidden="true">/</span>
+              <button
+                type="button"
+                onClick={() => setCourseTab('contenido')}
+                className="font-medium hover:text-[#1E3A8A] hover:underline"
+              >
+                {activeCourse.titulo}
+              </button>
+              <span aria-hidden="true">/</span>
+              <span className="font-semibold text-slate-800">{courseTabLabels[courseTab]}</span>
+            </nav>
+
             {/* Course Header */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <p className="text-xs font-medium text-slate-500">
@@ -671,13 +886,13 @@ export default function App() {
                 )}
               </div>
 
-              {/* Moodle Course Tabs */}
+              {/* Moodle Secondary Navigation Tabs */}
               <div className="mt-5 flex gap-1 overflow-x-auto border-b border-slate-200 pb-0">
                 {(
                   [
-                    { id: 'contenido', label: 'Curso y Clases' },
-                    { id: 'tareas', label: 'Tareas' },
-                    { id: 'foro', label: 'Foro' },
+                    { id: 'contenido', label: 'Curso' },
+                    { id: 'tareas', label: `Tareas (${activeCourse.tareas.length})` },
+                    { id: 'foro', label: `Foro (${forumPosts.length})` },
                     { id: 'calificaciones', label: 'Calificaciones' },
                     { id: 'participantes', label: 'Participantes' },
                   ] as const
@@ -698,18 +913,152 @@ export default function App() {
               </div>
             </div>
 
-            {/* Course Tab: Contenido & Clases */}
+            {/* Course Tab: Contenido, Secciones y PDFs */}
             {courseTab === 'contenido' && (
-              <>
+              <div className="space-y-6">
+                {/* Inline PDF Viewer Modal/Card when previewing a PDF */}
+                {activePdfPreview && isSafePdfReference(activePdfPreview.url) && (
+                  <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {activePdfPreview.titulo}
+                        </p>
+                        <p className="text-xs text-slate-500">Visor PDF integrado</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={activePdfPreview.url}
+                          download={`${activePdfPreview.titulo}.pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Descargar</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setActivePdfPreview(null)}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Cerrar</span>
+                        </button>
+                      </div>
+                    </div>
+                    <iframe
+                      title={activePdfPreview.titulo}
+                      src={toEmbeddablePdfUrl(activePdfPreview.url)}
+                      className="h-[460px] w-full bg-slate-100"
+                    />
+                  </div>
+                )}
+
+                {/* Moodle Collapsible Topic: PDF Resources (shown whenever PDFs exist or for professor quick hint) */}
+                {((activeCourse.recursosPdf && activeCourse.recursosPdf.length > 0) ||
+                  user.rol === 'profesor') && (
+                  <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedTopics((prev) => ({ ...prev, pdfs: !prev.pdfs }))
+                      }
+                      className="flex w-full items-center justify-between gap-3 bg-slate-50 px-5 py-3.5 text-left"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <ChevronDown
+                          className={`h-4 w-4 text-slate-500 transition-transform ${
+                            collapsedTopics.pdfs ? '-rotate-90' : ''
+                          }`}
+                        />
+                        <span className="font-display text-sm font-bold text-slate-900">
+                          Materiales y Libros en PDF ({activeCourse.recursosPdf?.length || 0})
+                        </span>
+                      </div>
+                      <span className="text-xs text-slate-500">Recursos descargables</span>
+                    </button>
+
+                    {!collapsedTopics.pdfs && (
+                      <div className="divide-y divide-slate-200 p-4 sm:px-5">
+                        {!activeCourse.recursosPdf || activeCourse.recursosPdf.length === 0 ? (
+                          <div className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs text-slate-500">
+                            <span>
+                              Aún no has subido guías PDF a este curso.
+                            </span>
+                            {user.rol === 'profesor' && (
+                              <button
+                                type="button"
+                                onClick={() => setMainView('docente')}
+                                className="font-semibold text-[#1E3A8A] hover:underline"
+                              >
+                                Subir primer PDF en Panel Docente →
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          activeCourse.recursosPdf.map((pdf) => (
+                            <div
+                              key={pdf.id}
+                              className="flex flex-col gap-3 py-3 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="flex items-start gap-3 min-w-0">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-700">
+                                  <FileText className="h-5 w-5" aria-hidden="true" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-slate-900">{pdf.titulo}</p>
+                                  <p className="text-xs text-slate-600">{pdf.descripcion}</p>
+                                  <p className="mt-0.5 text-[11px] text-slate-400">
+                                    Archivo PDF · {pdf.fecha}
+                                    {pdf.tamano ? ` · ${pdf.tamano}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setActivePdfPreview(pdf)}
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                                >
+                                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Leer PDF</span>
+                                </button>
+                                <a
+                                  href={pdf.url}
+                                  download={
+                                    pdf.origen === 'archivo' ? `${pdf.titulo}.pdf` : undefined
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  {pdf.origen === 'archivo' ? (
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                  )}
+                                  <span>{pdf.origen === 'archivo' ? 'Descargar' : 'Abrir'}</span>
+                                </a>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {activeCourse.clases.length === 0 ? (
                   <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
                     <BookOpen className="mx-auto h-8 w-8 text-slate-400" />
                     <h3 className="mt-3 text-base font-bold text-slate-900">
-                      Este curso aún no tiene clases publicadas
+                      Este curso aún no tiene clases escritas publicadas
                     </h3>
                     <p className="mt-1 text-sm text-slate-600">
                       {user.rol === 'profesor'
-                        ? 'Puedes agregar clases desde el Panel Docente.'
+                        ? 'Puedes agregar clases o PDFs desde el Panel Docente.'
                         : 'El profesor publicará las clases próximamente, o entra al curso de Ciberseguridad.'}
                     </p>
                     <button
@@ -722,31 +1071,48 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-                    {/* Sidebar Index of Lessons */}
-                    <aside className="space-y-2 lg:col-span-4">
-                      <h2 className="px-1 text-xs font-bold tracking-wide text-slate-500">
-                        TEMARIO DEL CURSO
-                      </h2>
+                    {/* Sidebar Moodle Course Index */}
+                    <aside className="space-y-2.5 lg:col-span-4">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-xs font-bold tracking-wide text-slate-500">
+                          ÍNDICE DEL CURSO
+                        </h2>
+                        <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                          {completedLessons.filter((id) =>
+                            activeCourse.clases.some((c) => c.id === id)
+                          ).length}
+                          /{activeCourse.clases.length} hech.
+                        </span>
+                      </div>
                       {activeCourse.clases.map((lesson) => {
                         const isDone = completedLessons.includes(lesson.id);
                         const isSelected = activeLesson?.id === lesson.id;
+                        const quizDone = !!quizAttempts[lesson.id];
+
                         return (
                           <button
                             key={lesson.id}
                             type="button"
                             onClick={() => setSelectedLessonId(lesson.id)}
-                            className={`flex w-full min-h-[56px] items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
+                            className={`flex w-full min-h-[60px] items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
                               isSelected
-                                ? 'border-[#1E3A8A] bg-blue-50/60'
+                                ? 'border-[#1E3A8A] bg-blue-50/70'
                                 : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-medium text-slate-500">
-                                Clase {lesson.numero} · {lesson.duracion}
+                              <p className="text-[11px] font-medium text-slate-500">
+                                Lección {lesson.numero} · {lesson.duracion}
+                                {lesson.quiz && lesson.quiz.length > 0
+                                  ? ` · Quiz (${lesson.quiz.length})`
+                                  : ''}
                               </p>
                               <p className="mt-0.5 text-sm font-bold text-slate-900">
                                 {lesson.titulo.replace(/^Clase \d+:\s*/, '')}
+                              </p>
+                              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                                {isDone ? 'Hecho' : 'Pendiente'}
+                                {quizDone ? ' · Evaluado' : ''}
                               </p>
                             </div>
                             <CheckCircle2
@@ -758,6 +1124,21 @@ export default function App() {
                           </button>
                         );
                       })}
+
+                      {/* Quick jump to Tasks inside Moodle Course Index */}
+                      <button
+                        type="button"
+                        onClick={() => setCourseTab('tareas')}
+                        className="flex w-full min-h-[50px] items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left hover:bg-slate-50"
+                      >
+                        <div>
+                          <p className="text-[11px] font-medium text-slate-500">Actividades</p>
+                          <p className="text-xs font-bold text-[#1E3A8A]">
+                            Ver {activeCourse.tareas.length} tareas del curso
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                      </button>
                     </aside>
 
                     {/* Active Lesson Content */}
@@ -812,8 +1193,8 @@ export default function App() {
                               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                               <span>
                                 {completedLessons.includes(activeLesson.id)
-                                  ? 'Clase completada'
-                                  : 'Marcar clase como completada'}
+                                  ? 'Marcada como hecha'
+                                  : 'Marcar como hecha'}
                               </span>
                             </button>
 
@@ -837,7 +1218,7 @@ export default function App() {
                           </div>
                         </article>
 
-                        {/* Interactive Cybersecurity Lab on Class 2 */}
+                        {/* Interactive Cybersecurity Lab */}
                         {activeLesson.tieneLaboratorio && (
                           <PasswordLab
                             labCompleted={labCompleted}
@@ -848,7 +1229,7 @@ export default function App() {
                         {/* Lesson Quiz */}
                         {activeLesson.quiz && activeLesson.quiz.length > 0 && (
                           <QuizPlayer
-                            key={activeLesson.id}
+                            key={`${activeLesson.id}-${activeLesson.quiz.length}`}
                             lessonId={activeLesson.id}
                             lessonTitle={activeLesson.titulo}
                             questions={activeLesson.quiz}
@@ -865,10 +1246,10 @@ export default function App() {
                     )}
                   </div>
                 )}
-              </>
+              </div>
             )}
 
-            {/* Course Tab: Tareas */}
+            {/* Course Tab: Tareas (per-task draft and submission state) */}
             {courseTab === 'tareas' && (
               <div className="space-y-5">
                 {activeCourse.tareas.length === 0 ? (
@@ -876,76 +1257,96 @@ export default function App() {
                     No hay tareas asignadas en este curso.
                   </div>
                 ) : (
-                  activeCourse.tareas.map((tarea) => (
-                    <div
-                      key={String(tarea.id)}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
-                    >
-                      <div>
-                        <p className="text-xs font-medium text-slate-500">
-                          Entrega: {tarea.fecha_entrega} · Valor: {tarea.puntos} puntos
-                        </p>
-                        <h3 className="mt-1 font-display text-lg font-bold text-slate-900">
-                          {tarea.titulo}
-                        </h3>
-                        <p className="mt-2 text-sm leading-relaxed text-slate-700">
-                          {tarea.instrucciones}
-                        </p>
-                      </div>
+                  activeCourse.tareas.map((tarea) => {
+                    const taskKey = String(tarea.id);
+                    const sub = getMySubmissionForTask(tarea.id);
+                    const draft = assignmentDrafts[taskKey] || '';
+                    const notice = assignmentNotices[taskKey];
 
-                      {mySubmission && (
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                            <span>Tu entrega más reciente · {mySubmission.fecha}</span>
-                            <span>
-                              {mySubmission.estado}
-                              {mySubmission.puntos !== undefined
-                                ? ` · ${mySubmission.puntos}/100 pts`
-                                : ''}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-sm text-emerald-950">{mySubmission.texto}</p>
-                          {mySubmission.retroalimentacion && (
-                            <p className="mt-2 border-t border-emerald-200 pt-2 text-xs">
-                              <strong>Comentario del profesor:</strong>{' '}
-                              {mySubmission.retroalimentacion}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <form
-                        onSubmit={(e) => void handleSubmitAssignment(e, tarea.id)}
-                        className="space-y-3 border-t border-slate-200 pt-4"
+                    return (
+                      <div
+                        key={taskKey}
+                        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
                       >
-                        <label
-                          htmlFor="assignment-text"
-                          className="block text-xs font-semibold text-slate-700"
-                        >
-                          Escribir o actualizar entrega en línea
-                        </label>
-                        <textarea
-                          id="assignment-text"
-                          rows={4}
-                          value={assignmentDraft}
-                          onChange={(e) => setAssignmentDraft(e.target.value)}
-                          placeholder="Redacta aquí tus 3 medidas de seguridad y su explicación..."
-                          className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
-                        />
-                        {assignmentNotice && (
-                          <p className="text-xs font-medium text-emerald-700">{assignmentNotice}</p>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-medium text-slate-500">
+                              Entrega: {tarea.fecha_entrega} · Valor: {tarea.puntos} puntos
+                            </p>
+                            <h3 className="mt-1 font-display text-lg font-bold text-slate-900">
+                              {tarea.titulo}
+                            </h3>
+                            <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                              {tarea.instrucciones}
+                            </p>
+                          </div>
+                          <span
+                            className={`text-xs font-semibold ${
+                              sub?.estado === 'Calificado'
+                                ? 'text-emerald-700'
+                                : sub
+                                ? 'text-[#1E3A8A]'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {sub ? sub.estado : 'Sin entregar'}
+                          </span>
+                        </div>
+
+                        {sub && (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                              <span>Tu entrega · {sub.fecha}</span>
+                              <span className="font-mono tabular-nums">
+                                {sub.estado}
+                                {sub.puntos !== undefined ? ` · ${sub.puntos}/${tarea.puntos} pts` : ''}
+                              </span>
+                            </div>
+                            <p className="mt-2 text-sm text-emerald-950">{sub.texto}</p>
+                            {sub.retroalimentacion && (
+                              <p className="mt-2 border-t border-emerald-200 pt-2 text-xs">
+                                <strong>Comentario del profesor:</strong> {sub.retroalimentacion}
+                              </p>
+                            )}
+                          </div>
                         )}
-                        <button
-                          type="submit"
-                          disabled={!assignmentDraft.trim()}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+
+                        <form
+                          onSubmit={(e) => void handleSubmitAssignment(e, tarea.id)}
+                          className="space-y-3 border-t border-slate-200 pt-4"
                         >
-                          <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                          <span>Enviar entrega al profesor</span>
-                        </button>
-                      </form>
-                    </div>
-                  ))
+                          <label
+                            htmlFor={`assignment-${taskKey}`}
+                            className="block text-xs font-semibold text-slate-700"
+                          >
+                            {sub ? 'Enviar una nueva versión de tu entrega' : 'Escribir entrega en línea'}
+                          </label>
+                          <textarea
+                            id={`assignment-${taskKey}`}
+                            rows={3}
+                            value={draft}
+                            onChange={(e) =>
+                              setAssignmentDrafts((prev) => ({
+                                ...prev,
+                                [taskKey]: e.target.value,
+                              }))
+                            }
+                            placeholder="Redacta aquí tu respuesta clara y completa para el profesor..."
+                            className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
+                          />
+                          {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
+                          <button
+                            type="submit"
+                            disabled={!draft.trim()}
+                            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                          >
+                            <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                            <span>Enviar entrega al profesor</span>
+                          </button>
+                        </form>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             )}
@@ -964,10 +1365,10 @@ export default function App() {
             {courseTab === 'calificaciones' && (
               <GradesSection
                 user={user}
-                quiz1={myQuiz1}
-                quiz2={myQuiz2}
+                course={activeCourse}
+                quizAttempts={quizAttempts}
                 labCompleted={labCompleted}
-                submission={mySubmission}
+                submissions={submissions}
               />
             )}
 
@@ -979,7 +1380,7 @@ export default function App() {
                     Participantes del curso
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {INSTITUTION_NAME} · Grupo de estudio
+                    {INSTITUTION_NAME} · Grupos de 12mo grado
                   </p>
                 </div>
                 <div className="divide-y divide-slate-200">
@@ -1054,10 +1455,10 @@ export default function App() {
             </div>
             <GradesSection
               user={user}
-              quiz1={myQuiz1}
-              quiz2={myQuiz2}
+              course={activeCourse}
+              quizAttempts={quizAttempts}
               labCompleted={labCompleted}
-              submission={mySubmission}
+              submissions={submissions}
             />
           </div>
         )}
@@ -1070,32 +1471,25 @@ export default function App() {
             submissions={submissions}
             onAddCourse={(course) => setExtraCourses((prev) => [...prev, course])}
             onAddLesson={handleAddLesson}
+            onAddPdfResource={handleAddPdfResource}
+            onAddAssignment={handleAddAssignment}
+            onAddQuizQuestion={handleAddQuizQuestion}
             onGradeSubmission={handleGradeSubmission}
             onSyncFromSheets={syncFromSheets}
           />
         )}
-
-        <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs text-slate-400">
-          <span>
-            {INSTITUTION_NAME} · Simulador Moodle · <strong className="font-mono text-slate-500">{APP_VERSION}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={async () => {
-              if ('serviceWorker' in navigator) {
-                const reg = await navigator.serviceWorker.getRegistration();
-                if (reg) {
-                  await reg.update();
-                }
-              }
-              window.location.reload();
-            }}
-            className="font-medium text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline"
-          >
-            Buscar actualización
-          </button>
-        </footer>
       </main>
+
+      {/* Footer with Professor Logo (no update button inside) */}
+      <footer className="mx-auto w-full max-w-6xl px-4 pt-4 pb-6 sm:px-6">
+        <div className="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <ProfessorLogo compact />
+          <p className="text-xs text-slate-400">
+            {INSTITUTION_NAME} · Simulador Moodle ·{' '}
+            <strong className="font-mono text-slate-500">{APP_VERSION}</strong>
+          </p>
+        </div>
+      </footer>
 
       {/* Mobile Bottom Tab Bar (Thumb Zone) */}
       <nav
@@ -1181,15 +1575,23 @@ const ForumSection: React.FC<ForumSectionProps> = ({
   onSubmit,
 }) => (
   <div className="space-y-5">
+    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A]">
+      <strong>Debate activo:</strong> Lee las intervenciones del grupo y comparte tus dudas o ejemplos reales de seguridad digital.
+    </div>
+
     <div className="space-y-3">
       {posts.map((post) => (
         <article
           key={post.id}
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+          className={`rounded-xl border p-4 sm:p-5 ${
+            post.rol === 'profesor'
+              ? 'border-blue-200 bg-white'
+              : 'border-slate-200 bg-white'
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span className="font-bold text-slate-900">
-              {post.autor} · {post.rol === 'profesor' ? 'Profesor' : 'Estudiante'}
+              {post.autor} · {post.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
             </span>
             <span>{post.fecha}</span>
           </div>
@@ -1202,12 +1604,18 @@ const ForumSection: React.FC<ForumSectionProps> = ({
       onSubmit={onSubmit}
       className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
     >
-      <label htmlFor="forum-reply" className="block text-xs font-semibold text-slate-700">
-        Participar en el debate del curso
-      </label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="forum-reply" className="block text-xs font-semibold text-slate-700">
+          Responder en el foro ({posts.length} mensajes)
+        </label>
+        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+          {draft.length}/1000
+        </span>
+      </div>
       <textarea
         id="forum-reply"
         rows={3}
+        maxLength={1000}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
         placeholder="Comparte tu experiencia o duda con el profesor y tus compañeros..."
@@ -1227,60 +1635,74 @@ const ForumSection: React.FC<ForumSectionProps> = ({
 
 interface GradesSectionProps {
   user: UserSession;
-  quiz1?: QuizAttempt;
-  quiz2?: QuizAttempt;
+  course: Course;
+  quizAttempts: Record<string, QuizAttempt>;
   labCompleted: boolean;
-  submission?: Submission;
+  submissions: Submission[];
 }
 
 const GradesSection: React.FC<GradesSectionProps> = ({
   user,
-  quiz1,
-  quiz2,
+  course,
+  quizAttempts,
   labCompleted,
-  submission,
+  submissions,
 }) => {
-  const q1Score = quiz1 ? Math.round((quiz1.score / quiz1.total) * 100) : null;
-  const q2Score = quiz2 ? Math.round((quiz2.score / quiz2.total) * 100) : null;
-  const labScore = labCompleted ? 100 : null;
-  const subScore = submission?.puntos ?? null;
+  const rows: Array<{
+    actividad: string;
+    estado: string;
+    retro?: string;
+    score: number | null;
+    max: number;
+  }> = [];
 
-  const validScores = [q1Score, q2Score, labScore, subScore].filter(
-    (s): s is number => s !== null
-  );
+  course.clases.forEach((lesson) => {
+    if (lesson.tieneLaboratorio) {
+      rows.push({
+        actividad: `Laboratorio · Detector de Phishing (${lesson.titulo.split(':')[0]})`,
+        estado: labCompleted ? 'Completado' : 'Pendiente',
+        score: labCompleted ? 100 : null,
+        max: 100,
+      });
+    }
+    if (lesson.quiz && lesson.quiz.length > 0) {
+      const att = quizAttempts[lesson.id];
+      const pct = att ? Math.round((att.score / att.total) * 100) : null;
+      rows.push({
+        actividad: `Cuestionario · ${lesson.titulo}`,
+        estado: att ? `Completado (${att.fecha})` : 'Pendiente',
+        score: pct,
+        max: 100,
+      });
+    }
+  });
+
+  course.tareas.forEach((tarea) => {
+    const sub = submissions.find(
+      (s) =>
+        String(s.tarea_id) === String(tarea.id) &&
+        s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase()
+    );
+    rows.push({
+      actividad: tarea.titulo,
+      estado: sub ? sub.estado : 'Sin entregar',
+      retro: sub?.retroalimentacion,
+      score: sub?.puntos ?? null,
+      max: tarea.puntos || 100,
+    });
+  });
+
+  const validScores = rows.map((r) => r.score).filter((s): s is number => s !== null);
   const average = validScores.length
     ? Math.round(validScores.reduce((a, b) => a + b, 0) / validScores.length)
     : null;
-
-  const rows = [
-    {
-      actividad: 'Cuestionario · Clase 1 (Tríada CIA y Amenazas)',
-      estado: quiz1 ? `Completado (${quiz1.fecha})` : 'Pendiente',
-      nota: q1Score !== null ? `${q1Score} / 100` : '—',
-    },
-    {
-      actividad: 'Laboratorio · Detector de Phishing (Clase 2)',
-      estado: labCompleted ? 'Completado' : 'Pendiente',
-      nota: labScore !== null ? `${labScore} / 100` : '—',
-    },
-    {
-      actividad: 'Cuestionario · Clase 2 (Contraseñas y Phishing)',
-      estado: quiz2 ? `Completado (${quiz2.fecha})` : 'Pendiente',
-      nota: q2Score !== null ? `${q2Score} / 100` : '—',
-    },
-    {
-      actividad: 'Tarea 1 · Auditoría básica de seguridad',
-      estado: submission ? submission.estado : 'Sin entregar',
-      nota: subScore !== null ? `${subScore} / 100` : 'Pendiente',
-    },
-  ];
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            Resumen de calificaciones · Ciberseguridad
+            Resumen de calificaciones · {course.titulo}
           </h3>
           <p className="text-xs text-slate-500">Estudiante: {user.nombre}</p>
         </div>
@@ -1304,10 +1726,17 @@ const GradesSection: React.FC<GradesSectionProps> = ({
           <tbody className="divide-y divide-slate-200">
             {rows.map((r) => (
               <tr key={r.actividad} className="hover:bg-slate-50">
-                <td className="px-5 py-3.5 font-medium text-slate-900">{r.actividad}</td>
+                <td className="px-5 py-3.5">
+                  <p className="font-medium text-slate-900">{r.actividad}</p>
+                  {r.retro && (
+                    <p className="mt-1 text-xs text-slate-600">
+                      <strong>Docente:</strong> {r.retro}
+                    </p>
+                  )}
+                </td>
                 <td className="px-5 py-3.5 text-xs text-slate-600">{r.estado}</td>
                 <td className="px-5 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                  {r.nota}
+                  {r.score !== null ? `${r.score} / ${r.max}` : '—'}
                 </td>
               </tr>
             ))}

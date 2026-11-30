@@ -6,6 +6,7 @@ export interface UserSession {
   usuario: string;
   rol: UserRole;
   grupo?: string;
+  token?: string;
   source: 'sheets' | 'local';
 }
 
@@ -32,6 +33,17 @@ export interface Lesson {
   contenido: LessonSection[];
   tieneLaboratorio?: boolean;
   quiz?: QuizQuestion[];
+}
+
+export interface PdfResource {
+  id: string;
+  curso_id: string | number;
+  titulo: string;
+  descripcion: string;
+  url: string;
+  origen: 'enlace' | 'archivo';
+  tamano?: string;
+  fecha: string;
 }
 
 export interface Assignment {
@@ -84,6 +96,7 @@ export interface Course {
   origen: 'sheets' | 'local';
   clases: Lesson[];
   tareas: Assignment[];
+  recursosPdf?: PdfResource[];
 }
 
 export interface QuizAttempt {

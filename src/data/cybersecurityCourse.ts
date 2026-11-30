@@ -1,6 +1,6 @@
 import type { Course, ForumPost, Participant, Submission } from '../types/moodle';
 
-export const APP_VERSION = 'v1.4';
+export const APP_VERSION = 'v1.5';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -19,40 +19,46 @@ export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
   titulo: 'Ciberseguridad',
   descripcion:
-    'Curso introductorio de seguridad informática para estudiantes del IPU Antonio López Fernández. Aprende a proteger tus cuentas, identificar engaños digitales y navegar con criterio seguro.',
+    'Curso práctico de seguridad informática para 12mo grado del IPU Antonio López Fernández. Aprende a proteger tus cuentas, detectar engaños digitales y actuar con criterio responsable en redes.',
   profesor: PROFESSOR_NAME,
   profesor_id: 1,
   codigo: 'CIB-101',
-  categoria: 'Informática y Tecnología',
+  categoria: 'Informática y Tecnología · 12mo Grado',
   origen: 'local',
+  recursosPdf: [],
   clases: [
     {
       id: 'clase-1',
       numero: 1,
       titulo: 'Clase 1: Fundamentos de Ciberseguridad y Amenazas Digitales',
       resumen:
-        'Comprende la Tríada CIA (Confidencialidad, Integridad y Disponibilidad) y reconoce los tipos de software malicioso más frecuentes en teléfonos y computadoras.',
-      duracion: '25 min',
+        'Comprende la Tríada CIA (Confidencialidad, Integridad y Disponibilidad), identifica software malicioso y evita trampas de ingeniería social.',
+      duracion: '30 min',
       contenido: [
         {
-          subtitulo: '1. ¿Qué es la Ciberseguridad y por qué importa?',
+          subtitulo: '1. La Tríada CIA: los 3 pilares de la seguridad',
           texto:
-            'La ciberseguridad es el conjunto de prácticas, herramientas y hábitos que protegen nuestros dispositivos, cuentas personales y la información del centro escolar frente a accesos no autorizados o daños.',
+            'Todo sistema informático —desde tu teléfono hasta un Aula Virtual— se protege cuidando tres propiedades básicas conocidas como la Tríada CIA.',
           puntosClave: [
-            'Confidencialidad: Solo las personas autorizadas pueden ver tus datos (ej. tu contraseña o tus mensajes privados).',
-            'Integridad: Garantiza que la información no sea alterada sin permiso (ej. tus calificaciones en el aula virtual).',
-            'Disponibilidad: Asegura que los recursos y clases estén accesibles cuando los necesites.',
+            'Confidencialidad: Solo las personas autorizadas ven tus datos (ej. tu contraseña privada o tus respuestas de tarea).',
+            'Integridad: La información no puede ser alterada ni falsificada sin permiso (ej. tus calificaciones finales).',
+            'Disponibilidad: Los recursos y clases deben funcionar cuando estudiantes y docentes los necesitan.',
           ],
         },
         {
-          subtitulo: '2. Amenazas más comunes en el entorno estudiantil',
+          subtitulo: '2. Amenazas cotidianas en el móvil y en la escuela',
           texto:
-            'En los teléfonos móviles y computadoras escolares, la mayoría de los incidentes no ocurren por "hackers de película", sino por descuidos cotidianos al instalar aplicaciones o abrir enlaces desconocidos.',
+            'La gran mayoría de los robos de cuentas entre jóvenes ocurre al instalar archivos APK fuera de tiendas oficiales o responder mensajes urgentes falsos.',
           puntosClave: [
-            'Malware y Troyanos: Programas que se disfrazan de juegos o utilidades gratuitas para robar datos.',
-            'Ransomware: Secuestra tus archivos o bloquea el equipo pidiendo un pago para liberarlos.',
-            'Ingeniería Social: Técnicas psicológicas para engañarte y lograr que entregues tu clave por voluntad propia.',
+            'Troyanos y Spyware: Apps aparentemente útiles (juegos modificados o supuestos bonos) que leen tus contactos o fotos en segundo plano.',
+            'Ransomware: Bloquea documentos o el equipo completo y exige dinero para devolver el acceso.',
+            'Ingeniería Social: Manipulación psicológica (miedo, prisa o premios) para que entregues tu clave por voluntad propia.',
           ],
+        },
+        {
+          subtitulo: '3. Protocolo mínimo de defensa en tu teléfono',
+          texto:
+            'Antes de instalar o reenviar algo, aplica siempre la regla de los 3 filtros: verificar quién lo envía, comprobar si pide permisos innecesarios y nunca compartir códigos recibidos por SMS.',
         },
       ],
       quiz: [
@@ -66,7 +72,7 @@ export const CYBERSECURITY_COURSE: Course = {
         },
         {
           id: 'q1-2',
-          pregunta: 'Si un compañero modifica sin permiso una nota en un archivo compartido, ¿qué principio se vulneró?',
+          pregunta: 'Si alguien modifica sin permiso una nota en un documento compartido, ¿qué principio se vulneró?',
           opciones: ['Integridad', 'Disponibilidad', 'Cifrado', 'Respaldo'],
           correcta: 0,
           explicacion:
@@ -82,11 +88,19 @@ export const CYBERSECURITY_COURSE: Course = {
         },
         {
           id: 'q1-4',
-          pregunta: 'Un archivo APK descargado de un enlace desconocido promete saldo gratis, pero roba tus contactos. Es un ejemplo de:',
+          pregunta: 'Un archivo APK de un enlace desconocido promete saldo gratis, pero roba tus contactos. Es un ejemplo de:',
           opciones: ['Antivirus', 'Troyano / Malware', 'Certificado SSL', 'Autenticación 2FA'],
           correcta: 1,
           explicacion:
-            'Un troyano aparenta ser una aplicación útil o atractiva mientras ejecuta acciones ocultas maliciosas.',
+            'Un troyano aparenta ser una aplicación útil mientras ejecuta acciones ocultas maliciosas.',
+        },
+        {
+          id: 'q1-5',
+          pregunta: 'Si un servidor escolar cae por exceso de tráfico y nadie puede entrar a clases, ¿qué pilar falla?',
+          opciones: ['Confidencialidad', 'Disponibilidad', 'Portabilidad', 'Privacidad'],
+          correcta: 1,
+          explicacion:
+            'La Disponibilidad garantiza que el servicio esté accesible cuando los usuarios autorizados lo necesiten.',
         },
       ],
     },
@@ -95,28 +109,28 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 2,
       titulo: 'Clase 2: Contraseñas Seguras, Phishing y Protección en Redes',
       resumen:
-        'Aprende a construir claves resistentes, activar la verificación en dos pasos y detectar mensajes falsos en WhatsApp, SMS o correo electrónico.',
-      duracion: '30 min',
+        'Construye claves resistentes, activa la verificación en dos pasos (2FA) y entrena con el simulador interactivo para detectar mensajes phishing.',
+      duracion: '35 min',
       tieneLaboratorio: true,
       contenido: [
         {
-          subtitulo: '1. Anatomía de una contraseña robusta',
+          subtitulo: '1. Cómo crear contraseñas que no puedan adivinarse',
           texto:
-            'Usar fechas de nacimiento, tu nombre o "123456" permite que un programa automatizado adivine tu cuenta en menos de un segundo. La longitud y variedad de caracteres multiplican el esfuerzo necesario para descifrarla.',
+            'Fechas de nacimiento, nombres propios o secuencias como "123456" se descifran en milisegundos con diccionarios automáticos. La longitud supera siempre a la complejidad corta.',
           puntosClave: [
-            'Usa al menos 12 caracteres combinando mayúsculas, minúsculas, números y símbolos.',
-            'Nunca reutilices la misma contraseña en el Aula Virtual, tu correo y tus redes sociales.',
-            'Prefiere frases clave memorables (ej. "Cafe!Caliente#IPU2026") en lugar de palabras cortas.',
+            'Mínimo 12 caracteres combinando mayúsculas, minúsculas, números y símbolos.',
+            'Nunca reutilices la misma clave en el Aula Virtual, tu correo y tus redes sociales.',
+            'Usa frases clave personales fáciles de recordar para ti (ej. "Cafe!Caliente#IPU2026").',
           ],
         },
         {
-          subtitulo: '2. Cómo identificar el Phishing antes de hacer clic',
+          subtitulo: '2. Señales del Phishing en WhatsApp, SMS y correo',
           texto:
-            'El phishing imita mensajes de bancos, profesores, plataformas educativas o empresas de telefonía creando urgencia falsa ("Tu cuenta será suspendida hoy") para llevarte a un enlace fraudulento.',
+            'El phishing imita cuentas oficiales (bancos, telefonía o profesores) con mensajes de falsa urgencia o premios para llevarte a una página falsa que captura tu clave.',
           puntosClave: [
-            'Revisa siempre el dominio exacto del enlace antes de escribir tus datos.',
-            'Desconfía de mensajes con premios inesperados o amenazas de bloqueo inmediato.',
-            'Activa la Verificación en Dos Pasos (2FA) siempre que la aplicación lo permita.',
+            'Revisa el dominio exacto del enlace antes de escribir cualquier dato.',
+            'Desconfía si te piden reenviar el mensaje a varios grupos o escribir tu PIN.',
+            'Activa la Verificación en Dos Pasos (2FA): aunque roben tu clave, necesitarán el segundo código.',
           ],
         },
       ],
@@ -142,6 +156,32 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'Los atacantes usan urgencia artificial y enlaces acortados o falsos; siempre se verifica en el sitio o app oficial.',
         },
+        {
+          id: 'q2-3',
+          pregunta: '¿Qué ventaja principal aporta activar la verificación en dos pasos (2FA)?',
+          opciones: [
+            'Aumenta la velocidad del Wi-Fi',
+            'Aunque alguien descubra tu contraseña, necesita un segundo código temporal para entrar',
+            'Elimina los anuncios del navegador',
+            'Permite usar contraseñas de 4 dígitos con seguridad',
+          ],
+          correcta: 1,
+          explicacion:
+            'El 2FA añade una segunda capa de comprobación independiente de la contraseña.',
+        },
+        {
+          id: 'q2-4',
+          pregunta: '¿Por qué es riesgoso conectarse sin precaución a una red Wi-Fi pública abierta?',
+          opciones: [
+            'Porque gasta más batería inmediatamente',
+            'Porque el tráfico sin cifrar puede ser interceptado por terceros en la misma red',
+            'Porque borra las fotos del teléfono',
+            'Porque cambia la hora del dispositivo',
+          ],
+          correcta: 1,
+          explicacion:
+            'En redes abiertas sin contraseña un atacante puede intentar espiar conexiones no cifradas (sin HTTPS).',
+        },
       ],
     },
   ],
@@ -151,8 +191,17 @@ export const CYBERSECURITY_COURSE: Course = {
       curso_id: 'ciberseguridad-ipu',
       titulo: 'Tarea 1: Auditoría básica de seguridad en tu teléfono',
       instrucciones:
-        'Describe 3 medidas concretas que puedes aplicar hoy en tu teléfono personal o cuenta de estudios para proteger tu privacidad (por ejemplo: cambiar una clave débil, revisar permisos de apps o activar 2FA). Explica por qué cada medida reduce un riesgo.',
+        'Describe 3 medidas concretas que puedes aplicar hoy en tu teléfono o cuenta de estudios para proteger tu privacidad (ej. cambiar una clave débil, quitar permisos a apps o activar 2FA). Explica por qué cada medida reduce un riesgo.',
       fecha_entrega: 'Viernes · 23:55',
+      puntos: 100,
+    },
+    {
+      id: 'tarea-cib-2',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Tarea 2: Análisis de un mensaje sospechoso real',
+      instrucciones:
+        'Describe un mensaje sospechoso que hayas recibido o visto (por SMS, WhatsApp o correo) e indica al menos 2 señales de alerta que demuestran que es ingeniería social o phishing.',
+      fecha_entrega: 'Próximo Martes · 23:55',
       puntos: 100,
     },
   ],
@@ -171,11 +220,11 @@ export const INITIAL_FORUM_POSTS: ForumPost[] = [
   {
     id: 'foro-2',
     curso_id: 'ciberseguridad-ipu',
-    autor: 'Estudiante Uno',
+    autor: 'Estudiante Ejemplo (12mo 1)',
     rol: 'estudiante',
     fecha: 'Hace 2 días',
     mensaje:
-      'Profesor, la semana pasada me enviaron un enlace por WhatsApp diciendo que había ganado un premio si reenviaba el mensaje a 5 grupos. No lo abrí porque parecía phishing.',
+      'Profesor, la semana pasada me enviaron un enlace por WhatsApp diciendo que había ganado un bono de datos si reenviaba el mensaje a 5 grupos. No lo abrí porque parecía phishing.',
   },
 ];
 
@@ -185,7 +234,7 @@ export const INITIAL_SUBMISSIONS: Submission[] = [
     tarea_id: 'tarea-cib-1',
     curso_id: 'ciberseguridad-ipu',
     estudiante_id: 2,
-    estudiante_nombre: 'Estudiante Uno',
+    estudiante_nombre: 'Estudiante Ejemplo (12mo 1)',
     texto:
       '1) Cambié mi clave de correo a una frase de 14 caracteres. 2) Quité permiso de ubicación a dos juegos que no lo necesitan. 3) Activé bloqueo con PIN de 6 dígitos en pantalla.',
     fecha: 'Ayer · 16:40',
@@ -195,13 +244,15 @@ export const INITIAL_SUBMISSIONS: Submission[] = [
 
 export const INITIAL_PARTICIPANTS: Participant[] = [
   { id: 1, nombre: 'Eduardo Sanamé Durán', usuario: 'profesor', rol: 'profesor', grupo: 'Docente Titular' },
-  { id: 2, nombre: 'Estudiante Uno', usuario: 'estudiante1', rol: 'estudiante', grupo: '12mo A' },
-  { id: 3, nombre: 'Estudiante Dos', usuario: 'estudiante2', rol: 'estudiante', grupo: '12mo A' },
+  { id: 2, nombre: 'Grupo 12mo 1', usuario: '12mo 1', rol: 'estudiante', grupo: '12mo 1' },
+  { id: 3, nombre: 'Grupo 12mo 2', usuario: '12mo 2', rol: 'estudiante', grupo: '12mo 2' },
+  { id: 4, nombre: 'Grupo 12mo 3', usuario: '12mo 3', rol: 'estudiante', grupo: '12mo 3' },
+  { id: 5, nombre: 'Grupo 12mo 4', usuario: '12mo 4', rol: 'estudiante', grupo: '12mo 4' },
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
  * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ
- * Servidor ampliado en Google Apps Script
+ * Servidor blindado en Google Apps Script
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -222,7 +273,7 @@ function responder(e) {
       case 'crearMaterial':    r = crearMaterial(p); break;
       case 'crearTarea':       r = crearTarea(p); break;
       case 'entregarTarea':    r = entregarTarea(p); break;
-      case 'getEntregas':      r = getEntregas(p.cursoId); break;
+      case 'getEntregas':      r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
       case 'calificarEntrega': r = calificarEntrega(p); break;
       case 'publicarForo':     r = publicarForo(p); break;
       case 'crearEstudiante':  r = crearEstudiante(p); break;
@@ -237,10 +288,44 @@ function responder(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+/* ---------- SEGURIDAD Y TOKENS DEL PROFESOR ---------- */
+
+function emitirTokenProfesor() {
+  const token = Utilities.getUuid();
+  const exp = Date.now() + (1000 * 60 * 60 * 12); // 12 horas
+  PropertiesService.getScriptProperties().setProperty('PROF_TOKEN', token);
+  PropertiesService.getScriptProperties().setProperty('PROF_TOKEN_EXP', String(exp));
+  return token;
+}
+
+function esProfesorAutorizado(p) {
+  if (!p || p.rol !== 'profesor') return false;
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty('PROF_TOKEN');
+  const exp = Number(props.getProperty('PROF_TOKEN_EXP') || '0');
+  if (!saved || Date.now() > exp) return false;
+  return String(p.token || '') === saved;
+}
+
+function sanitizarCelda(val) {
+  const s = String(val === undefined || val === null ? '' : val);
+  if (!s.length) return '';
+  const ch = s.charAt(0);
+  const code = s.charCodeAt(0);
+  if (ch === '=' || ch === '+' || ch === '-' || ch === '@' || code === 9 || code === 13) {
+    return "'" + s;
+  }
+  return s;
+}
+
+function limpiarTexto(val, maxLen) {
+  return sanitizarCelda(String(val || '').trim().slice(0, maxLen || 1500));
+}
+
 function cambiarClave(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede cambiar su clave' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Sesión docente no autorizada' };
   const nueva = String(p.nuevaClave || '').trim();
-  if (nueva.length < 6) return { ok: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' };
+  if (nueva.length < 8) return { ok: false, error: 'La contraseña debe tener al menos 8 caracteres' };
   const h = ss().getSheetByName('usuarios');
   if (!h) return { ok: false, error: 'No existe la pestana: usuarios' };
   const valores = h.getDataRange().getValues();
@@ -250,7 +335,7 @@ function cambiarClave(p) {
   const idxClave = cab.indexOf('clave');
   for (let i = 1; i < valores.length; i++) {
     if (String(valores[i][idxRol]) === 'profesor' || String(valores[i][idxUsuario]) === 'profesor') {
-      h.getRange(i + 1, idxClave + 1).setValue(nueva);
+      h.getRange(i + 1, idxClave + 1).setValue(sanitizarCelda(nueva));
       return { ok: true };
     }
   }
@@ -263,7 +348,11 @@ function login(usuario, clave) {
   const u = tabla('usuarios').find(x =>
     norm(x.usuario) === norm(usuario) && String(x.clave).trim() === String(clave).trim());
   if (!u) return { ok: false, error: 'Grupo/usuario o contraseña incorrectos' };
-  return { ok: true, usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
+  const resp = { ok: true, usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
+  if (u.rol === 'profesor') {
+    resp.token = emitirTokenProfesor();
+  }
+  return resp;
 }
 
 function getCursos(usuarioId, rol) {
@@ -280,10 +369,15 @@ function getCursos(usuarioId, rol) {
 }
 
 function crearCurso(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede crear cursos' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede crear cursos' };
   if (!p.titulo) return { ok: false, error: 'El título es obligatorio' };
   const id = nuevoId('cursos');
-  insertar('cursos', { id: id, titulo: p.titulo, descripcion: p.descripcion || '', profesor_id: p.usuarioId });
+  insertar('cursos', {
+    id: id,
+    titulo: limpiarTexto(p.titulo, 120),
+    descripcion: limpiarTexto(p.descripcion, 400),
+    profesor_id: p.usuarioId
+  });
   const estudiantes = tabla('usuarios').filter(u => u.rol === 'estudiante');
   estudiantes.forEach(est => {
     insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: est.id, curso_id: id });
@@ -304,41 +398,54 @@ function getCursoDetalle(cursoId) {
 }
 
 function crearMaterial(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede agregar clases' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede agregar materiales' };
   const id = nuevoId('materiales');
-  insertar('materiales', { id: id, curso_id: p.cursoId, titulo: p.titulo, tipo: p.tipo || 'clase', contenido: p.contenido || '' });
+  insertar('materiales', {
+    id: id,
+    curso_id: p.cursoId || 'ciberseguridad-ipu',
+    titulo: limpiarTexto(p.titulo, 150),
+    tipo: limpiarTexto(p.tipo || 'clase', 30),
+    contenido: limpiarTexto(p.contenido, 4000)
+  });
   return { ok: true, id: id };
 }
 
 function crearTarea(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede crear tareas' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede crear tareas' };
   const id = nuevoId('tareas');
+  const pts = Math.max(1, Math.min(100, Number(p.puntos) || 100));
   insertar('tareas', {
     id: id,
-    curso_id: p.cursoId,
-    titulo: p.titulo,
-    instrucciones: p.instrucciones || '',
-    fecha_entrega: p.fechaEntrega || 'Esta semana',
-    puntos: Number(p.puntos) || 100
+    curso_id: p.cursoId || 'ciberseguridad-ipu',
+    titulo: limpiarTexto(p.titulo, 150),
+    instrucciones: limpiarTexto(p.instrucciones, 1500),
+    fecha_entrega: limpiarTexto(p.fechaEntrega || 'Esta semana', 60),
+    puntos: pts
   });
   return { ok: true, id: id };
 }
 
 function entregarTarea(p) {
   const id = nuevoId('entregas');
-  const etiqueta = p.estudianteNombre ? p.estudianteNombre : ('Estudiante ' + (p.grupo || ''));
+  const etiqueta = limpiarTexto(p.estudianteNombre || ('Estudiante ' + (p.grupo || '')), 80);
+  const texto = limpiarTexto(p.texto, 2500);
+  if (!texto) return { ok: false, error: 'El texto de entrega está vacío' };
   insertar('entregas', {
     id: id,
     tarea_id: p.tareaId || 'tarea-cib-1',
     estudiante_id: p.estudianteId || '',
-    texto: '[' + etiqueta + '] ' + (p.texto || ''),
+    texto: '[' + etiqueta + '] ' + texto,
     fecha: new Date().toLocaleString('es-ES'),
     estado: 'Enviado para calificar'
   });
   return { ok: true, id: id };
 }
 
-function getEntregas(cursoId) {
+function getEntregas(cursoId, token, estudianteNombre) {
+  const esProf = esProfesorAutorizado({ rol: 'profesor', token: token });
+  if (!esProf && !estudianteNombre) {
+    return { ok: false, error: 'Se requiere identificación para consultar entregas' };
+  }
   let entregas = tabla('entregas');
   if (cursoId && String(cursoId) !== 'all' && String(cursoId) !== 'ciberseguridad-ipu') {
     const tareas = tabla('tareas').filter(t => String(t.curso_id) === String(cursoId)).map(t => String(t.id));
@@ -348,7 +455,7 @@ function getEntregas(cursoId) {
   }
   const notas = tabla('notas');
   const usuarios = tabla('usuarios');
-  const resultado = entregas.map(e => {
+  let resultado = entregas.map(e => {
     const nota = notas.filter(n => String(n.entrega_id) === String(e.id)).pop();
     const est = usuarios.find(u => String(u.id) === String(e.estudiante_id));
     let textoRaw = String(e.texto || '');
@@ -372,17 +479,22 @@ function getEntregas(cursoId) {
       retroalimentacion: nota ? String(nota.retroalimentacion || '') : ''
     };
   });
+  if (!esProf) {
+    const filtro = String(estudianteNombre).trim().toLowerCase();
+    resultado = resultado.filter(r => String(r.estudiante_nombre).trim().toLowerCase() === filtro);
+  }
   return { ok: true, entregas: resultado };
 }
 
 function calificarEntrega(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede calificar' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede calificar' };
+  const pts = Math.max(0, Math.min(100, Number(p.puntos) || 0));
   const id = nuevoId('notas');
   insertar('notas', {
     id: id,
     entrega_id: p.entregaId,
-    puntos: Number(p.puntos) || 0,
-    retroalimentacion: p.retroalimentacion || ''
+    puntos: pts,
+    retroalimentacion: limpiarTexto(p.retroalimentacion, 500)
   });
   return { ok: true, id: id };
 }
@@ -393,22 +505,31 @@ function publicarForo(p) {
     h = ss().insertSheet('foro');
     h.appendRow(['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje']);
   }
+  const rolFinal = esProfesorAutorizado(p) ? 'profesor' : 'estudiante';
+  const mensaje = limpiarTexto(p.mensaje, 1000);
+  if (!mensaje) return { ok: false, error: 'Mensaje vacío' };
   const id = nuevoId('foro');
   insertar('foro', {
     id: id,
     curso_id: p.cursoId || 'ciberseguridad-ipu',
-    autor: p.autor || 'Estudiante',
-    rol: p.rol || 'estudiante',
+    autor: limpiarTexto(p.autor || 'Estudiante', 80),
+    rol: rolFinal,
     fecha: new Date().toLocaleString('es-ES'),
-    mensaje: p.mensaje || ''
+    mensaje: mensaje
   });
   return { ok: true, id: id };
 }
 
 function crearEstudiante(p) {
-  if (p.rol !== 'profesor') return { ok: false, error: 'Solo el profesor puede registrar estudiantes' };
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede registrar estudiantes' };
   const id = nuevoId('usuarios');
-  insertar('usuarios', { id: id, nombre: p.nombre, usuario: p.usuario, clave: p.clave, rol: 'estudiante' });
+  insertar('usuarios', {
+    id: id,
+    nombre: limpiarTexto(p.nombre, 80),
+    usuario: limpiarTexto(p.usuario, 40),
+    clave: sanitizarCelda(p.clave),
+    rol: 'estudiante'
+  });
   if (p.cursoId) {
     insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: id, curso_id: p.cursoId });
   }
@@ -490,7 +611,7 @@ function tabla(nombre) {
 function insertar(nombre, obj) {
   const h = ss().getSheetByName(nombre);
   const cabeceras = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0];
-  h.appendRow(cabeceras.map(c => (obj[c] !== undefined && obj[c] !== null) ? obj[c] : ''));
+  h.appendRow(cabeceras.map(c => (obj[c] !== undefined && obj[c] !== null) ? sanitizarCelda(obj[c]) : ''));
 }
 
 function nuevoId(nombre) {

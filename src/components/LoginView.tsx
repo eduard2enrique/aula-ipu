@@ -1,5 +1,13 @@
-import React, { useState } from 'react';
-import { Shield, LogIn, Loader2, BookOpen, UserCheck, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Shield,
+  LogIn,
+  Loader2,
+  BookOpen,
+  UserCheck,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react';
 import {
   APP_VERSION,
   GROUP_DEFAULT_PASSWORDS,
@@ -7,9 +15,10 @@ import {
   PROFESSOR_NAME,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
-import { getLocalProfessorPassword, loginWithSheets } from '../services/appsScriptApi';
+import { loginWithSheets, verifyLocalProfessorPassword } from '../services/appsScriptApi';
 import type { UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ProfessorLogo } from './ProfessorLogo';
 
 interface LoginViewProps {
   onLoginSuccess: (user: UserSession) => void;
@@ -21,11 +30,58 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [grupo, setGrupo] = useState<string>(STUDENT_GROUPS[0]);
   const [usuarioProf, setUsuarioProf] = useState('profesor');
   const [clave, setClave] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setTimeout(() => {
+      setCooldownSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSeconds]);
+
+  const registerFailure = (message: string) => {
+    const nextCount = failedAttempts + 1;
+    setFailedAttempts(nextCount);
+    if (nextCount >= 5) {
+      setCooldownSeconds(15);
+      setFailedAttempts(0);
+      setError('Demasiados intentos fallidos. Espera 15 segundos para volver a intentar.');
+    } else {
+      setError(message);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg(null);
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+        }
+      }
+      setUpdateMsg('Buscando la versión más reciente...');
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 450);
+    } catch {
+      window.location.reload();
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cooldownSeconds > 0) return;
     setError(null);
 
     if (mode === 'profesor') {
@@ -36,6 +92,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       setLoading(true);
       try {
         const session = await loginWithSheets(usuarioProf, clave);
+        setFailedAttempts(0);
         onLoginSuccess(session);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'No se pudo conectar con Google Sheets.';
@@ -46,13 +103,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         const sheetUninitialized =
           normalized.includes('no existe') ||
           normalized.includes('failed to fetch') ||
-          normalized.includes('network');
+          normalized.includes('network') ||
+          normalized.includes('aborted');
 
         if (
           sheetUninitialized &&
           usuarioProf.trim().toLowerCase() === 'profesor' &&
-          clave.trim() === getLocalProfessorPassword()
+          (await verifyLocalProfessorPassword(clave))
         ) {
+          setFailedAttempts(0);
           onLoginSuccess({
             id: 1,
             nombre: 'Eduardo Sanamé Durán',
@@ -64,11 +123,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         }
 
         if (normalized.includes('no existe')) {
-          setError(
+          registerFailure(
             'Tu hoja de Google aún no tiene la pestaña "usuarios". Usa tu contraseña docente actual.'
           );
         } else {
-          setError(msg);
+          registerFailure(msg);
         }
       } finally {
         setLoading(false);
@@ -86,9 +145,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setLoading(true);
 
     try {
-      // 1. Intenta validar contra tu Google Sheet (ej. usuario "12mo 1" o "12mo1")
       try {
         const session = await loginWithSheets(grupo, clave);
+        setFailedAttempts(0);
         onLoginSuccess({
           ...session,
           nombre: nombreEstudiante.trim() ? `${nombreEstudiante.trim()} (${grupo})` : `${session.nombre}`,
@@ -96,9 +155,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         });
         return;
       } catch {
-        // Si en la hoja aún está sin espacios ("12mo1"), probar sin espacios
         try {
           const sessionNoSpace = await loginWithSheets(grupo.replace(/\s+/g, ''), clave);
+          setFailedAttempts(0);
           onLoginSuccess({
             ...sessionNoSpace,
             nombre: nombreEstudiante.trim()
@@ -108,13 +167,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           });
           return;
         } catch {
-          // Continuar a validación de contraseña de grupo asignada
+          // Continuar a validación local del grupo
         }
       }
 
-      // 2. Validación local con la contraseña asignada a cada 12mo (ipu121..ipu124)
       const expected = GROUP_DEFAULT_PASSWORDS[grupo];
       if (clave.trim().toLowerCase() === expected) {
+        setFailedAttempts(0);
         onLoginSuccess({
           id: `grp-${grupo.replace(/\s+/g, '').toLowerCase()}`,
           nombre: displayName,
@@ -126,7 +185,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         return;
       }
 
-      setError(
+      registerFailure(
         `Contraseña incorrecta para ${grupo}. Verifica la clave que te dio el profesor.`
       );
     } finally {
@@ -152,7 +211,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-12">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-10">
         <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
           {/* Left Institutional Summary */}
           <section className="lg:col-span-7 space-y-5">
@@ -165,17 +224,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             <p className="max-w-xl text-base leading-relaxed text-slate-600">
               Selecciona tu grupo (<strong>12mo 1 al 12mo 4</strong>) e ingresa con la contraseña
               entregada por el <strong>{PROFESSOR_NAME}</strong> para cursar{' '}
-              <strong>Ciberseguridad</strong> desde tu teléfono.
+              <strong>Ciberseguridad</strong>, descargar guías en PDF y entregar tus actividades
+              desde el teléfono.
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 max-w-xl">
               <div className="rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <BookOpen className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-                  <span>Curso disponible</span>
+                  <span>Curso y Materiales PDF</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  Ciberseguridad · 2 clases interactivas · Cuestionarios y laboratorio
+                  Ciberseguridad · Clases interactivas, guías PDF, cuestionarios y laboratorio
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -184,7 +244,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   <span>Instalable en el móvil</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  Toca el botón <strong>Instalar</strong> arriba para guardarla como app en tu teléfono
+                  Toca <strong>Instalar</strong> arriba para abrirla como aplicación desde tu pantalla
                 </p>
               </div>
             </div>
@@ -233,16 +293,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               <p className="mt-1 text-xs text-slate-500">
                 {mode === 'estudiante'
                   ? 'Elige tu grupo y escribe la contraseña de la clase'
-                  : 'Conectado a tu hoja de Google Sheets'}
+                  : 'Autenticación protegida con tu hoja de Google Sheets'}
               </p>
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {mode === 'estudiante' ? (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Grupo
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">Grupo</label>
                       <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                         {STUDENT_GROUPS.map((g) => (
                           <button
@@ -265,12 +323,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     </div>
 
                     <div>
-                      <label htmlFor="login-clave" className="block text-xs font-semibold text-slate-700">
+                      <label
+                        htmlFor="login-clave"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
                         Contraseña del grupo ({grupo})
                       </label>
                       <input
                         id="login-clave"
-                        type="password"
+                        type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
                         value={clave}
                         onChange={(e) => setClave(e.target.value)}
@@ -317,12 +378,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     </div>
 
                     <div>
-                      <label htmlFor="login-clave-prof" className="block text-xs font-semibold text-slate-700">
+                      <label
+                        htmlFor="login-clave-prof"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
                         Contraseña docente
                       </label>
                       <input
                         id="login-clave-prof"
-                        type="password"
+                        type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
                         value={clave}
                         onChange={(e) => setClave(e.target.value)}
@@ -332,6 +396,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     </div>
                   </>
                 )}
+
+                <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={showPassword}
+                    onChange={(e) => setShowPassword(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-[#1E3A8A]"
+                  />
+                  <span>Ver contraseña</span>
+                </label>
 
                 {error && (
                   <div
@@ -345,7 +419,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || cooldownSeconds > 0}
                   className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-60"
                 >
                   {loading ? (
@@ -353,6 +427,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                       <span>Verificando acceso...</span>
                     </>
+                  ) : cooldownSeconds > 0 ? (
+                    <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
                   ) : (
                     <>
                       <LogIn className="h-4 w-4" aria-hidden="true" />
@@ -362,14 +438,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 </button>
               </form>
 
-              {/* Quick Info */}
               <div className="mt-5 border-t border-slate-200 pt-4 text-xs text-slate-500">
                 {mode === 'estudiante' ? (
                   <p>
-                    Claves iniciales sugeridas: <span className="font-mono text-slate-700">12mo 1 → ipu121</span> ·{' '}
-                    <span className="font-mono text-slate-700">12mo 2 → ipu122</span> ·{' '}
-                    <span className="font-mono text-slate-700">12mo 3 → ipu123</span> ·{' '}
-                    <span className="font-mono text-slate-700">12mo 4 → ipu124</span>
+                    Solicita la clave de tu grupo (12mo 1 a 12mo 4) directamente al docente titular.
                   </p>
                 ) : (
                   <p>
@@ -377,14 +449,35 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     contraseña dentro de <strong>Panel Docente</strong>.
                   </p>
                 )}
-                <p className="mt-2 font-mono text-[11px] text-slate-400">
-                  {INSTITUTION_NAME} · Versión {APP_VERSION}
-                </p>
               </div>
             </div>
           </section>
         </div>
       </main>
+
+      {/* Initial Screen Footer: Professor Logo + Check for Updates */}
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <ProfessorLogo compact />
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {updateMsg && <span className="text-[#1E3A8A] font-medium">{updateMsg}</span>}
+            <span className="font-mono text-slate-400">{APP_VERSION}</span>
+            <button
+              type="button"
+              onClick={() => void handleCheckUpdate()}
+              disabled={checkingUpdate}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Buscar actualización</span>
+            </button>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };
