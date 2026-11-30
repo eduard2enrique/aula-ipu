@@ -1,6 +1,6 @@
 import type { Course, ForumPost, Participant, Submission } from '../types/moodle';
 
-export const APP_VERSION = 'v1.3';
+export const APP_VERSION = 'v1.4';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -259,7 +259,7 @@ function cambiarClave(p) {
 
 function login(usuario, clave) {
   if (!usuario || !clave) return { ok: false, error: 'Faltan credenciales' };
-  const norm = s => String(s).trim().toLowerCase().replace(/\\s+/g, '');
+  const norm = s => String(s).trim().toLowerCase().split(' ').join('');
   const u = tabla('usuarios').find(x =>
     norm(x.usuario) === norm(usuario) && String(x.clave).trim() === String(clave).trim());
   if (!u) return { ok: false, error: 'Grupo/usuario o contraseña incorrectos' };
@@ -353,10 +353,12 @@ function getEntregas(cursoId) {
     const est = usuarios.find(u => String(u.id) === String(e.estudiante_id));
     let textoRaw = String(e.texto || '');
     let nombreDetectado = est ? est.nombre : ('Estudiante #' + e.estudiante_id);
-    const match = textoRaw.match(/^\[([^\]]+)\]\s*(.*)$/s);
-    if (match) {
-      nombreDetectado = match[1];
-      textoRaw = match[2];
+    if (textoRaw.indexOf('[') === 0) {
+      const cierre = textoRaw.indexOf(']');
+      if (cierre > 1) {
+        nombreDetectado = textoRaw.substring(1, cierre);
+        textoRaw = textoRaw.substring(cierre + 1).trim();
+      }
     }
     return {
       id: String(e.id),
