@@ -150,3 +150,46 @@ export async function tryExtendedAction(
     return { synced: false };
   }
 }
+
+export interface RemoteSubmissionRow {
+  id: string | number;
+  tarea_id: string | number;
+  estudiante_id: string | number;
+  estudiante_nombre: string;
+  texto: string;
+  fecha: string;
+  estado: 'Enviado para calificar' | 'Calificado';
+  puntos: number | null;
+  retroalimentacion?: string;
+}
+
+export async function fetchSubmissionsFromSheets(cursoId: string | number): Promise<RemoteSubmissionRow[] | null> {
+  const res = await tryExtendedAction({
+    accion: 'getEntregas',
+    cursoId,
+  });
+  if (!res.synced || !res.data || !Array.isArray(res.data.entregas)) {
+    return null;
+  }
+  return res.data.entregas as RemoteSubmissionRow[];
+}
+
+export interface RemoteForumRow {
+  id: string | number;
+  curso_id: string | number;
+  autor: string;
+  rol: UserRole;
+  fecha: string;
+  mensaje: string;
+}
+
+export async function fetchForumFromSheets(cursoId: string | number): Promise<RemoteForumRow[] | null> {
+  const res = await tryExtendedAction({
+    accion: 'getCursoDetalle',
+    cursoId,
+  });
+  if (!res.synced || !res.data || !Array.isArray(res.data.foro)) {
+    return null;
+  }
+  return res.data.foro as RemoteForumRow[];
+}

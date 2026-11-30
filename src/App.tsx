@@ -23,7 +23,12 @@ import {
   INSTITUTION_NAME,
   PROFESSOR_NAME,
 } from './data/cybersecurityCourse';
-import { fetchCoursesFromSheets, tryExtendedAction } from './services/appsScriptApi';
+import {
+  fetchCoursesFromSheets,
+  fetchForumFromSheets,
+  fetchSubmissionsFromSheets,
+  tryExtendedAction,
+} from './services/appsScriptApi';
 import type {
   Course,
   ForumPost,
@@ -120,20 +125,55 @@ export default function App() {
   }, [completedLessons, quizAttempts, labCompleted, submissions, forumPosts, extraCourses]);
 
   const syncFromSheets = useCallback(async () => {
-    if (!user || user.source !== 'sheets') return;
+    if (!user) return;
     setSyncing(true);
     try {
-      const remote = await fetchCoursesFromSheets(user.id, user.rol);
-      setSheetsCourses(remote);
+      if (user.source === 'sheets') {
+        const remote = await fetchCoursesFromSheets(user.id, user.rol);
+        setSheetsCourses(remote);
+      }
+
+      const remoteSubs = await fetchSubmissionsFromSheets('ciberseguridad-ipu');
+      if (remoteSubs) {
+        setSubmissions(
+          remoteSubs.map((r) => ({
+            id: String(r.id),
+            tarea_id: r.tarea_id,
+            curso_id: 'ciberseguridad-ipu',
+            estudiante_id: r.estudiante_id,
+            estudiante_nombre: r.estudiante_nombre,
+            texto: r.texto,
+            fecha: r.fecha,
+            estado: r.estado,
+            puntos: r.puntos !== null && r.puntos !== undefined ? Number(r.puntos) : undefined,
+            retroalimentacion: r.retroalimentacion || undefined,
+          }))
+        );
+      }
+
+      const remoteForum = await fetchForumFromSheets('ciberseguridad-ipu');
+      if (remoteForum && remoteForum.length > 0) {
+        setForumPosts([
+          ...INITIAL_FORUM_POSTS,
+          ...remoteForum.map((f) => ({
+            id: `remote-${f.id}`,
+            curso_id: f.curso_id,
+            autor: f.autor,
+            rol: f.rol,
+            fecha: f.fecha,
+            mensaje: f.mensaje,
+          })),
+        ]);
+      }
     } catch {
-      // Keep cached courses silently when offline
+      // Keep cached data silently when offline
     } finally {
       setSyncing(false);
     }
   }, [user]);
 
   useEffect(() => {
-    if (user?.source === 'sheets') {
+    if (user) {
       void syncFromSheets();
     }
   }, [user, syncFromSheets]);
@@ -364,8 +404,7 @@ export default function App() {
   const myQuiz1 = quizAttempts['clase-1'];
   const myQuiz2 = quizAttempts['clase-2'];
   const mySubmission = submissions.find(
-    (s) =>
-      String(s.estudiante_id) === String(user.id) || s.estudiante_nombre === user.nombre
+    (s) => s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase()
   );
 
   const visibleCourses =
@@ -993,13 +1032,24 @@ export default function App() {
         {/* VIEW: CALIFICACIONES */}
         {mainView === 'notas' && (
           <div className="space-y-5">
-            <div>
-              <h1 className="font-display text-2xl font-bold text-slate-900">
-                Libro de Calificaciones
-              </h1>
-              <p className="text-xs text-slate-500">
-                {user.nombre} · {INSTITUTION_NAME}
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl font-bold text-slate-900">
+                  Libro de Calificaciones
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {user.nombre} · {INSTITUTION_NAME}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void syncFromSheets()}
+                disabled={syncing}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                <span>Actualizar notas</span>
+              </button>
             </div>
             <GradesSection
               user={user}

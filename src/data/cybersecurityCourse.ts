@@ -270,11 +270,13 @@ function crearCurso(p) {
 }
 
 function getCursoDetalle(cursoId) {
-  const materiales = tabla('materiales').filter(m => String(m.curso_id) === String(cursoId));
-  const tareas = tabla('tareas').filter(t => String(t.curso_id) === String(cursoId));
-  let foro = [];
-  if (ss().getSheetByName('foro')) {
-    foro = tabla('foro').filter(f => String(f.curso_id) === String(cursoId));
+  let materiales = tabla('materiales');
+  let tareas = tabla('tareas');
+  let foro = ss().getSheetByName('foro') ? tabla('foro') : [];
+  if (cursoId && String(cursoId) !== 'ciberseguridad-ipu') {
+    materiales = materiales.filter(m => String(m.curso_id) === String(cursoId));
+    tareas = tareas.filter(t => String(t.curso_id) === String(cursoId));
+    foro = foro.filter(f => String(f.curso_id) === String(cursoId));
   }
   return { ok: true, materiales: materiales, tareas: tareas, foro: foro };
 }
@@ -302,12 +304,12 @@ function crearTarea(p) {
 
 function entregarTarea(p) {
   const id = nuevoId('entregas');
-  const etiqueta = p.estudianteNombre ? (p.estudianteNombre + (p.grupo ? ' (' + p.grupo + ')' : '')) : '';
+  const etiqueta = p.estudianteNombre ? p.estudianteNombre : ('Estudiante ' + (p.grupo || ''));
   insertar('entregas', {
     id: id,
-    tarea_id: p.tareaId,
-    estudiante_id: p.estudianteId,
-    texto: (etiqueta ? '[' + etiqueta + '] ' : '') + (p.texto || ''),
+    tarea_id: p.tareaId || 'tarea-cib-1',
+    estudiante_id: p.estudianteId || '',
+    texto: '[' + etiqueta + '] ' + (p.texto || ''),
     fecha: new Date().toLocaleString('es-ES'),
     estado: 'Enviado para calificar'
   });
@@ -315,18 +317,36 @@ function entregarTarea(p) {
 }
 
 function getEntregas(cursoId) {
-  const tareas = tabla('tareas').filter(t => String(t.curso_id) === String(cursoId)).map(t => String(t.id));
-  const entregas = tabla('entregas').filter(e => tareas.includes(String(e.tarea_id)));
+  let entregas = tabla('entregas');
+  if (cursoId && String(cursoId) !== 'all' && String(cursoId) !== 'ciberseguridad-ipu') {
+    const tareas = tabla('tareas').filter(t => String(t.curso_id) === String(cursoId)).map(t => String(t.id));
+    if (tareas.length > 0) {
+      entregas = entregas.filter(e => tareas.includes(String(e.tarea_id)));
+    }
+  }
   const notas = tabla('notas');
   const usuarios = tabla('usuarios');
   const resultado = entregas.map(e => {
-    const nota = notas.find(n => String(n.entrega_id) === String(e.id));
+    const nota = notas.filter(n => String(n.entrega_id) === String(e.id)).pop();
     const est = usuarios.find(u => String(u.id) === String(e.estudiante_id));
-    return Object.assign({}, e, {
-      estudiante_nombre: est ? est.nombre : ('Estudiante #' + e.estudiante_id),
-      puntos: nota ? nota.puntos : null,
-      retroalimentacion: nota ? nota.retroalimentacion : ''
-    });
+    let textoRaw = String(e.texto || '');
+    let nombreDetectado = est ? est.nombre : ('Estudiante #' + e.estudiante_id);
+    const match = textoRaw.match(/^\[([^\]]+)\]\s*(.*)$/s);
+    if (match) {
+      nombreDetectado = match[1];
+      textoRaw = match[2];
+    }
+    return {
+      id: String(e.id),
+      tarea_id: e.tarea_id,
+      estudiante_id: e.estudiante_id,
+      estudiante_nombre: nombreDetectado,
+      texto: textoRaw,
+      fecha: e.fecha,
+      estado: nota ? 'Calificado' : (e.estado || 'Enviado para calificar'),
+      puntos: nota ? Number(nota.puntos) : null,
+      retroalimentacion: nota ? String(nota.retroalimentacion || '') : ''
+    };
   });
   return { ok: true, entregas: resultado };
 }
@@ -352,7 +372,7 @@ function publicarForo(p) {
   const id = nuevoId('foro');
   insertar('foro', {
     id: id,
-    curso_id: p.cursoId,
+    curso_id: p.cursoId || 'ciberseguridad-ipu',
     autor: p.autor || 'Estudiante',
     rol: p.rol || 'estudiante',
     fecha: new Date().toLocaleString('es-ES'),
@@ -371,21 +391,42 @@ function crearEstudiante(p) {
   return { ok: true, id: id };
 }
 
-/* Ejecuta esta funcion UNA vez en Apps Script para crear los grupos 12mo 1 al 12mo 4 */
-function configurarGruposIPU() {
+/* EJECUTA ESTA FUNCION UNA SOLA VEZ EN APPS SCRIPT PARA DEJAR TODO LISTO */
+function configurarDefinitivoIPU() {
+  const pestanas = {
+    usuarios:   ['id', 'nombre', 'usuario', 'clave', 'rol'],
+    cursos:     ['id', 'titulo', 'descripcion', 'profesor_id'],
+    matriculas: ['id', 'estudiante_id', 'curso_id'],
+    materiales: ['id', 'curso_id', 'titulo', 'tipo', 'contenido'],
+    tareas:     ['id', 'curso_id', 'titulo', 'instrucciones', 'fecha_entrega', 'puntos'],
+    entregas:   ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
+    notas:      ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
+    foro:       ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje']
+  };
+  Object.keys(pestanas).forEach(nombre => {
+    let h = ss().getSheetByName(nombre);
+    if (!h) h = ss().insertSheet(nombre);
+    if (h.getLastRow() === 0) h.appendRow(pestanas[nombre]);
+  });
+
   const existentes = tabla('usuarios').map(u => String(u.usuario).trim().toLowerCase());
+  if (!existentes.includes('profesor')) {
+    insertar('usuarios', { id: nuevoId('usuarios'), nombre: 'Eduardo Sanamé Durán', usuario: 'profesor', clave: '1234', rol: 'profesor' });
+  }
+
+  let cursoCiber = tabla('cursos').find(c => String(c.titulo).toLowerCase().includes('ciberseguridad'));
+  if (!cursoCiber) {
+    const cid = nuevoId('cursos');
+    insertar('cursos', { id: cid, titulo: 'Ciberseguridad', descripcion: 'IPU Antonio López Fernández · Prof. Eduardo Sanamé Durán', profesor_id: 1 });
+    cursoCiber = { id: cid };
+  }
+
   const grupos = [
     { nombre: 'Grupo 12mo 1', usuario: '12mo 1', clave: 'ipu121' },
     { nombre: 'Grupo 12mo 2', usuario: '12mo 2', clave: 'ipu122' },
     { nombre: 'Grupo 12mo 3', usuario: '12mo 3', clave: 'ipu123' },
     { nombre: 'Grupo 12mo 4', usuario: '12mo 4', clave: 'ipu124' }
   ];
-  let cursoCiber = tabla('cursos').find(c => String(c.titulo).toLowerCase().includes('ciberseguridad'));
-  if (!cursoCiber) {
-    const cid = nuevoId('cursos');
-    insertar('cursos', { id: cid, titulo: 'Ciberseguridad', descripcion: 'IPU Antonio López Fernández', profesor_id: 1 });
-    cursoCiber = { id: cid };
-  }
   grupos.forEach(g => {
     if (!existentes.includes(g.usuario)) {
       const uid = nuevoId('usuarios');
@@ -393,7 +434,18 @@ function configurarGruposIPU() {
       insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: uid, curso_id: cursoCiber.id });
     }
   });
-  return 'Grupos 12mo 1 a 12mo 4 listos';
+
+  if (tabla('tareas').length === 0) {
+    insertar('tareas', {
+      id: 'tarea-cib-1',
+      curso_id: cursoCiber.id,
+      titulo: 'Tarea 1: Auditoría básica de seguridad en tu teléfono',
+      instrucciones: 'Describe 3 medidas concretas para proteger tu privacidad.',
+      fecha_entrega: 'Viernes 23:55',
+      puntos: 100
+    });
+  }
+  return 'Configuracion definitiva IPU lista';
 }
 
 function ss() { return SpreadsheetApp.openById(ID_HOJA); }

@@ -369,6 +369,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
       {section === 'entregas' && (
         <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              Las entregas enviadas por tus estudiantes aparecen aquí cuando tu Apps Script está actualizado.
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                await onSyncFromSheets();
+                setStatusMsg('Lista de entregas actualizada desde Google Sheets.');
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Actualizar entregas</span>
+            </button>
+          </div>
           {submissions.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
               Aún no hay entregas de tareas registradas.
