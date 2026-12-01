@@ -145,6 +145,189 @@ function datetimeLocalToIso(localVal: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
+interface ProjectRubricEditState {
+  clave: ProjectRubricCriterion[];
+  retro: string;
+  docParams100?: Record<string, number>;
+  teoriaOverride?: number;
+  practicaOverride?: number;
+}
+
+interface TeamScoreEntryLike {
+  grupo: string;
+  equipo: string;
+  quizzesCount: number;
+  quizzesAvg: number | null;
+  tasksCount: number;
+  tareasAvg: number | null;
+  forumTotal: number;
+}
+
+function syncTeoriaIntoClave(
+  claveList: ProjectRubricCriterion[],
+  targetTeoria40: number
+): ProjectRubricCriterion[] {
+  const factor = Math.max(0, Math.min(1, targetTeoria40 / 40));
+  const estructuraVal = Math.round(10 * factor * 10) / 10;
+  const contenidoVal = Math.round(22 * factor * 10) / 10;
+  const anexosVal = Math.max(
+    0,
+    Math.round((targetTeoria40 - estructuraVal - contenidoVal) * 10) / 10
+  );
+  return claveList.map((c) => {
+    if (c.id === 'estructura') return { ...c, maxPuntos: 10, obtenidos: estructuraVal };
+    if (c.id === 'contenido') return { ...c, maxPuntos: 22, obtenidos: contenidoVal };
+    if (c.id === 'anexos') return { ...c, maxPuntos: 8, obtenidos: anexosVal };
+    return c;
+  });
+}
+
+function syncPracticaIntoClave(
+  claveList: ProjectRubricCriterion[],
+  targetPractica60: number
+): ProjectRubricCriterion[] {
+  const clamped = Math.max(0, Math.min(60, Math.round(targetPractica60 * 10) / 10));
+  const practicaItems = claveList.filter((c) => c.bloque === 'practica');
+  if (practicaItems.length === 0) return claveList;
+  const totalMax = practicaItems.reduce((acc, c) => acc + c.maxPuntos, 0) || 60;
+  let assigned = 0;
+  const mappedValues = new Map<string, number>();
+  practicaItems.forEach((c, idx) => {
+    if (idx === practicaItems.length - 1) {
+      mappedValues.set(c.id, Math.max(0, Math.round((clamped - assigned) * 10) / 10));
+    } else {
+      const part = Math.round(((clamped * c.maxPuntos) / totalMax) * 10) / 10;
+      assigned += part;
+      mappedValues.set(c.id, part);
+    }
+  });
+  return claveList.map((c) =>
+    c.bloque === 'practica' && mappedValues.has(c.id)
+      ? { ...c, obtenidos: mappedValues.get(c.id) ?? c.obtenidos }
+      : c
+  );
+}
+
+function buildDefaultProjectEditState(proj: FinalProjectSubmission): ProjectRubricEditState {
+  const isGraded = proj.estado === 'Calificado';
+  const baseList =
+    proj.clave && proj.clave.length > 0 ? proj.clave : FINAL_PROJECT_CLAVE_BASE;
+
+  return {
+    clave: baseList.map((c) => {
+      const items = PROJECT_CLAVE_CHECK_ITEMS[c.id] || [];
+      const defaultChecks: Record<string, boolean> = {};
+      items.forEach((it) => {
+        defaultChecks[it.id] = isGraded
+          ? c.checks
+            ? c.checks[it.id] !== false
+            : c.obtenidos >= c.maxPuntos
+          : false;
+      });
+      return {
+        ...c,
+        obtenidos: isGraded ? c.obtenidos : 0,
+        checks: isGraded ? c.checks || defaultChecks : defaultChecks,
+      };
+    }),
+    retro: proj.retroalimentacion || '',
+    docParams100: undefined,
+    teoriaOverride: undefined,
+    practicaOverride: undefined,
+  };
+}
+
+function computeProjectMetrics(
+  proj: FinalProjectSubmission,
+  editState: ProjectRubricEditState,
+  teamScoreboard: TeamScoreEntryLike[]
+) {
+  const liveTeamEntry = teamScoreboard.find(
+    (t) =>
+      t.grupo.replace(/\s+/g, '').toLowerCase() === proj.grupo.replace(/\s+/g, '').toLowerCase() &&
+      t.equipo.replace(/\s+/g, '').toLowerCase() === proj.equipo.replace(/\s+/g, '').toLowerCase()
+  );
+
+  const mergedEvidence = liveTeamEntry
+    ? {
+        ...proj.evidencia_moodle,
+        cuestionariosHechos: Math.max(
+          proj.evidencia_moodle.cuestionariosHechos,
+          liveTeamEntry.quizzesCount
+        ),
+        promedioCuestionarios:
+          liveTeamEntry.quizzesAvg ?? proj.evidencia_moodle.promedioCuestionarios,
+        tareasEntregadas: Math.max(
+          proj.evidencia_moodle.tareasEntregadas,
+          liveTeamEntry.tasksCount
+        ),
+        promedioTareas: liveTeamEntry.tareasAvg ?? proj.evidencia_moodle.promedioTareas,
+        mensajesForo: Math.max(proj.evidencia_moodle.mensajesForo, liveTeamEntry.forumTotal),
+      }
+    : proj.evidencia_moodle;
+
+  const autoPreg4Base20 = calculatePregunta4Base20(mergedEvidence);
+  const sumTeoriaClave =
+    Math.round(
+      editState.clave
+        .filter((c) => c.bloque === 'teoria')
+        .reduce((acc, c) => acc + c.obtenidos, 0) * 10
+    ) / 10;
+
+  const activeDocParams: Record<string, number> = {};
+  FINAL_PROJECT_DOC_PARAMS_BASE100.forEach((param) => {
+    if (editState.docParams100?.[param.id] !== undefined) {
+      activeDocParams[param.id] = editState.docParams100[param.id];
+    } else if (proj.estado === 'Calificado') {
+      activeDocParams[param.id] =
+        param.id === 'preg4'
+          ? Math.min(20, Math.round((sumTeoriaClave / 40) * param.maxPuntos * 10) / 10)
+          : Math.round((sumTeoriaClave / 40) * param.maxPuntos * 10) / 10;
+    } else {
+      activeDocParams[param.id] = param.id === 'preg4' ? autoPreg4Base20 : 0;
+    }
+  });
+
+  const docBase100 =
+    Math.round(Object.values(activeDocParams).reduce((acc, v) => acc + v, 0) * 10) / 10;
+  const convertedTeoria40 = Math.round(((docBase100 * 40) / 100) * 10) / 10;
+
+  const sumTeoria =
+    editState.teoriaOverride !== undefined
+      ? Math.max(0, Math.min(40, editState.teoriaOverride))
+      : editState.docParams100 !== undefined || proj.estado !== 'Calificado'
+      ? convertedTeoria40
+      : sumTeoriaClave;
+
+  const sumPracticaClave =
+    Math.round(
+      editState.clave
+        .filter((c) => c.bloque === 'practica')
+        .reduce((acc, c) => acc + c.obtenidos, 0) * 10
+    ) / 10;
+  const sumPractica =
+    editState.practicaOverride !== undefined
+      ? Math.max(0, Math.min(60, editState.practicaOverride))
+      : sumPracticaClave;
+  const sumTotal = Math.round((sumTeoria + sumPractica) * 10) / 10;
+  const finalClaveToSave = syncPracticaIntoClave(
+    syncTeoriaIntoClave(editState.clave, sumTeoria),
+    sumPractica
+  );
+
+  return {
+    mergedEvidence,
+    autoPreg4Base20,
+    activeDocParams,
+    docBase100,
+    convertedTeoria40,
+    sumTeoria,
+    sumPractica,
+    sumTotal,
+    finalClaveToSave,
+  };
+}
+
 const SCORE_PRESETS = [
   { label: '100 · Excelente', value: 100 },
   { label: '90 · Muy bien', value: 90 },
@@ -250,16 +433,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   // Final projects rubric grading (Base 100 -> Base 40 + 60 oral discussion) & upload control state
   const [projectGroupFilter, setProjectGroupFilter] = useState<string>('todos');
   const [projectRubricEdits, setProjectRubricEdits] = useState<
-    Record<
-      string,
-      {
-        clave: ProjectRubricCriterion[];
-        retro: string;
-        docParams100?: Record<string, number>;
-        teoriaOverride?: number;
-        practicaOverride?: number;
-      }
-    >
+    Record<string, ProjectRubricEditState>
   >({});
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
   const [draftAbierta, setDraftAbierta] = useState<boolean>(uploadConfig.abierta);
@@ -714,6 +888,110 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         projectGroupFilter.replace(/\s+/g, '').toLowerCase()
     );
   }, [finalProjects, projectGroupFilter]);
+
+  const applyPatternToProject = (
+    proj: FinalProjectSubmission,
+    report: ProjectPatternReport
+  ) => {
+    setPatternReports((prev) => ({ ...prev, [proj.id]: report }));
+    setProjectRubricEdits((prev) => {
+      const current = prev[proj.id] || buildDefaultProjectEditState(proj);
+      return {
+        ...prev,
+        [proj.id]: {
+          ...current,
+          docParams100: { ...report.suggestedParams100 },
+          teoriaOverride: undefined,
+          clave: syncTeoriaIntoClave(current.clave, report.suggestedBase40),
+          retro: report.suggestedFeedback,
+        },
+      };
+    });
+  };
+
+  const handleAnalyzeDriveForProject = async (proj: FinalProjectSubmission) => {
+    setAnalyzingProjectId(proj.id);
+    setPatternErrors((prev) => {
+      const next = { ...prev };
+      delete next[proj.id];
+      return next;
+    });
+    try {
+      const remote = await fetchProjectFileFromDrive({
+        rol: user.rol,
+        token: user.token,
+        proyectoId: proj.id,
+      });
+      if (!remote.ok || !remote.archivoBase64) {
+        setPatternErrors((prev) => ({
+          ...prev,
+          [proj.id]: remote.unsupportedAction
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.1 en la pestaña Servidor (o usa "Comparar local" en la ficha).'
+            : remote.error || 'No se pudo leer el archivo desde Google Drive.',
+        }));
+        return;
+      }
+      const bytes = decodeBase64FileBytes(remote.archivoBase64);
+      const report = await analyzeProjectAgainstPattern(
+        proj,
+        bytes,
+        remote.archivoNombre || proj.archivo_nombre,
+        remote.mimeType || proj.archivo_tipo
+      );
+      applyPatternToProject(proj, report);
+      setStatusMsg(
+        `Patrón aplicado a ${proj.grupo} · ${proj.equipo}: ${report.suggestedBase100}/100 (${report.suggestedBase40}/40 pts).`
+      );
+    } catch (err) {
+      setPatternErrors((prev) => ({
+        ...prev,
+        [proj.id]:
+          err instanceof Error
+            ? err.message
+            : 'Error al analizar el documento contra el patrón.',
+      }));
+    } finally {
+      setAnalyzingProjectId(null);
+    }
+  };
+
+  const handleSubmitProjectGrade = async (
+    proj: FinalProjectSubmission,
+    sumTeoria: number,
+    sumPractica: number,
+    finalClaveToSave: ProjectRubricCriterion[],
+    retro: string
+  ) => {
+    clearFeedback();
+    const sumTotal = Math.round((sumTeoria + sumPractica) * 10) / 10;
+    setSavingProjectId(proj.id);
+    onGradeFinalProject(proj.id, sumTeoria, sumPractica, finalClaveToSave, retro);
+    try {
+      const res = await gradeFinalProjectInSheets({
+        rol: user.rol,
+        token: user.token,
+        proyectoId: proj.id,
+        notaTeoria: sumTeoria,
+        notaPractica: sumPractica,
+        clave: finalClaveToSave,
+        retroalimentacion: retro,
+      });
+      if (res.ok) {
+        setStatusMsg(
+          `Nota (${sumTotal}/100) y clave enviadas al equipo ${proj.equipo} (${proj.grupo}) en Google Sheets.`
+        );
+      } else {
+        setErrorMsg(
+          res.error ||
+            'Guardado localmente. Actualiza Code.gs v2.1 en Apps Script para sincronizar la entrega.'
+        );
+      }
+    } catch {
+      setStatusMsg(`Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`);
+    } finally {
+      setSavingProjectId(null);
+    }
+  };
 
   const clearFeedback = () => {
     setStatusMsg(null);
@@ -2894,151 +3172,178 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               Aún no hay proyectos finales subidos en este filtro.
             </div>
           ) : (
-            visibleFinalProjects.map((proj) => {
-              const editState = projectRubricEdits[proj.id] || {
-                clave:
-                  proj.clave && proj.clave.length > 0
-                    ? proj.clave.map((c) => {
-                        const items = PROJECT_CLAVE_CHECK_ITEMS[c.id] || [];
-                        const defaultChecks: Record<string, boolean> = {};
-                        items.forEach((it) => {
-                          defaultChecks[it.id] = c.checks
-                            ? c.checks[it.id] !== false
-                            : c.obtenidos >= c.maxPuntos;
-                        });
-                        return { ...c, checks: c.checks || defaultChecks };
-                      })
-                    : FINAL_PROJECT_CLAVE_BASE.map((c) => ({
-                        ...c,
-                        checks: { ...(c.checks || {}) },
-                      })),
-                retro: proj.retroalimentacion || '',
-                docParams100: undefined,
-                teoriaOverride: undefined,
-                practicaOverride: undefined,
-              };
+            <>
+              {/* Tabla pequeña resumen superior lista para recalificar o enviar al grupo/equipo */}
+              <div className="rounded-2xl border border-blue-200 bg-white p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0F6CBF]">
+                      Tabla resumen de notas · Lista para recalificar o enviar al grupo y equipo
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      Cada entrega inicia en <strong>0</strong> en los apartados del documento hasta analizarla o calificarla (solo suma lo real de <strong>Preg. 4</strong>). Ajusta el oral si deseas y pulsa <strong>Enviar</strong> o <strong>Recalificar</strong>.
+                    </p>
+                  </div>
+                  <span className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                    {visibleFinalProjects.length} equipo(s)
+                  </span>
+                </div>
 
-              const liveTeamEntry = teamScoreboard.find(
-                (t) =>
-                  t.grupo.replace(/\s+/g, '').toLowerCase() ===
-                    proj.grupo.replace(/\s+/g, '').toLowerCase() &&
-                  t.equipo.replace(/\s+/g, '').toLowerCase() ===
-                    proj.equipo.replace(/\s+/g, '').toLowerCase()
-              );
-              const mergedEvidence = liveTeamEntry
-                ? {
-                    ...proj.evidencia_moodle,
-                    cuestionariosHechos: Math.max(
-                      proj.evidencia_moodle.cuestionariosHechos,
-                      liveTeamEntry.quizzesCount
-                    ),
-                    promedioCuestionarios:
-                      liveTeamEntry.quizzesAvg ?? proj.evidencia_moodle.promedioCuestionarios,
-                    tareasEntregadas: Math.max(
-                      proj.evidencia_moodle.tareasEntregadas,
-                      liveTeamEntry.tasksCount
-                    ),
-                    promedioTareas:
-                      liveTeamEntry.tareasAvg ?? proj.evidencia_moodle.promedioTareas,
-                    mensajesForo: Math.max(
-                      proj.evidencia_moodle.mensajesForo,
-                      liveTeamEntry.forumTotal
-                    ),
-                  }
-                : proj.evidencia_moodle;
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700">
+                        <th className="px-3 py-2.5">Grupo · Equipo</th>
+                        <th className="px-3 py-2.5">Archivo</th>
+                        <th className="px-3 py-2.5 text-center">Preg. 4 (/20)</th>
+                        <th className="px-3 py-2.5 text-center">Doc (100 → 40)</th>
+                        <th className="px-3 py-2.5 text-center">Oral (/60)</th>
+                        <th className="px-3 py-2.5 text-center">Final (/100)</th>
+                        <th className="px-3 py-2.5 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {visibleFinalProjects.map((proj) => {
+                        const rowEdit =
+                          projectRubricEdits[proj.id] || buildDefaultProjectEditState(proj);
+                        const rowMetrics = computeProjectMetrics(proj, rowEdit, teamScoreboard);
+                        const isBusy =
+                          savingProjectId === proj.id || analyzingProjectId === proj.id;
 
-              const autoPreg4Base20 = calculatePregunta4Base20(mergedEvidence);
-              const sumTeoriaClave = editState.clave
-                .filter((c) => c.bloque === 'teoria')
-                .reduce((acc, c) => acc + c.obtenidos, 0);
+                        return (
+                          <tr key={`summary-${proj.id}`} className="hover:bg-blue-50/30">
+                            <td className="px-3 py-2.5">
+                              <p className="font-bold text-slate-900">
+                                {proj.grupo} · {proj.equipo}
+                              </p>
+                              <p className="max-w-[200px] truncate text-[11px] text-slate-500">
+                                {proj.integrantes}
+                              </p>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <p className="max-w-[170px] truncate font-medium text-slate-700">
+                                {proj.archivo_nombre}
+                              </p>
+                              <span
+                                className={`inline-block text-[10px] font-bold ${
+                                  proj.estado === 'Calificado'
+                                    ? 'text-emerald-700'
+                                    : 'text-amber-700'
+                                }`}
+                              >
+                                {proj.estado === 'Calificado'
+                                  ? `Enviada (${proj.nota_total ?? rowMetrics.sumTotal}/100)`
+                                  : 'Pendiente'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-mono font-bold text-[#0F6CBF] tabular-nums">
+                              {rowMetrics.activeDocParams.preg4 ?? rowMetrics.autoPreg4Base20}/20
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-mono tabular-nums">
+                              <span className="text-slate-700">{rowMetrics.docBase100}/100</span>{' '}
+                              <span className="font-bold text-[#0F6CBF]">
+                                → {rowMetrics.sumTeoria}/40
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <input
+                                type="number"
+                                min={0}
+                                max={60}
+                                step={0.5}
+                                value={rowMetrics.sumPractica}
+                                aria-label={`Oral de ${proj.grupo} ${proj.equipo}`}
+                                onChange={(e) => {
+                                  const raw = Number(e.target.value);
+                                  const clamped = Number.isNaN(raw)
+                                    ? 0
+                                    : Math.max(0, Math.min(60, Math.round(raw * 10) / 10));
+                                  setProjectRubricEdits((prev) => ({
+                                    ...prev,
+                                    [proj.id]: {
+                                      ...rowEdit,
+                                      practicaOverride: clamped,
+                                      clave: syncPracticaIntoClave(rowEdit.clave, clamped),
+                                    },
+                                  }));
+                                }}
+                                className="w-16 min-h-[32px] rounded-md border border-emerald-300 bg-emerald-50/40 px-2 text-center font-mono text-xs font-bold text-emerald-900 tabular-nums"
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 text-center font-mono text-sm font-bold text-slate-900 tabular-nums">
+                              {rowMetrics.sumTotal}/100
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleAnalyzeDriveForProject(proj)}
+                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0F6CBF] hover:bg-blue-100 disabled:opacity-50"
+                                >
+                                  {analyzingProjectId === proj.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <FileSearch className="h-3 w-3" aria-hidden="true" />
+                                  )}
+                                  <span>Analizar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const el = document.getElementById(`project-card-${proj.id}`);
+                                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                  }}
+                                  className="inline-flex min-h-[32px] items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  Ficha
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleSubmitProjectGrade(
+                                      proj,
+                                      rowMetrics.sumTeoria,
+                                      rowMetrics.sumPractica,
+                                      rowMetrics.finalClaveToSave,
+                                      rowEdit.retro
+                                    )
+                                  }
+                                  className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-[#0F6CBF] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0B5699] disabled:opacity-50"
+                                >
+                                  {savingProjectId === proj.id && (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  )}
+                                  <span>
+                                    {proj.estado === 'Calificado' ? 'Recalificar' : 'Enviar'}
+                                  </span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-              const activeDocParams: Record<string, number> = {};
-              FINAL_PROJECT_DOC_PARAMS_BASE100.forEach((param) => {
-                if (editState.docParams100?.[param.id] !== undefined) {
-                  activeDocParams[param.id] = editState.docParams100[param.id];
-                } else if (param.id === 'preg4') {
-                  activeDocParams[param.id] =
-                    proj.estado === 'Calificado'
-                      ? Math.min(20, Math.round((sumTeoriaClave / 40) * param.maxPuntos))
-                      : autoPreg4Base20;
-                } else {
-                  activeDocParams[param.id] =
-                    proj.estado === 'Calificado'
-                      ? Math.round((sumTeoriaClave / 40) * param.maxPuntos)
-                      : param.maxPuntos;
-                }
-              });
+              {visibleFinalProjects.map((proj) => {
+              const editState =
+                projectRubricEdits[proj.id] || buildDefaultProjectEditState(proj);
 
-              const docBase100 =
-                Math.round(Object.values(activeDocParams).reduce((acc, v) => acc + v, 0) * 10) / 10;
-              const convertedTeoria40 = Math.round(((docBase100 * 40) / 100) * 10) / 10;
-
-              const sumTeoria =
-                editState.teoriaOverride !== undefined
-                  ? Math.max(0, Math.min(40, editState.teoriaOverride))
-                  : editState.docParams100 !== undefined || proj.estado !== 'Calificado'
-                  ? convertedTeoria40
-                  : sumTeoriaClave;
-
-              const sumPracticaClave =
-                Math.round(
-                  editState.clave
-                    .filter((c) => c.bloque === 'practica')
-                    .reduce((acc, c) => acc + c.obtenidos, 0) * 10
-                ) / 10;
-              const sumPractica =
-                editState.practicaOverride !== undefined
-                  ? Math.max(0, Math.min(60, editState.practicaOverride))
-                  : sumPracticaClave;
-              const sumTotal = Math.round((sumTeoria + sumPractica) * 10) / 10;
-
-              const syncTeoriaIntoClave = (
-                claveList: ProjectRubricCriterion[],
-                targetTeoria40: number
-              ): ProjectRubricCriterion[] => {
-                const factor = Math.max(0, Math.min(1, targetTeoria40 / 40));
-                const estructuraVal = Math.round(10 * factor * 10) / 10;
-                const contenidoVal = Math.round(22 * factor * 10) / 10;
-                const anexosVal = Math.max(
-                  0,
-                  Math.round((targetTeoria40 - estructuraVal - contenidoVal) * 10) / 10
-                );
-                return claveList.map((c) => {
-                  if (c.id === 'estructura') return { ...c, maxPuntos: 10, obtenidos: estructuraVal };
-                  if (c.id === 'contenido') return { ...c, maxPuntos: 22, obtenidos: contenidoVal };
-                  if (c.id === 'anexos') return { ...c, maxPuntos: 8, obtenidos: anexosVal };
-                  return c;
-                });
-              };
-
-              const syncPracticaIntoClave = (
-                claveList: ProjectRubricCriterion[],
-                targetPractica60: number
-              ): ProjectRubricCriterion[] => {
-                const clamped = Math.max(0, Math.min(60, Math.round(targetPractica60 * 10) / 10));
-                const practicaItems = claveList.filter((c) => c.bloque === 'practica');
-                if (practicaItems.length === 0) return claveList;
-                const totalMax = practicaItems.reduce((acc, c) => acc + c.maxPuntos, 0) || 60;
-                let assigned = 0;
-                const mappedValues = new Map<string, number>();
-                practicaItems.forEach((c, idx) => {
-                  if (idx === practicaItems.length - 1) {
-                    mappedValues.set(
-                      c.id,
-                      Math.max(0, Math.round((clamped - assigned) * 10) / 10)
-                    );
-                  } else {
-                    const part = Math.round(((clamped * c.maxPuntos) / totalMax) * 10) / 10;
-                    assigned += part;
-                    mappedValues.set(c.id, part);
-                  }
-                });
-                return claveList.map((c) =>
-                  c.bloque === 'practica' && mappedValues.has(c.id)
-                    ? { ...c, obtenidos: mappedValues.get(c.id) ?? c.obtenidos }
-                    : c
-                );
-              };
+              const {
+                mergedEvidence,
+                autoPreg4Base20,
+                activeDocParams,
+                docBase100,
+                convertedTeoria40,
+                sumTeoria,
+                sumPractica,
+                sumTotal,
+                finalClaveToSave,
+              } = computeProjectMetrics(proj, editState, teamScoreboard);
 
               const tapDocParam = (paramId: string, pts: number) => {
                 const clampedPts =
@@ -3113,46 +3418,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               const isAnalyzingThis = analyzingProjectId === proj.id;
 
               const handleAnalyzeDriveProject = async () => {
-                setAnalyzingProjectId(proj.id);
-                setPatternErrors((prev) => {
-                  const next = { ...prev };
-                  delete next[proj.id];
-                  return next;
-                });
-                try {
-                  const remote = await fetchProjectFileFromDrive({
-                    rol: user.rol,
-                    token: user.token,
-                    proyectoId: proj.id,
-                  });
-                  if (!remote.ok || !remote.archivoBase64) {
-                    setPatternErrors((prev) => ({
-                      ...prev,
-                      [proj.id]: remote.unsupportedAction
-                        ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.1 en la pestaña Servidor (o usa "Comparar archivo local" aquí al lado).'
-                        : remote.error || 'No se pudo leer el archivo desde Google Drive.',
-                    }));
-                    return;
-                  }
-                  const bytes = decodeBase64FileBytes(remote.archivoBase64);
-                  const report = await analyzeProjectAgainstPattern(
-                    proj,
-                    bytes,
-                    remote.archivoNombre || proj.archivo_nombre,
-                    remote.mimeType || proj.archivo_tipo
-                  );
-                  setPatternReports((prev) => ({ ...prev, [proj.id]: report }));
-                } catch (err) {
-                  setPatternErrors((prev) => ({
-                    ...prev,
-                    [proj.id]:
-                      err instanceof Error
-                        ? err.message
-                        : 'Error al analizar el documento contra el patrón.',
-                  }));
-                } finally {
-                  setAnalyzingProjectId(null);
-                }
+                await handleAnalyzeDriveForProject(proj);
               };
 
               const handleAnalyzeLocalFile = async (
@@ -3175,7 +3441,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     file.name,
                     file.type
                   );
-                  setPatternReports((prev) => ({ ...prev, [proj.id]: report }));
+                  applyPatternToProject(proj, report);
+                  setStatusMsg(
+                    `Patrón aplicado desde archivo local a ${proj.grupo} · ${proj.equipo}: ${report.suggestedBase100}/100 (${report.suggestedBase40}/40 pts).`
+                  );
                 } catch (err) {
                   setPatternErrors((prev) => ({
                     ...prev,
@@ -3190,17 +3459,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               };
 
               const applyPatternReportToGrading = (report: ProjectPatternReport) => {
-                const updatedClave = syncTeoriaIntoClave(editState.clave, report.suggestedBase40);
-                setProjectRubricEdits((prev) => ({
-                  ...prev,
-                  [proj.id]: {
-                    ...editState,
-                    docParams100: { ...report.suggestedParams100 },
-                    teoriaOverride: undefined,
-                    clave: updatedClave,
-                    retro: report.suggestedFeedback,
-                  },
-                }));
+                applyPatternToProject(proj, report);
                 setStatusMsg(
                   `Pre-calificación comparativa aplicada (${report.suggestedBase100}/100 → ${report.suggestedBase40}/40 pts) para ${proj.grupo} · ${proj.equipo}. Revísala antes de guardar.`
                 );
@@ -3266,13 +3525,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   ? proj.archivo_url
                   : '';
               const isReaderOpen = readingProjectId === proj.id;
-              const finalClaveToSave = syncPracticaIntoClave(
-                syncTeoriaIntoClave(editState.clave, sumTeoria),
-                sumPractica
-              );
 
               return (
                 <article
+                  id={`project-card-${proj.id}`}
                   key={proj.id}
                   className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
                 >
@@ -4034,116 +4290,100 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           })}
                       </div>
 
-                      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                        <input
-                          type="text"
-                          value={editState.retro}
-                          onChange={(e) =>
-                            setProjectRubricEdits((prev) => ({
-                              ...prev,
-                              [proj.id]: { ...editState, retro: e.target.value },
-                            }))
-                          }
-                          placeholder="Valoración general final para el equipo..."
-                          className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const summary = [
-                              `Proyecto Final · ${proj.grupo} (${proj.equipo})`,
-                              `Integrantes: ${proj.integrantes}`,
-                              `Proyecto Base 100: ${docBase100}/100 (Preg. 4: ${activeDocParams.preg4 ?? autoPreg4Base20}/20) -> Base 40: ${sumTeoria}/40 | Exposición Oral: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
-                              ...finalClaveToSave.map(
-                                (c) =>
-                                  `- ${c.titulo}: ${c.obtenidos}/${c.maxPuntos}${
-                                    c.motivoDescuento ? ` (${c.motivoDescuento})` : ''
-                                  }`
-                              ),
-                              editState.retro ? `Observación: ${editState.retro}` : '',
-                            ]
-                              .filter(Boolean)
-                              .join('\n');
-                            try {
-                              await navigator.clipboard.writeText(summary);
-                              setCopiedRubricId(proj.id);
-                              window.setTimeout(() => setCopiedRubricId(null), 2000);
-                            } catch {
-                              // Ignore clipboard error
-                            }
-                          }}
-                          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          {copiedRubricId === proj.id ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              <span>¡Copiada!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              <span>Copiar clave</span>
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingProjectId === proj.id}
-                          onClick={async () => {
-                            clearFeedback();
-                            setSavingProjectId(proj.id);
-                            onGradeFinalProject(
-                              proj.id,
-                              sumTeoria,
-                              sumPractica,
-                              finalClaveToSave,
-                              editState.retro
-                            );
-                            try {
-                              const res = await gradeFinalProjectInSheets({
-                                rol: user.rol,
-                                token: user.token,
-                                proyectoId: proj.id,
-                                notaTeoria: sumTeoria,
-                                notaPractica: sumPractica,
-                                clave: finalClaveToSave,
-                                retroalimentacion: editState.retro,
-                              });
-                              if (res.ok) {
-                                setStatusMsg(
-                                  `Nota (${sumTotal}/100) y clave entregadas al equipo ${proj.equipo} (${proj.grupo}) en Google Sheets.`
-                                );
-                              } else {
-                                setErrorMsg(
-                                  res.error ||
-                                    'Guardado localmente. Actualiza Code.gs v2.0 en Apps Script para sincronizar la entrega.'
-                                );
-                              }
-                            } catch {
-                              setStatusMsg(
-                                `Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`
-                              );
-                            } finally {
-                              setSavingProjectId(null);
-                            }
-                          }}
-                          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50 whitespace-nowrap"
-                        >
-                          {savingProjectId === proj.id && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          <span>
-                            {proj.estado === 'Calificado'
-                              ? `Recalificar y entregar (${sumTotal}/100)`
-                              : `Entregar nota (${sumTotal}/100)`}
+                      {/* Resumen pequeño al final listo para recalificar o enviar al grupo/equipo */}
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0F6CBF]">
+                            Resumen listo para {proj.estado === 'Calificado' ? 'recalificar' : 'enviar'} a {proj.grupo} · {proj.equipo}
                           </span>
-                        </button>
+                          <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+                            Doc: {docBase100}/100 → {sumTeoria}/40 · Oral: {sumPractica}/60 · Final: {sumTotal}/100
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <input
+                            type="text"
+                            value={editState.retro}
+                            onChange={(e) =>
+                              setProjectRubricEdits((prev) => ({
+                                ...prev,
+                                [proj.id]: { ...editState, retro: e.target.value },
+                              }))
+                            }
+                            placeholder="Valoración general final para el equipo..."
+                            className="flex-1 min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const summary = [
+                                `Proyecto Final · ${proj.grupo} (${proj.equipo})`,
+                                `Integrantes: ${proj.integrantes}`,
+                                `Proyecto Base 100: ${docBase100}/100 (Preg. 4: ${activeDocParams.preg4 ?? autoPreg4Base20}/20) -> Base 40: ${sumTeoria}/40 | Exposición Oral: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
+                                ...finalClaveToSave.map(
+                                  (c) =>
+                                    `- ${c.titulo}: ${c.obtenidos}/${c.maxPuntos}${
+                                      c.motivoDescuento ? ` (${c.motivoDescuento})` : ''
+                                    }`
+                                ),
+                                editState.retro ? `Observación: ${editState.retro}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('\n');
+                              try {
+                                await navigator.clipboard.writeText(summary);
+                                setCopiedRubricId(proj.id);
+                                window.setTimeout(() => setCopiedRubricId(null), 2000);
+                              } catch {
+                                // Ignore clipboard error
+                              }
+                            }}
+                            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            {copiedRubricId === proj.id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>¡Copiada!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                <span>Copiar clave</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingProjectId === proj.id}
+                            onClick={() =>
+                              void handleSubmitProjectGrade(
+                                proj,
+                                sumTeoria,
+                                sumPractica,
+                                finalClaveToSave,
+                                editState.retro
+                              )
+                            }
+                            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {savingProjectId === proj.id && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            )}
+                            <span>
+                              {proj.estado === 'Calificado'
+                                ? `Recalificar y enviar (${sumTotal}/100)`
+                                : `Enviar nota (${sumTotal}/100)`}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </article>
               );
-            })
+            })}
+            </>
           )}
         </div>
       )}
