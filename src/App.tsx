@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   APP_VERSION,
+  calculatePregunta4Base20,
   CYBERSECURITY_COURSE,
   INITIAL_FORUM_POSTS,
   INITIAL_PARTICIPANTS,
@@ -696,16 +697,27 @@ export default function App() {
     (c) => c.quiz && c.quiz.length > 0 && quizAttempts[c.id]
   ).length;
   const totalQuizzes = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0).length;
-  const mySubmissionsCount = cyberCourse.tareas.filter((t) => getMySubmissionForTask(t.id)).length;
+  const myTaskSubmissions = cyberCourse.tareas
+    .map((t) => getMySubmissionForTask(t.id))
+    .filter((s): s is Submission => Boolean(s));
+  const mySubmissionsCount = myTaskSubmissions.length;
+  const myGradedTaskScores = myTaskSubmissions
+    .map((s) => s.puntos)
+    .filter((p): p is number => typeof p === 'number' && !Number.isNaN(p));
+  const promedioTareas = myGradedTaskScores.length
+    ? Math.round(myGradedTaskScores.reduce((a, b) => a + b, 0) / myGradedTaskScores.length)
+    : null;
 
   const quizPercentages = Object.values(quizAttempts).map((a) =>
-    Math.round((a.score / a.total) * 100)
+    a.gradedByTeacher && a.teacherScore !== undefined
+      ? a.teacherScore
+      : Math.round((a.score / a.total) * 100)
   );
   const myForumCount = forumPosts.filter(
     (p) => p.autor.trim().toLowerCase() === user.nombre.trim().toLowerCase()
   ).length;
 
-  const moodleEvidence: MoodleEvidenceSnapshot = {
+  const baseEvidence: MoodleEvidenceSnapshot = {
     clasesCompletadas: completedLessons.length,
     totalClases: cyberCourse.clases.length,
     cuestionariosHechos: myQuizzesCompleted,
@@ -715,6 +727,11 @@ export default function App() {
     laboratorioPhishing: labCompleted,
     mensajesForo: myForumCount,
     tareasEntregadas: mySubmissionsCount,
+    promedioTareas,
+  };
+  const moodleEvidence: MoodleEvidenceSnapshot = {
+    ...baseEvidence,
+    notaPregunta4Base20: calculatePregunta4Base20(baseEvidence),
   };
 
   const myGroupFinalProjects = finalProjects.filter(
@@ -1909,7 +1926,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
 
   if (groupFinalProjects.length === 0) {
     rows.push({
-      actividad: 'Proyecto Final Teórico-Práctico (40 Archivo + 60 Oral/Moodle)',
+      actividad: 'Proyecto Final (100→40 Archivo + Preg. 4 + 60 Exposición Oral)',
       estado: 'Sin entregar',
       score: null,
       max: 100,
@@ -1921,7 +1938,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
         estado: fp.estado,
         retro:
           fp.estado === 'Calificado'
-            ? `Teoría: ${fp.nota_teoria ?? 0}/40 · Práctica: ${fp.nota_practica ?? 0}/60${
+            ? `Archivo + Preg. 4: ${fp.nota_teoria ?? 0}/40 · Exposición Oral: ${fp.nota_practica ?? 0}/60${
                 fp.retroalimentacion ? ` — ${fp.retroalimentacion}` : ''
               }`
             : undefined,

@@ -33,6 +33,7 @@ import {
   UserCog,
 } from 'lucide-react';
 import {
+  calculatePregunta4Base20,
   FINAL_PROJECT_CLAVE_BASE,
   FINAL_PROJECT_DOC_PARAMS_BASE100,
   PROJECT_CLAVE_CHECK_ITEMS,
@@ -232,7 +233,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     >
   >({});
 
-  // Final projects rubric grading (Base 100 -> Base 40 + 60 oral/simulador) & upload control state
+  // Final projects rubric grading (Base 100 -> Base 40 + 60 oral discussion) & upload control state
   const [projectGroupFilter, setProjectGroupFilter] = useState<string>('todos');
   const [projectRubricEdits, setProjectRubricEdits] = useState<
     Record<
@@ -242,6 +243,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         retro: string;
         docParams100?: Record<string, number>;
         teoriaOverride?: number;
+        practicaOverride?: number;
       }
     >
   >({});
@@ -1220,7 +1222,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 >
                   {(selectedCourse?.clases.length
                     ? selectedCourse.clases
-                    : [{ id: 'clase-1', titulo: 'Clase 1' }, { id: 'clase-2', titulo: 'Clase 2' }]
+                    : [
+                        { id: 'clase-1', titulo: 'Clase 1' },
+                        { id: 'clase-2', titulo: 'Clase 2' },
+                        { id: 'clase-3', titulo: 'Clase 3' },
+                        { id: 'clase-4', titulo: 'Clase 4' },
+                      ]
                   ).map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.titulo}
@@ -1374,8 +1381,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
                 Quizzes: <strong>{gradingStats.quizzesAvg !== null ? `${gradingStats.quizzesAvg}/100` : '—'}</strong>
               </span>
-              <span className="rounded-md bg-[#0F6CBF] px-2.5 py-1 font-bold text-white">
-                Preg. 4: {gradingStats.pregunta4Auto !== null ? `${gradingStats.pregunta4Auto}/100` : '—'}
+              <span className="rounded-md bg-[#0F6CBF] px-2.5 py-1 font-bold text-white tabular-nums">
+                Preg. 4: {gradingStats.pregunta4Auto !== null ? `${gradingStats.pregunta4Auto}/100 (${Math.round((gradingStats.pregunta4Auto / 100) * 20)}/20 pts)` : '—'}
               </span>
             </div>
           </div>
@@ -2374,8 +2381,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 retro: proj.retroalimentacion || '',
                 docParams100: undefined,
                 teoriaOverride: undefined,
+                practicaOverride: undefined,
               };
 
+              const autoPreg4Base20 = calculatePregunta4Base20(proj.evidencia_moodle);
               const sumTeoriaClave = editState.clave
                 .filter((c) => c.bloque === 'teoria')
                 .reduce((acc, c) => acc + c.obtenidos, 0);
@@ -2384,24 +2393,40 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               FINAL_PROJECT_DOC_PARAMS_BASE100.forEach((param) => {
                 if (editState.docParams100?.[param.id] !== undefined) {
                   activeDocParams[param.id] = editState.docParams100[param.id];
+                } else if (param.id === 'preg4') {
+                  activeDocParams[param.id] =
+                    proj.estado === 'Calificado'
+                      ? Math.min(20, Math.round((sumTeoriaClave / 40) * param.maxPuntos))
+                      : autoPreg4Base20;
                 } else {
-                  activeDocParams[param.id] = Math.round((sumTeoriaClave / 40) * param.maxPuntos);
+                  activeDocParams[param.id] =
+                    proj.estado === 'Calificado'
+                      ? Math.round((sumTeoriaClave / 40) * param.maxPuntos)
+                      : param.maxPuntos;
                 }
               });
 
-              const docBase100 = Object.values(activeDocParams).reduce((acc, v) => acc + v, 0);
+              const docBase100 =
+                Math.round(Object.values(activeDocParams).reduce((acc, v) => acc + v, 0) * 10) / 10;
               const convertedTeoria40 = Math.round(((docBase100 * 40) / 100) * 10) / 10;
 
               const sumTeoria =
                 editState.teoriaOverride !== undefined
                   ? Math.max(0, Math.min(40, editState.teoriaOverride))
-                  : editState.docParams100 !== undefined
+                  : editState.docParams100 !== undefined || proj.estado !== 'Calificado'
                   ? convertedTeoria40
                   : sumTeoriaClave;
 
-              const sumPractica = editState.clave
-                .filter((c) => c.bloque === 'practica')
-                .reduce((acc, c) => acc + c.obtenidos, 0);
+              const sumPracticaClave =
+                Math.round(
+                  editState.clave
+                    .filter((c) => c.bloque === 'practica')
+                    .reduce((acc, c) => acc + c.obtenidos, 0) * 10
+                ) / 10;
+              const sumPractica =
+                editState.practicaOverride !== undefined
+                  ? Math.max(0, Math.min(60, editState.practicaOverride))
+                  : sumPracticaClave;
               const sumTotal = Math.round((sumTeoria + sumPractica) * 10) / 10;
 
               const syncTeoriaIntoClave = (
@@ -2410,21 +2435,54 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               ): ProjectRubricCriterion[] => {
                 const factor = Math.max(0, Math.min(1, targetTeoria40 / 40));
                 const estructuraVal = Math.round(10 * factor * 10) / 10;
-                const contenidoVal = Math.round(20 * factor * 10) / 10;
+                const contenidoVal = Math.round(22 * factor * 10) / 10;
                 const anexosVal = Math.max(
                   0,
                   Math.round((targetTeoria40 - estructuraVal - contenidoVal) * 10) / 10
                 );
                 return claveList.map((c) => {
-                  if (c.id === 'estructura') return { ...c, obtenidos: estructuraVal };
-                  if (c.id === 'contenido') return { ...c, obtenidos: contenidoVal };
-                  if (c.id === 'anexos') return { ...c, obtenidos: anexosVal };
+                  if (c.id === 'estructura') return { ...c, maxPuntos: 10, obtenidos: estructuraVal };
+                  if (c.id === 'contenido') return { ...c, maxPuntos: 22, obtenidos: contenidoVal };
+                  if (c.id === 'anexos') return { ...c, maxPuntos: 8, obtenidos: anexosVal };
                   return c;
                 });
               };
 
+              const syncPracticaIntoClave = (
+                claveList: ProjectRubricCriterion[],
+                targetPractica60: number
+              ): ProjectRubricCriterion[] => {
+                const clamped = Math.max(0, Math.min(60, Math.round(targetPractica60 * 10) / 10));
+                const practicaItems = claveList.filter((c) => c.bloque === 'practica');
+                if (practicaItems.length === 0) return claveList;
+                const totalMax = practicaItems.reduce((acc, c) => acc + c.maxPuntos, 0) || 60;
+                let assigned = 0;
+                const mappedValues = new Map<string, number>();
+                practicaItems.forEach((c, idx) => {
+                  if (idx === practicaItems.length - 1) {
+                    mappedValues.set(
+                      c.id,
+                      Math.max(0, Math.round((clamped - assigned) * 10) / 10)
+                    );
+                  } else {
+                    const part = Math.round(((clamped * c.maxPuntos) / totalMax) * 10) / 10;
+                    assigned += part;
+                    mappedValues.set(c.id, part);
+                  }
+                });
+                return claveList.map((c) =>
+                  c.bloque === 'practica' && mappedValues.has(c.id)
+                    ? { ...c, obtenidos: mappedValues.get(c.id) ?? c.obtenidos }
+                    : c
+                );
+              };
+
               const tapDocParam = (paramId: string, pts: number) => {
-                const nextParams = { ...activeDocParams, [paramId]: pts };
+                const clampedPts =
+                  paramId === 'preg4'
+                    ? Math.max(0, Math.min(20, Math.round(pts * 10) / 10))
+                    : Math.max(0, pts);
+                const nextParams = { ...activeDocParams, [paramId]: clampedPts };
                 const nextBase100 = Object.values(nextParams).reduce((a, b) => a + b, 0);
                 const nextTeoria40 = Math.round(((nextBase100 * 40) / 100) * 10) / 10;
                 setProjectRubricEdits((prev) => ({
@@ -2438,33 +2496,24 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 }));
               };
 
+              const setDirectOralScore60 = (rawScore: number) => {
+                const clamped = Math.max(0, Math.min(60, Math.round(rawScore * 10) / 10));
+                setProjectRubricEdits((prev) => ({
+                  ...prev,
+                  [proj.id]: {
+                    ...editState,
+                    practicaOverride: clamped,
+                    clave: syncPracticaIntoClave(editState.clave, clamped),
+                  },
+                }));
+              };
+
               const proposeProjectLmsEvaluation = () => {
-                const ev = proj.evidencia_moodle;
                 const hasEquipoInfo = Boolean(proj.integrantes.trim() && proj.equipo.trim());
                 const memberCount = proj.integrantes
                   .split(/[,;\n]+/)
                   .map((s) => s.trim())
                   .filter(Boolean).length;
-
-                const clasesRatio =
-                  ev.totalClases > 0 ? Math.min(1, ev.clasesCompletadas / ev.totalClases) : 0;
-                const clasesPts = Math.round(clasesRatio * 6);
-                const quizPts = Math.min(
-                  7,
-                  Math.round(
-                    Math.min(3, ev.cuestionariosHechos * 1.5) +
-                      ((ev.promedioCuestionarios ?? 0) / 100) * 2 +
-                      (ev.laboratorioPhishing ? 2 : 0)
-                  )
-                );
-                const foroTareasPts = Math.min(
-                  7,
-                  Math.round(
-                    Math.min(3.5, Math.max(1, ev.mensajesForo) * 1.75) +
-                      Math.min(3.5, Math.max(1, ev.tareasEntregadas) * 1.75)
-                  )
-                );
-                const simTotal20 = Math.max(0, Math.min(20, clasesPts + quizPts + foroTareasPts));
 
                 const nextParams: Record<string, number> = {
                   portada: hasEquipoInfo ? (memberCount >= 2 ? 15 : 13) : 10,
@@ -2472,29 +2521,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   preg1: 14,
                   preg2: 14,
                   preg3: 14,
-                  preg4_anexos: simTotal20 >= 15 ? 24 : simTotal20 >= 10 ? 20 : 16,
+                  anexos: autoPreg4Base20 >= 12 ? 5 : 4,
+                  preg4: autoPreg4Base20,
                 };
-                const nextBase100 = Object.values(nextParams).reduce((a, b) => a + b, 0);
+                const nextBase100 =
+                  Math.round(Object.values(nextParams).reduce((a, b) => a + b, 0) * 10) / 10;
                 const nextTeoria40 = Math.round(((nextBase100 * 40) / 100) * 10) / 10;
 
-                const updatedClave = syncTeoriaIntoClave(editState.clave, nextTeoria40).map((c) => {
-                  if (c.id === 'simulador') {
-                    return {
-                      ...c,
-                      obtenidos: simTotal20,
-                      checks: {
-                        clases_pdf: clasesPts >= 4,
-                        quiz_lab: quizPts >= 5,
-                        foro_tareas: foroTareasPts >= 5,
-                      },
-                      motivoDescuento:
-                        simTotal20 < 20
-                          ? `Propuesta automática según actividad en el aula (${simTotal20}/20).`
-                          : '',
-                    };
-                  }
-                  return c;
-                });
+                const updatedClave = syncTeoriaIntoClave(editState.clave, nextTeoria40);
 
                 setProjectRubricEdits((prev) => ({
                   ...prev,
@@ -2505,7 +2539,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     clave: updatedClave,
                     retro:
                       editState.retro.trim() ||
-                      `Propuesta LMS: Archivo evaluado en ${nextBase100}/100 (${nextTeoria40}/40 pts) + ${simTotal20}/20 pts por actividad verificada en el simulador. Ajusta la exposición oral y debate según la defensa del equipo.`,
+                      `Propuesta LMS: Proyecto evaluado en ${nextBase100}/100 (incluye Pregunta 4: ${autoPreg4Base20}/20 pts por Tareas y Quizzes) → Base 40: ${nextTeoria40}/40 pts. Falta asignar los 60 pts de la Exposición Oral el día de la discusión.`,
                   },
                 }));
               };
@@ -2517,9 +2551,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 const updatedClave = editState.clave.map((c) =>
                   c.id === critId ? { ...c, ...patch } : c
                 );
+                const isPracticaCrit = editState.clave.some(
+                  (c) => c.id === critId && c.bloque === 'practica'
+                );
                 setProjectRubricEdits((prev) => ({
                   ...prev,
-                  [proj.id]: { ...editState, clave: updatedClave },
+                  [proj.id]: {
+                    ...editState,
+                    practicaOverride: isPracticaCrit ? undefined : editState.practicaOverride,
+                    clave: updatedClave,
+                  },
                 }));
               };
 
@@ -2563,7 +2604,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   ? proj.archivo_url
                   : '';
               const isReaderOpen = readingProjectId === proj.id;
-              const finalClaveToSave = syncTeoriaIntoClave(editState.clave, sumTeoria);
+              const finalClaveToSave = syncPracticaIntoClave(
+                syncTeoriaIntoClave(editState.clave, sumTeoria),
+                sumPractica
+              );
 
               return (
                 <article
@@ -2716,11 +2760,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
                   {/* Moodle Evidence Summary + LMS Auto Proposal */}
                   <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-slate-800">
-                        Evidencia automática de interacción en el simulador (Rol Estudiante):
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 tabular-nums">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-bold text-slate-800">
+                          Evidencia automática en Moodle (Pregunta 4):
+                        </p>
+                        <span className="rounded-md bg-[#0F6CBF] px-2 py-0.5 font-mono text-[11px] font-bold text-white tabular-nums">
+                          Preg. 4: {autoPreg4Base20} / 20 pts
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 tabular-nums">
                         Clases:{' '}
                         <strong>
                           {proj.evidencia_moodle.clasesCompletadas}/{proj.evidencia_moodle.totalClases}
@@ -2729,10 +2778,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         {proj.evidencia_moodle.promedioCuestionarios !== null
                           ? ` (${proj.evidencia_moodle.promedioCuestionarios}%)`
                           : ''}{' '}
-                        · Lab. Phishing:{' '}
+                        · Tareas: <strong>{proj.evidencia_moodle.tareasEntregadas}/5</strong>
+                        {proj.evidencia_moodle.promedioTareas !== undefined &&
+                        proj.evidencia_moodle.promedioTareas !== null
+                          ? ` (${proj.evidencia_moodle.promedioTareas}%)`
+                          : ''}{' '}
+                        · Lab:{' '}
                         <strong>{proj.evidencia_moodle.laboratorioPhishing ? 'Sí' : 'No'}</strong> ·
-                        Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong> · Tareas:{' '}
-                        <strong>{proj.evidencia_moodle.tareasEntregadas}</strong>
+                        Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong>
                       </p>
                     </div>
                     <button
@@ -2789,11 +2842,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
                         <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#0F6CBF]">
                           <Award className="h-4 w-4" aria-hidden="true" />
-                          <span>Evaluación comparativa (Archivo Base 100 → 40 + Defensa 60)</span>
+                          <span>Evaluación comparativa (Proyecto 100 → 40 + Exposición Oral 60)</span>
                         </h4>
                         <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                          Archivo: {sumTeoria}/40 · Defensa/Sim: {sumPractica}/60 · Total:{' '}
-                          {sumTotal}/100
+                          Proyecto: {sumTeoria}/40 · Oral: {sumPractica}/60 · Final: {sumTotal}/100
                         </span>
                       </div>
 
@@ -2802,16 +2854,15 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-xs font-bold text-[#1D2125]">
-                              Parte A · Comparación del archivo digital contra requisitos oficiales
+                              Parte A · Proyecto Digital sobre 100 puntos (incluye Preg. 4 = 20 pts) → Base 40
                             </p>
                             <p className="text-[11px] text-slate-600">
-                              Califica por toques sobre <strong>100 puntos</strong> y el sistema lo
-                              convierte automáticamente a <strong>base 40</strong> aquí mismo.
+                              Califica los parámetros sobre <strong>100 pts</strong> (con los 20 pts de Pregunta 4) y la app convierte a <strong>base 40</strong>. Puedes revaluar antes de otorgar la nota.
                             </p>
                           </div>
                           <div className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-right">
                             <p className="font-mono text-[11px] text-slate-500 tabular-nums">
-                              Documento: <strong>{docBase100}/100</strong>
+                              Proyecto: <strong>{docBase100}/100</strong>
                             </p>
                             <p className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
                               Equivalente base 40: {convertedTeoria40}/40
@@ -2832,16 +2883,40 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             return (
                               <div
                                 key={param.id}
-                                className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                                className={`rounded-lg border p-3 space-y-2 ${
+                                  param.id === 'preg4'
+                                    ? 'border-blue-200 bg-blue-50/40'
+                                    : 'border-slate-200 bg-white'
+                                }`}
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="min-w-0">
                                     <p className="text-xs font-bold text-slate-900">{param.label}</p>
                                     <p className="text-[11px] text-slate-500">{param.detail}</p>
                                   </div>
-                                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
-                                    {val}/{param.maxPuntos}
-                                  </span>
+                                  {param.id === 'preg4' ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={20}
+                                        step={0.5}
+                                        value={val}
+                                        onChange={(e) =>
+                                          tapDocParam('preg4', Number(e.target.value) || 0)
+                                        }
+                                        aria-label="Revaluar Pregunta 4 sobre 20 puntos"
+                                        className="w-16 min-h-[32px] rounded-md border border-blue-300 bg-white px-2 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums"
+                                      />
+                                      <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                                        / 20
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                                      {val}/{param.maxPuntos}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex flex-wrap gap-1.5">
                                   {levels.map((lv) => {
@@ -2873,7 +2948,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             htmlFor={`teoria-override-${proj.id}`}
                             className="text-xs font-semibold text-[#1D2125]"
                           >
-                            Ajuste manual del profesor para el archivo (0–40 pts):
+                            Revaluación manual del profesor para el proyecto en base 40 (0–40 pts):
                           </label>
                           <div className="flex items-center gap-2">
                             <input
@@ -2925,10 +3000,66 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         </div>
                       </div>
 
-                      {/* Parte B: La Clave Oral el día de la discusión (60 pts del profesor) */}
+                      {/* Parte B: Casilla directa 60 pts para el día de la discusión / exposición oral */}
                       <div className="space-y-3">
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <label
+                                htmlFor={`oral-direct-60-${proj.id}`}
+                                className="text-xs font-bold text-emerald-950"
+                              >
+                                Parte B · Casilla lista para la Exposición / Discusión Oral (0–60 pts)
+                              </label>
+                              <p className="text-[11px] text-emerald-900">
+                                El día de la defensa escribe aquí los puntos orales (0–60) y pulsa{' '}
+                                <strong>Entregar nota</strong> para que le salga al instante a los estudiantes.
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <input
+                                id={`oral-direct-60-${proj.id}`}
+                                type="number"
+                                min={0}
+                                max={60}
+                                step={0.5}
+                                value={sumPractica}
+                                onChange={(e) => setDirectOralScore60(Number(e.target.value) || 0)}
+                                className="w-20 min-h-[40px] rounded-lg border border-emerald-300 bg-white px-2.5 font-mono text-base font-bold text-emerald-900 tabular-nums"
+                              />
+                              <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums">
+                                / 60 pts
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { label: 'Excelente (60)', val: 60 },
+                              { label: 'Muy bien (55)', val: 55 },
+                              { label: 'Bien (50)', val: 50 },
+                              { label: 'Regular (42)', val: 42 },
+                              { label: 'Básico (30)', val: 30 },
+                              { label: 'Pendiente (0)', val: 0 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.val}
+                                type="button"
+                                onClick={() => setDirectOralScore60(preset.val)}
+                                className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition tabular-nums ${
+                                  sumPractica === preset.val
+                                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                                    : 'border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-100/60'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         <p className="text-xs font-bold text-[#1D2125]">
-                          Parte B · Exposición oral el día de la discusión (60 pts del profesor · toques rápidos y casillas de apoyo)
+                          Desglose opcional de exposición y defensa (60 pts del profesor):
                         </p>
                         {editState.clave
                           .filter((c) => c.bloque === 'practica')
@@ -3080,7 +3211,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             const summary = [
                               `Proyecto Final · ${proj.grupo} (${proj.equipo})`,
                               `Integrantes: ${proj.integrantes}`,
-                              `Archivo Base 100: ${docBase100}/100 -> Base 40: ${sumTeoria}/40 | Oral/Simulador: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
+                              `Proyecto Base 100: ${docBase100}/100 (Preg. 4: ${activeDocParams.preg4 ?? autoPreg4Base20}/20) -> Base 40: ${sumTeoria}/40 | Exposición Oral: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
                               ...finalClaveToSave.map(
                                 (c) =>
                                   `- ${c.titulo}: ${c.obtenidos}/${c.maxPuntos}${
@@ -3143,7 +3274,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               } else {
                                 setErrorMsg(
                                   res.error ||
-                                    'Guardado localmente. Actualiza Code.gs v1.9 en Apps Script para sincronizar la entrega.'
+                                    'Guardado localmente. Actualiza Code.gs v2.0 en Apps Script para sincronizar la entrega.'
                                 );
                               }
                             } catch {

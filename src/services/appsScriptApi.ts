@@ -786,12 +786,13 @@ interface RemoteFinalProjectRow {
 
 const DEFAULT_EVIDENCE: MoodleEvidenceSnapshot = {
   clasesCompletadas: 0,
-  totalClases: 3,
+  totalClases: 4,
   cuestionariosHechos: 0,
   promedioCuestionarios: null,
   laboratorioPhishing: false,
   mensajesForo: 0,
   tareasEntregadas: 0,
+  promedioTareas: null,
 };
 
 export interface FinalProjectsFetchResult {

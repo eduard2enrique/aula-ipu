@@ -18,7 +18,9 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import {
+  calculatePregunta4Base20,
   FINAL_PROJECT_CLAVE_BASE,
+  FINAL_PROJECT_DOC_PARAMS_BASE100,
   PREGUNTA_4_TEXTO,
   PROJECT_CLAVE_CHECK_ITEMS,
   PROJECT_REQUIRED_SECTIONS,
@@ -128,6 +130,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const isStudentUnauthenticated = user.source !== 'sheets' || !user.token;
   const uploadsLocked = isClosedByTeacher || isGroupClosed || isPastDeadline || isGroupFull;
 
+  const preg4Score20 = calculatePregunta4Base20(evidence);
+
   const evidenceChecklist = [
     {
       label: 'Sesión iniciada como estudiante del grupo',
@@ -145,7 +149,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       detail: `${evidence.clasesCompletadas} de ${evidence.totalClases} completadas`,
     },
     {
-      label: 'Cuestionarios autocalificables respondidos',
+      label: 'Cuestionarios autocalificables respondidos (Quizzes 1–4)',
       done: evidence.cuestionariosHechos >= 1,
       detail:
         evidence.cuestionariosHechos > 0
@@ -167,9 +171,16 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       detail: `${evidence.mensajesForo} mensaje(s) publicado(s)`,
     },
     {
-      label: 'Tareas enviadas al profesor',
+      label: 'Tareas enviadas y evaluadas (Tareas 1–5)',
       done: evidence.tareasEntregadas >= 1,
-      detail: `${evidence.tareasEntregadas} entrega(s) registrada(s)`,
+      detail:
+        evidence.tareasEntregadas > 0
+          ? `${evidence.tareasEntregadas} de 5 entregada(s)${
+              evidence.promedioTareas !== undefined && evidence.promedioTareas !== null
+                ? ` · Promedio ${evidence.promedioTareas}%`
+                : ''
+            }`
+          : '0 de 5 entregas registradas',
     },
   ];
 
@@ -377,8 +388,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               Proyecto Final: Moodle, plataforma de teleformación
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Parte teórica: <strong className="tabular-nums">40 puntos</strong> (archivo Word/PDF/PPT) · Parte práctica:{' '}
-              <strong className="tabular-nums">60 puntos</strong> (exposición oral, debate e interacción como estudiante en el simulador).
+              Proyecto digital: <strong className="tabular-nums">100 pts → base 40</strong> (incluye 20 pts de la Pregunta 4 por Tareas y Quizzes) ·{' '}
+              Exposición oral el día de la defensa: <strong className="tabular-nums">60 puntos</strong>.
             </p>
           </div>
 
@@ -491,8 +502,32 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 Clave oficial de calificación (100 puntos)
               </h3>
               <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                40 Teoría + 60 Práctica
+                40 Proyecto (100→40) + 60 Oral
               </span>
+            </div>
+
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#0F6CBF]">
+                  Desglose del Proyecto Digital (100 pts → convertido a 40 pts)
+                </p>
+                <span className="font-mono text-[11px] font-bold text-[#0F6CBF] tabular-nums">
+                  100 → 40 pts
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {FINAL_PROJECT_DOC_PARAMS_BASE100.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="text-slate-700 truncate">{p.label}</span>
+                    <span className="font-mono font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                      {p.maxPuntos} pts
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -505,7 +540,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     <p className="text-xs font-bold text-slate-900">
                       {item.titulo}{' '}
                       <span className="font-normal text-slate-500">
-                        ({item.bloque === 'teoria' ? 'Teoría' : 'Práctica'})
+                        ({item.bloque === 'teoria' ? 'Archivo 100→40' : 'Exposición Oral'})
                       </span>
                     </p>
                     <p className="mt-0.5 text-xs text-slate-600">{item.descripcion}</p>
@@ -524,15 +559,23 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       {subTab === 'evidencia' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-7">
-            <div className="flex items-start gap-3 border-b border-slate-200 pb-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0F6CBF]">
-                <GraduationCap className="h-5 w-5" aria-hidden="true" />
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0F6CBF]">
+                  <GraduationCap className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-900">
+                    Pregunta 4 · Tu evidencia en Rol Estudiante
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{PREGUNTA_4_TEXTO}</p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-display text-lg font-bold text-slate-900">
-                  Pregunta 4 · Tu evidencia en Rol Estudiante
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">{PREGUNTA_4_TEXTO}</p>
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-right shrink-0">
+                <p className="text-[11px] font-semibold text-[#0F6CBF]">Nota acumulada Preg. 4</p>
+                <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
+                  {preg4Score20} / 20 pts
+                </p>
               </div>
             </div>
 
@@ -582,8 +625,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </h3>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
-              Para respaldar tus <strong>10 puntos de Anexos</strong> y los{' '}
-              <strong>20 puntos de interacción práctica</strong>, incluye capturas reales de tu equipo usando esta plataforma:
+              Para respaldar tus <strong>20 puntos de la Pregunta 4</strong> (quizzes y tareas del Moodle) y tus <strong>Anexos</strong>, incluye capturas reales de tu equipo usando esta plataforma:
             </p>
             <ul className="space-y-2 text-xs text-slate-700">
               <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
@@ -1092,13 +1134,13 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                       <div className="space-y-3">
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-[11px] text-slate-500">Archivo Digital (Teoría)</p>
+                            <p className="text-[11px] text-slate-500">Archivo + Preg. 4 (100→40)</p>
                             <p className="font-mono text-base font-bold text-slate-900 tabular-nums">
                               {proj.nota_teoria ?? 0} / 40
                             </p>
                           </div>
                           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-[11px] text-slate-500">Oral + Simulador (Práctica)</p>
+                            <p className="text-[11px] text-slate-500">Exposición Oral (Discusión)</p>
                             <p className="font-mono text-base font-bold text-slate-900 tabular-nums">
                               {proj.nota_practica ?? 0} / 60
                             </p>

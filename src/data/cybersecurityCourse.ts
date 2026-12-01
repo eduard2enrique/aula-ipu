@@ -1,6 +1,7 @@
 import type {
   Course,
   ForumPost,
+  MoodleEvidenceSnapshot,
   Participant,
   ProjectRubricCheckItem,
   ProjectRubricCriterion,
@@ -86,8 +87,8 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
   },
   {
     id: 'estructura',
-    label: '2. Estructura oficial y redacción',
-    detail: 'Presenta Desarrollo (1–4), Conclusiones, Recomendaciones y buena ortografía.',
+    label: '2. Estructura oficial, conclusiones y bibliografía',
+    detail: 'Desarrollo (1–4), Conclusiones, Recomendaciones, Bibliografía y ortografía.',
     maxPuntos: 15,
   },
   {
@@ -109,12 +110,44 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
     maxPuntos: 15,
   },
   {
-    id: 'preg4_anexos',
-    label: '6. Pregunta 4 (Tareas/Quizzes + Capturas) y Bibliografía',
-    detail: 'Interacción en tareas y quizzes del simulador, capturas pegadas en anexos y fuentes.',
-    maxPuntos: 25,
+    id: 'anexos',
+    label: '6. Anexos: capturas pegadas en el documento',
+    detail: 'Capturas de pantalla reales del trabajo estudiantil insertadas como evidencia.',
+    maxPuntos: 5,
+  },
+  {
+    id: 'preg4',
+    label: '7. Pregunta 4: Interacción y evaluación en Tareas y Quizzes del Moodle',
+    detail: 'Vale 20 puntos automáticos según respuestas en quizzes, tareas entregadas y práctica en el aula (revaluable por el docente).',
+    maxPuntos: 20,
   },
 ];
+
+export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
+  if (typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)) {
+    return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20)));
+  }
+  const totalQuizzesRef = Math.max(4, ev.totalClases || 4);
+  const quizCompletion = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef) * 4;
+  const quizPerformance = ((ev.promedioCuestionarios ?? 0) / 100) * 5;
+  const tareasCompletion = Math.min(1, ev.tareasEntregadas / 5) * 4;
+  const tareasPerformance =
+    ev.promedioTareas !== undefined && ev.promedioTareas !== null
+      ? (ev.promedioTareas / 100) * 4
+      : Math.min(4, (ev.tareasEntregadas / 5) * 3.5);
+  const aulaExtra =
+    (ev.clasesCompletadas >= 2 ? 1 : ev.clasesCompletadas >= 1 ? 0.5 : 0) +
+    (ev.laboratorioPhishing ? 1 : 0) +
+    (ev.mensajesForo >= 1 ? 1 : 0);
+
+  return Math.max(
+    0,
+    Math.min(
+      20,
+      Math.round(quizCompletion + quizPerformance + tareasCompletion + tareasPerformance + aulaExtra)
+    )
+  );
+}
 
 export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
@@ -132,7 +165,7 @@ export const CYBERSECURITY_COURSE: Course = {
       curso_id: 'ciberseguridad-ipu',
       titulo: 'Orientaciones Oficiales · Proyecto Final Teórico-Práctico (12mo)',
       descripcion:
-        'Guía oficial del proyecto "Moodle: plataforma de teleformación" (40 pts archivo digital + 60 pts exposición oral y simulador).',
+        'Guía oficial del proyecto "Moodle: plataforma de teleformación" (100 pts → base 40 con 20 pts de Pregunta 4 + 60 pts exposición oral).',
       url: './assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf',
       origen: 'enlace',
       tamano: 'PDF Oficial',
@@ -441,6 +474,103 @@ export const CYBERSECURITY_COURSE: Course = {
         },
       ],
     },
+    {
+      id: 'clase-4',
+      numero: 4,
+      titulo: 'Clase 4: Respaldos 3-2-1, Privacidad Móvil y Respuesta ante Incidentes',
+      resumen:
+        'Aplica la regla de respaldo 3-2-1, configura permisos mínimos en aplicaciones y conoce los pasos exactos si sospechas un robo de cuenta.',
+      duracion: '30 min',
+      contenido: [
+        {
+          subtitulo: '1. La regla de copias de seguridad 3-2-1',
+          texto:
+            'Ningún antivirus es infalible frente a fallos físicos, pérdidas del teléfono o ataques de ransomware. Un respaldo bien organizado garantiza la continuidad de tus estudios.',
+          puntosClave: [
+            '3 copias de tus archivos importantes (original + 2 respaldos).',
+            '2 soportes o medios distintos (ej. memoria del equipo + disco externo o nube educativa).',
+            '1 copia almacenada fuera del sitio o desconectada de internet para evitar cifrado remoto.',
+          ],
+        },
+        {
+          subtitulo: '2. Qué hacer en los primeros 10 minutos ante un incidente',
+          texto:
+            'Si sospechas que alguien entró a tu cuenta o abriste un enlace fraudulento, actuar rápido reduce drásticamente el daño.',
+          puntosClave: [
+            'Desconecta temporalmente los datos o Wi-Fi si instalaste un archivo sospechoso.',
+            'Cambia de inmediato la contraseña desde un dispositivo limpio y activa 2FA.',
+            'Cierra todas las sesiones activas y avisa al docente si afecta credenciales escolares.',
+          ],
+        },
+      ],
+      quiz: [
+        {
+          id: 'q4-1',
+          pregunta: 'En la regla de respaldo 3-2-1, ¿qué significa el número "1"?',
+          opciones: [
+            'Guardar todas las copias en la misma carpeta del teléfono',
+            'Mantener al menos 1 copia fuera del equipo principal o desconectada',
+            'Cambiar de contraseña 1 vez al año',
+            'Usar solamente 1 aplicación de mensajería',
+          ],
+          correcta: 1,
+          explicacion:
+            'Una copia aislada o fuera de línea impide que un ransomware o falla local destruya todos los respaldos a la vez.',
+        },
+        {
+          id: 'q4-2',
+          pregunta: '¿Qué debes hacer primero si entregaste por error tu contraseña en una página phishing?',
+          opciones: [
+            'Esperar varios días a ver si pasa algo',
+            'Cambiar esa contraseña de inmediato, cerrar sesiones activas y activar 2FA',
+            'Apagar la pantalla sin cambiar la clave',
+            'Compartir el enlace en el grupo para preguntar',
+          ],
+          correcta: 1,
+          explicacion:
+            'Cambiar la contraseña de inmediato y revocar sesiones activas corta el acceso del atacante.',
+        },
+        {
+          id: 'q4-3',
+          pregunta: '¿Por qué es riesgoso dejar sesiones abiertas en computadoras compartidas del laboratorio?',
+          opciones: [
+            'Porque la siguiente persona puede acceder a tu cuenta o modificar tus entregas',
+            'Porque reduce la resolución del monitor',
+            'Porque borra el sistema operativo',
+            'Porque impide usar el teclado',
+          ],
+          correcta: 0,
+          explicacion:
+            'En equipos compartidos siempre se debe cerrar sesión al terminar para proteger tu identidad y trabajos.',
+        },
+        {
+          id: 'q4-4',
+          pregunta: 'Al guardar copias de tu Proyecto Final, ¿cuál es la estrategia más segura?',
+          opciones: [
+            'Tener una sola copia en el teléfono sin respaldo',
+            'Conservar copia en la PC/teléfono, memoria USB y copia verificada en la nube escolar',
+            'Enviar el archivo solo por SMS',
+            'Renombrar el archivo a .exe',
+          ],
+          correcta: 1,
+          explicacion:
+            'Tener copias en más de un medio protege tu proyecto ante pérdidas o fallos del dispositivo.',
+        },
+        {
+          id: 'q4-5',
+          pregunta: 'Si una app de calculadora pide permiso para leer tus mensajes SMS y cámara, ¿qué debes hacer?',
+          opciones: [
+            'Aceptar todos los permisos para que abra rápido',
+            'Denegar esos permisos innecesarios y desinstalar la app si no es confiable',
+            'Reiniciar el router Wi-Fi',
+            'Compartir la app con todo el grupo',
+          ],
+          correcta: 1,
+          explicacion:
+            'Las aplicaciones legítimas solo solicitan permisos coherentes con su función real.',
+        },
+      ],
+    },
   ],
   tareas: [
     {
@@ -468,6 +598,24 @@ export const CYBERSECURITY_COURSE: Course = {
       instrucciones:
         'Revisa 2 sitios o aplicaciones que utilices para estudiar: indica si usan HTTPS, explica brevemente qué hace el protocolo DNS al abrirlos y por qué SFTP o SSH son más seguros que FTP o Telnet.',
       fecha_entrega: 'Próximo Viernes · 23:55',
+      puntos: 100,
+    },
+    {
+      id: 'tarea-cib-4',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Tarea 4: Verificación en dos pasos (2FA) y gestión de contraseñas',
+      instrucciones:
+        'Explica con tus palabras cómo funciona la verificación en dos pasos (2FA), indica 2 cuentas donde deberías activarla primero y propón un método práctico para crear contraseñas distintas y seguras sin olvidarlas.',
+      fecha_entrega: 'Lunes · 23:55',
+      puntos: 100,
+    },
+    {
+      id: 'tarea-cib-5',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Tarea 5: Plan de respaldo 3-2-1 y respuesta ante incidentes',
+      instrucciones:
+        'Diseña un plan breve para proteger tu Proyecto Final aplicando la regla 3-2-1 (dónde guardarías tus 3 copias) y enumera 3 acciones inmediatas si detectas un acceso sospechoso en tu cuenta.',
+      fecha_entrega: 'Miércoles · 23:55',
       puntos: 100,
     },
   ],
@@ -517,7 +665,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 ];
 
 export const PREGUNTA_4_TEXTO =
-  '4. Práctica: Participación activa como estudiante en Moodle (Simulador del aula): Los integrantes del equipo acceden con su grupo (rol estudiante) al Aula Virtual para estudiar las clases y materiales PDF publicados por el profesor, completar los cuestionarios autocalificables y el laboratorio interactivo, debatir en el foro y entregar sus tareas y proyecto final, adjuntando capturas como evidencia.';
+  '4. Práctica (20 puntos de los 100 del proyecto → 8 pts en base 40): Participación activa como estudiante en el Aula Virtual Moodle completando las clases, los cuestionarios autocalificables (Quizzes 1–4), el laboratorio interactivo, el foro y las 5 tareas del curso, adjuntando capturas reales en los anexos.';
 
 export const PROJECT_REQUIRED_SECTIONS = [
   {
@@ -526,7 +674,7 @@ export const PROJECT_REQUIRED_SECTIONS = [
   },
   {
     titulo: '2. Desarrollo (Preguntas 1 a la 4)',
-    detalle: 'Respuestas claras y fundamentadas a las preguntas 1, 2, 3 y la práctica de la pregunta 4 en el simulador.',
+    detalle: 'Preguntas 1, 2 y 3 redactadas en el documento + Pregunta 4 (20/100 pts) obtenida al responder quizzes y tareas en este Moodle.',
   },
   {
     titulo: '3. Conclusiones',
@@ -547,32 +695,32 @@ export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]>
     { id: 'portada', label: 'Portada creativa (título, integrantes, grupo y equipo)', puntos: 3 },
     {
       id: 'secciones',
-      label: 'Estructura completa (Desarrollo 1–4, Conclusiones y Recomendaciones)',
+      label: 'Estructura completa (Desarrollo 1–4, Conclusiones, Recomendaciones y Bibliografía)',
       puntos: 4,
     },
-    { id: 'estetica', label: 'Estética, formato limpio y ortografía cuidada', puntos: 3 },
+    { id: 'estetica', label: 'Estética, anexos con capturas y ortografía cuidada', puntos: 3 },
   ],
   contenido: [
-    { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 6 },
+    { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 7 },
     {
       id: 'preg2',
       label: 'Pregunta 2: Características de Moodle y métodos interactivos',
-      puntos: 7,
+      puntos: 8,
     },
     { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 7 },
   ],
   anexos: [
-    { id: 'capturas', label: 'Capturas reales del equipo en rol estudiante dentro del aula', puntos: 6 },
-    { id: 'biblio', label: 'Bibliografía y fuentes consultadas correctamente', puntos: 4 },
+    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Tareas, Quizzes y práctica en Moodle', puntos: 5 },
+    { id: 'capturas', label: 'Capturas reales pegadas en Anexos del proyecto', puntos: 3 },
   ],
   exposicion: [
-    { id: 'participan', label: 'Participan los integrantes con su guión expositivo', puntos: 10 },
-    { id: 'dominio', label: 'Dominio del contenido y explicación clara sin leer todo', puntos: 10 },
-    { id: 'fluidez', label: 'Coherencia, fluidez y manejo del tiempo', puntos: 5 },
+    { id: 'participan', label: 'Participan los integrantes con dominio de su guión expositivo', puntos: 14 },
+    { id: 'dominio', label: 'Explicación clara del proyecto sin leer textualmente', puntos: 14 },
+    { id: 'fluidez', label: 'Coherencia, seguridad y buen manejo del tiempo', puntos: 7 },
   ],
   debate: [
-    { id: 'respuestas', label: 'Responde con seguridad a las preguntas del profesor', puntos: 10 },
-    { id: 'argumentos', label: 'Argumenta y participa en el debate del aula', puntos: 5 },
+    { id: 'respuestas', label: 'Responde con precisión a las preguntas del profesor', puntos: 15 },
+    { id: 'argumentos', label: 'Argumenta y defiende su criterio durante la discusión oral', puntos: 10 },
   ],
   simulador: [
     { id: 'clases_pdf', label: 'Clases y materiales PDF estudiados en el Aula Virtual', puntos: 6 },
@@ -585,8 +733,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'estructura',
     bloque: 'teoria',
-    titulo: '1. Portada, estructura y estética del documento',
-    descripcion: 'Portada (título, integrantes, grupo, estética y creatividad), Desarrollo (1–4), Conclusiones, Recomendaciones y ortografía.',
+    titulo: '1. Portada, estructura, anexos y bibliografía',
+    descripcion: 'Portada creativa, Desarrollo, Conclusiones, Recomendaciones, Bibliografía y capturas pegadas.',
     maxPuntos: 10,
     obtenidos: 10,
     motivoDescuento: '',
@@ -595,52 +743,42 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'contenido',
     bloque: 'teoria',
-    titulo: '2. Contenido teórico y análisis',
-    descripcion: 'Respuestas claras a las preguntas 1, 2 y 3 y explicación de la experiencia en el simulador.',
-    maxPuntos: 20,
-    obtenidos: 20,
+    titulo: '2. Preguntas 1, 2 y 3 (Contenido teórico)',
+    descripcion: 'Respuestas fundamentadas sobre teleformación, Moodle, métodos interactivos y brecha digital en Cuba.',
+    maxPuntos: 22,
+    obtenidos: 22,
     motivoDescuento: '',
     checks: { preg1: true, preg2: true, preg3: true },
   },
   {
     id: 'anexos',
     bloque: 'teoria',
-    titulo: '3. Anexos y evidencias visuales',
-    descripcion: 'Capturas de inicio de sesión como estudiante, clases/PDF leídos, cuestionario, foro y tarea.',
-    maxPuntos: 10,
-    obtenidos: 10,
+    titulo: '3. Pregunta 4 (20/100 → 8/40): Tareas, Quizzes y capturas Moodle',
+    descripcion: 'Nota automática obtenida en quizzes, tareas y práctica en el Aula Virtual (revaluable por el docente).',
+    maxPuntos: 8,
+    obtenidos: 8,
     motivoDescuento: '',
-    checks: { capturas: true, biblio: true },
+    checks: { preg4_lms: true, capturas: true },
   },
   {
     id: 'exposicion',
     bloque: 'practica',
-    titulo: '4. Exposición oral con guión expositivo',
-    descripcion: 'Participación de los 5 integrantes, dominio del contenido, coherencia y fluidez.',
-    maxPuntos: 25,
-    obtenidos: 25,
+    titulo: '4. Exposición oral el día de la discusión',
+    descripcion: 'Participación de los integrantes, dominio del tema, coherencia y fluidez al exponer.',
+    maxPuntos: 35,
+    obtenidos: 35,
     motivoDescuento: '',
     checks: { participan: true, dominio: true, fluidez: true },
   },
   {
     id: 'debate',
     bloque: 'practica',
-    titulo: '5. Debate y defensa del archivo',
-    descripcion: 'Capacidad de respuesta ante preguntas del profesor y de los compañeros.',
-    maxPuntos: 15,
-    obtenidos: 15,
+    titulo: '5. Defensa oral y debate con el profesor',
+    descripcion: 'Respuestas claras ante preguntas del profesor el día de la discusión oral.',
+    maxPuntos: 25,
+    obtenidos: 25,
     motivoDescuento: '',
     checks: { respuestas: true, argumentos: true },
-  },
-  {
-    id: 'simulador',
-    bloque: 'practica',
-    titulo: '6. Interacción práctica como estudiante en Moodle',
-    descripcion: 'Consumo de clases y PDFs, cuestionarios resueltos, laboratorio de seguridad, foro y entregas.',
-    maxPuntos: 20,
-    obtenidos: 20,
-    motivoDescuento: '',
-    checks: { clases_pdf: true, quiz_lab: true, foro_tareas: true },
   },
 ];
 

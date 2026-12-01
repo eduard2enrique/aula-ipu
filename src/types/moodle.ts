@@ -141,6 +141,8 @@ export interface MoodleEvidenceSnapshot {
   laboratorioPhishing: boolean;
   mensajesForo: number;
   tareasEntregadas: number;
+  promedioTareas?: number | null;
+  notaPregunta4Base20?: number;
 }
 
 export interface UploadControlConfig {
