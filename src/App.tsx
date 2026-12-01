@@ -257,7 +257,8 @@ export default function App() {
           puntos: r.puntos !== null && r.puntos !== undefined ? Number(r.puntos) : undefined,
           retroalimentacion: r.retroalimentacion || undefined,
         }));
-        setSubmissions(mappedSubs);
+        const orderedSubs = [...mappedSubs].reverse();
+        setSubmissions(orderedSubs);
 
         if (user.rol === 'estudiante') {
           const remoteQuizRows = mappedSubs.filter((r) => String(r.tarea_id).startsWith('quiz-'));
@@ -279,20 +280,23 @@ export default function App() {
                     parsed = {};
                   }
                 }
-                const existing = next[lessonId];
-                const baseAttempt: QuizAttempt = existing || {
-                  lessonId,
-                  score: parsed.score ?? 0,
-                  total: parsed.total ?? 1,
-                  fecha: parsed.fecha || row.fecha,
-                  answers: parsed.answers || {},
-                };
+                const prevAttempt = next[lessonId];
                 next[lessonId] = {
-                  ...baseAttempt,
+                  lessonId,
+                  score: parsed.score ?? prevAttempt?.score ?? 0,
+                  total: parsed.total ?? prevAttempt?.total ?? 1,
+                  fecha: parsed.fecha || row.fecha,
+                  answers: parsed.answers || prevAttempt?.answers || {},
                   ...(row.estado === 'Calificado' && row.puntos !== undefined
                     ? {
                         teacherScore: row.puntos,
                         teacherFeedback: row.retroalimentacion || '',
+                        gradedByTeacher: true,
+                      }
+                    : prevAttempt?.gradedByTeacher
+                    ? {
+                        teacherScore: prevAttempt.teacherScore,
+                        teacherFeedback: prevAttempt.teacherFeedback,
                         gradedByTeacher: true,
                       }
                     : {}),
@@ -588,6 +592,13 @@ export default function App() {
       grupo: user.grupo || '',
       texto: newSub.texto,
     });
+
+    if (syncRes.synced && syncRes.data?.id) {
+      const remoteId = String(syncRes.data.id);
+      setSubmissions((prev) =>
+        prev.map((s) => (s.id === newSub.id ? { ...s, id: remoteId } : s))
+      );
+    }
 
     setAssignmentNotices((prev) => ({
       ...prev,
@@ -1683,6 +1694,8 @@ export default function App() {
                 labCompleted={labCompleted}
                 submissions={submissions}
                 groupFinalProjects={myGroupFinalProjects}
+                syncing={syncing}
+                onRefresh={() => void syncFromSheets()}
               />
             )}
 
@@ -2003,6 +2016,8 @@ interface GradesSectionProps {
   labCompleted: boolean;
   submissions: Submission[];
   groupFinalProjects: FinalProjectSubmission[];
+  syncing?: boolean;
+  onRefresh?: () => void;
 }
 
 const GradesSection: React.FC<GradesSectionProps> = ({
@@ -2013,6 +2028,8 @@ const GradesSection: React.FC<GradesSectionProps> = ({
   labCompleted,
   submissions,
   groupFinalProjects,
+  syncing,
+  onRefresh,
 }) => {
   const effectiveSubmitter = (submitterName || user.nombre).trim().toLowerCase();
   const rows: Array<{
@@ -2096,20 +2113,33 @@ const GradesSection: React.FC<GradesSectionProps> = ({
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div>
           <h3 className="text-base font-bold text-slate-900">
             Resumen de calificaciones · {course.titulo}
           </h3>
           <p className="text-xs text-slate-500">
-            Estudiante / Equipo: {submitterName || user.nombre}
+            Estudiante / Equipo: {submitterName || user.nombre} · Solo lectura (evaluado por el profesor)
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-xs text-slate-500">Promedio acumulado</p>
-          <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
-            {average !== null ? `${average} / 100` : 'Sin notas aún'}
-          </p>
+        <div className="flex items-center gap-3">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={syncing}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          )}
+          <div className="text-right">
+            <p className="text-xs text-slate-500">Promedio acumulado</p>
+            <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
+              {average !== null ? `${average} / 100` : 'Sin notas aún'}
+            </p>
+          </div>
         </div>
       </div>
 

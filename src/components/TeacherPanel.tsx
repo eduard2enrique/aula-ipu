@@ -419,6 +419,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         }
       }
       const key = `${s.estudiante_nombre.trim().toLowerCase()}::${lessonId}`;
+      if (byKey.has(key)) return;
       const attempt: QuizAttempt = {
         lessonId,
         score: parsed.score ?? 0,
@@ -491,7 +492,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const { grupo, equipo } = parseGroupTeam(s.estudiante_nombre);
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
       const entry = ensureEntry(grupo, equipo);
-      entry.tasksMap.set(String(s.tarea_id), s);
+      const taskKey = String(s.tarea_id);
+      if (!entry.tasksMap.has(taskKey)) {
+        entry.tasksMap.set(taskKey, s);
+      }
       const respMatch = s.texto.match(/^\[Responsable:\s*([^\]]+)\]/i);
       if (respMatch && respMatch[1] && !entry.responsable) {
         entry.responsable = respMatch[1].trim();
@@ -2062,11 +2066,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               puntos: pts,
                               retroalimentacion: current.retro,
                             });
-                            setStatusMsg(
-                              sync.synced
-                                ? `Calificación (${pts}/100) guardada en Google Sheets para ${sub.estudiante_nombre}.`
-                                : `Calificación (${pts}/100) guardada localmente para ${sub.estudiante_nombre}.`
-                            );
+                            if (sync.synced) {
+                              setStatusMsg(
+                                `Calificación (${pts}/100) guardada en Google Sheets para ${sub.estudiante_nombre}.`
+                              );
+                            } else if (sync.data?.error) {
+                              setErrorMsg(String(sync.data.error));
+                            } else {
+                              setStatusMsg(
+                                `Calificación (${pts}/100) guardada localmente para ${sub.estudiante_nombre}.`
+                              );
+                            }
                           }}
                           className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
                         >
