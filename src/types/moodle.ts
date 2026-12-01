@@ -176,3 +176,47 @@ export interface FinalProjectSubmission {
   clave?: ProjectRubricCriterion[];
   retroalimentacion?: string;
 }
+
+export interface ReferencePatternSection {
+  id: 'portada' | 'introduccion' | 'preg1' | 'preg2' | 'preg3' | 'preg4' | 'conclusiones' | 'anexos';
+  titulo: string;
+  maxPuntos: number;
+  penalizacionEstetica?: number;
+  obligatorio: string[];
+  criterioCompleto: string;
+  alertaSuperficial: string;
+  ejemploModelo: string;
+}
+
+export interface ProjectPatternCheckItem {
+  id: ReferencePatternSection['id'];
+  titulo: string;
+  estado: 'completo' | 'parcial' | 'incompleto';
+  puntosSugeridos: number;
+  maxPuntos: number;
+  hallazgos: string[];
+  alertas: string[];
+}
+
+export interface ProjectPatternReport {
+  archivoNombre: string;
+  formatoDetectado: 'DOCX' | 'PPTX' | 'PDF' | 'DOC/PPT' | 'Desconocido';
+  palabrasTotales: number;
+  imagenesDetectadas: number;
+  bajoTextoExtraido: boolean;
+  portadaChecks: {
+    escuela: boolean;
+    titulo: boolean;
+    grupo: boolean;
+    integrantes: boolean;
+    esteticaDetectada: boolean;
+    sancionHojaBlancaAplicada: boolean;
+  };
+  secciones: ProjectPatternCheckItem[];
+  suggestedParams100: Record<string, number>;
+  suggestedBase100: number;
+  suggestedBase40: number;
+  suggestedFeedback: string;
+  resumenGeneral: string;
+}
+

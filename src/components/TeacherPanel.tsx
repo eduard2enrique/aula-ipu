@@ -31,12 +31,16 @@ import {
   ShieldAlert,
   Sparkles,
   UserCog,
+  FileSearch,
+  BookOpen,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
   FINAL_PROJECT_CLAVE_BASE,
   FINAL_PROJECT_DOC_PARAMS_BASE100,
   PROJECT_CLAVE_CHECK_ITEMS,
+  PROJECT_REFERENCE_PATTERN,
   STUDENT_GROUPS,
   TASK_LMS_CRITERIA,
   UPGRADED_APPS_SCRIPT_CODE,
@@ -46,6 +50,7 @@ import {
   clearAllFinalProjectsInSheets,
   createCourseInSheets,
   deleteFinalProjectInSheets,
+  fetchProjectFileFromDrive,
   fetchServerStatus,
   fetchUsersFromSheets,
   getAppsScriptUrl,
@@ -63,11 +68,17 @@ import {
   validateAndReadPdfFile,
   type RemoteUserAccount,
 } from '../services/appsScriptApi';
+import {
+  analyzeProjectAgainstPattern,
+  decodeBase64FileBytes,
+} from '../utils/projectPatternAnalyzer';
 import type {
   Assignment,
   Course,
   FinalProjectSubmission,
+  ForumPost,
   PdfResource,
+  ProjectPatternReport,
   ProjectRubricCriterion,
   QuizAttempt,
   QuizQuestion,
@@ -81,6 +92,7 @@ interface TeacherPanelProps {
   courses: Course[];
   submissions: Submission[];
   quizAttempts: Record<string, QuizAttempt>;
+  forumPosts: ForumPost[];
   finalProjects: FinalProjectSubmission[];
   uploadConfig: UploadControlConfig;
   onSaveUploadConfig: (config: UploadControlConfig) => void;
@@ -153,6 +165,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   courses,
   submissions,
   quizAttempts,
+  forumPosts,
   finalProjects,
   uploadConfig,
   onSaveUploadConfig,
@@ -266,6 +279,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [closingFinal, setClosingFinal] = useState(false);
   const [readingProjectId, setReadingProjectId] = useState<string | null>(null);
   const [copiedRubricId, setCopiedRubricId] = useState<string | null>(null);
+  const [showReferencePattern, setShowReferencePattern] = useState(false);
+  const [analyzingProjectId, setAnalyzingProjectId] = useState<string | null>(null);
+  const [patternReports, setPatternReports] = useState<Record<string, ProjectPatternReport>>({});
+  const [patternErrors, setPatternErrors] = useState<Record<string, string>>({});
+  const [showPatternPerProject, setShowPatternPerProject] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setDraftAbierta(uploadConfig.abierta);
@@ -468,6 +486,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       responsable?: string;
       tasksMap: Map<string, Submission>;
       quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
+      forumCount: number;
       project?: FinalProjectSubmission;
     }
 
@@ -482,6 +501,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           equipo,
           tasksMap: new Map(),
           quizzesMap: new Map(),
+          forumCount: 0,
         };
         map.set(key, cur);
       }
@@ -510,6 +530,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (q.responsable && !entry.responsable) {
         entry.responsable = q.responsable;
       }
+    });
+
+    forumPosts.forEach((fp) => {
+      const { grupo, equipo } = parseGroupTeam(fp.autor);
+      if (grupo === 'Sin grupo' || equipo === 'Sin equipo') return;
+      const entry = ensureEntry(grupo, equipo);
+      entry.forumCount += 1;
     });
 
     finalProjects.forEach((fp) => {
@@ -546,6 +573,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           ? Math.round(quizScores.reduce((a, b) => a + b, 0) / quizScores.length)
           : null;
 
+        const totalForumMsgs = Math.max(
+          entry.forumCount,
+          entry.project?.evidencia_moodle.mensajesForo ?? 0
+        );
+
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
           totalClases: entry.project?.evidencia_moodle.totalClases ?? 4,
@@ -556,7 +588,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           promedioCuestionarios:
             quizzesAvg ?? entry.project?.evidencia_moodle.promedioCuestionarios ?? null,
           laboratorioPhishing: entry.project?.evidencia_moodle.laboratorioPhishing ?? false,
-          mensajesForo: entry.project?.evidencia_moodle.mensajesForo ?? 0,
+          mensajesForo: totalForumMsgs,
           tareasEntregadas: Math.max(
             tasksArr.length,
             entry.project?.evidencia_moodle.tareasEntregadas ?? 0
@@ -566,6 +598,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
         return {
           ...entry,
+          forumTotal: totalForumMsgs,
           tasksCount: tasksArr.length,
           tareasAvg,
           quizzesCount: quizzesArr.length,
@@ -583,7 +616,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         const gCmp = a.grupo.localeCompare(b.grupo);
         return gCmp !== 0 ? gCmp : a.equipo.localeCompare(b.equipo);
       });
-  }, [taskSubmissions, remoteQuizSubmissions, finalProjects, entregasGroupFilter]);
+  }, [taskSubmissions, remoteQuizSubmissions, forumPosts, finalProjects, entregasGroupFilter]);
 
   const gradingStats = useMemo(() => {
     const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
@@ -610,9 +643,29 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       ? Math.round(quizVals.reduce((a, b) => a + b, 0) / quizVals.length)
       : null;
     const pregunta4Auto =
-      avg !== null && quizzesAvg !== null
-        ? Math.round((avg + quizzesAvg) / 2)
-        : avg ?? quizzesAvg;
+      teamScoreboard.length > 0
+        ? Math.round(
+            (teamScoreboard.reduce((acc, t) => acc + t.preg4Base20, 0) /
+              teamScoreboard.length /
+              20) *
+              100
+          )
+        : avg !== null || quizzesAvg !== null || forumPosts.length > 0
+        ? Math.round(
+            (calculatePregunta4Base20({
+              clasesCompletadas: quizVals.length,
+              totalClases: 4,
+              cuestionariosHechos: quizVals.length,
+              promedioCuestionarios: quizzesAvg,
+              laboratorioPhishing: false,
+              mensajesForo: forumPosts.length,
+              tareasEntregadas: taskSubmissions.length,
+              promedioTareas: avg,
+            }) /
+              20) *
+              100
+          )
+        : null;
     return {
       total: taskSubmissions.length,
       pending,
@@ -620,9 +673,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       avg,
       quizzesCount: quizVals.length,
       quizzesAvg,
+      forumCount: forumPosts.length,
       pregunta4Auto,
     };
-  }, [taskSubmissions, remoteQuizSubmissions, quizAttempts]);
+  }, [taskSubmissions, remoteQuizSubmissions, quizAttempts, forumPosts, teamScoreboard]);
 
   const visibleSubmissions = useMemo(() => {
     const byGroup =
@@ -1616,21 +1670,27 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-bold text-[#0F6CBF]">
-                Pregunta 4 del Proyecto Final · Interacción evaluada en Tareas y Quizzes
+                Pregunta 4 del Proyecto Final · Interacción evaluada en Quiz, Foro y Tarea (20 pts)
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                Cada equipo aparece agrupado por su grupo y número de equipo con sus quizzes, tareas, nota de Pregunta 4 (/20) y Proyecto Final.
+                Los 20 puntos de la Pregunta 4 salen de Quizzes (8 pts), Tareas (8 pts) y Foro (4 pts) de cada equipo por grupo.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
+              <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
+                Quizzes: <strong>{gradingStats.quizzesAvg !== null ? `${gradingStats.quizzesAvg}/100` : '—'}</strong>
+              </span>
               <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
                 Tareas: <strong>{gradingStats.avg !== null ? `${gradingStats.avg}/100` : '—'}</strong>
               </span>
               <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
-                Quizzes: <strong>{gradingStats.quizzesAvg !== null ? `${gradingStats.quizzesAvg}/100` : '—'}</strong>
+                Foro: <strong>{gradingStats.forumCount}</strong>
               </span>
               <span className="rounded-md bg-[#0F6CBF] px-2.5 py-1 font-bold text-white tabular-nums">
-                Preg. 4: {gradingStats.pregunta4Auto !== null ? `${gradingStats.pregunta4Auto}/100 (${Math.round((gradingStats.pregunta4Auto / 100) * 20)}/20 pts)` : '—'}
+                Preg. 4 prom.:{' '}
+                {gradingStats.pregunta4Auto !== null
+                  ? `${Math.round((gradingStats.pregunta4Auto / 100) * 200) / 10}/20 pts`
+                  : '—'}
               </span>
             </div>
           </div>
@@ -1639,7 +1699,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="space-y-4">
               {teamScoreboard.length === 0 ? (
                 <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo resuelva un quiz, envíe una tarea o suba su proyecto desde su teléfono, aparecerá aquí agrupado por grupo.
+                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo resuelva un quiz, participe en el foro, envíe una tarea o suba su proyecto desde su teléfono, aparecerá aquí agrupado por grupo.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1667,7 +1727,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                         <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                           <p className="text-[11px] text-slate-500">Quizzes</p>
                           <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
@@ -1687,7 +1747,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           </p>
                         </div>
                         <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                          <p className="text-[11px] text-slate-500">Proyecto Final</p>
+                          <p className="text-[11px] text-slate-500">Foro</p>
+                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                            {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <p className="text-[11px] text-slate-500">Proyecto</p>
                           <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
                             {team.project
                               ? team.project.estado === 'Calificado'
@@ -2753,18 +2819,75 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={async () => {
-                await onSyncFromSheets();
-                setStatusMsg('Proyectos finales actualizados desde Google Sheets y Drive.');
-              }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Actualizar proyectos</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReferencePattern((cur) => !cur)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition shrink-0 ${
+                  showReferencePattern
+                    ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                    : 'border-blue-200 bg-blue-50 text-[#0F6CBF] hover:bg-blue-100'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{showReferencePattern ? 'Ocultar patrón de referencia' : 'Ver patrón de referencia'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSyncFromSheets();
+                  setStatusMsg('Proyectos finales actualizados desde Google Sheets y Drive.');
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Actualizar proyectos</span>
+              </button>
+            </div>
           </div>
+
+          {showReferencePattern && (
+            <div className="rounded-2xl border border-blue-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F6CBF]">
+                    Archivo Patrón Interno de Referencia (100 puntos → Base 40)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Modelo completo contra el cual la app compara cada entrega. Portada sin estética (hoja blanca por defecto) descuenta <strong>-3 puntos</strong>; lo demás (escuela, título, grupo e integrantes) es obligatorio.
+                  </p>
+                </div>
+                <span className="rounded-md bg-blue-50 border border-blue-200 px-2.5 py-1 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                  100 pts → 40 pts
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {PROJECT_REFERENCE_PATTERN.map((pat) => (
+                  <div
+                    key={pat.id}
+                    className="rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-900">{pat.titulo}</p>
+                      <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                        {pat.maxPuntos} pts
+                      </span>
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-slate-700 list-disc pl-4">
+                      {pat.obligatorio.map((req) => (
+                        <li key={req}>{req}</li>
+                      ))}
+                    </ul>
+                    <p className="rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-950">
+                      <strong>Penaliza si:</strong> {pat.alertaSuperficial}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {visibleFinalProjects.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
@@ -2795,7 +2918,36 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 practicaOverride: undefined,
               };
 
-              const autoPreg4Base20 = calculatePregunta4Base20(proj.evidencia_moodle);
+              const liveTeamEntry = teamScoreboard.find(
+                (t) =>
+                  t.grupo.replace(/\s+/g, '').toLowerCase() ===
+                    proj.grupo.replace(/\s+/g, '').toLowerCase() &&
+                  t.equipo.replace(/\s+/g, '').toLowerCase() ===
+                    proj.equipo.replace(/\s+/g, '').toLowerCase()
+              );
+              const mergedEvidence = liveTeamEntry
+                ? {
+                    ...proj.evidencia_moodle,
+                    cuestionariosHechos: Math.max(
+                      proj.evidencia_moodle.cuestionariosHechos,
+                      liveTeamEntry.quizzesCount
+                    ),
+                    promedioCuestionarios:
+                      liveTeamEntry.quizzesAvg ?? proj.evidencia_moodle.promedioCuestionarios,
+                    tareasEntregadas: Math.max(
+                      proj.evidencia_moodle.tareasEntregadas,
+                      liveTeamEntry.tasksCount
+                    ),
+                    promedioTareas:
+                      liveTeamEntry.tareasAvg ?? proj.evidencia_moodle.promedioTareas,
+                    mensajesForo: Math.max(
+                      proj.evidencia_moodle.mensajesForo,
+                      liveTeamEntry.forumTotal
+                    ),
+                  }
+                : proj.evidencia_moodle;
+
+              const autoPreg4Base20 = calculatePregunta4Base20(mergedEvidence);
               const sumTeoriaClave = editState.clave
                 .filter((c) => c.bloque === 'teoria')
                 .reduce((acc, c) => acc + c.obtenidos, 0);
@@ -2927,13 +3079,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   .filter(Boolean).length;
 
                 const nextParams: Record<string, number> = {
-                  portada: hasEquipoInfo ? (memberCount >= 2 ? 15 : 13) : 10,
-                  estructura: (proj.comentario || '').trim() ? 14 : 13,
+                  portada: hasEquipoInfo ? (memberCount >= 2 ? 10 : 8) : 6,
+                  introduccion: 9,
                   preg1: 14,
                   preg2: 14,
                   preg3: 14,
-                  anexos: autoPreg4Base20 >= 12 ? 5 : 4,
                   preg4: autoPreg4Base20,
+                  conclusiones: (proj.comentario || '').trim() ? 10 : 9,
+                  anexos: autoPreg4Base20 >= 12 ? 5 : 4,
                 };
                 const nextBase100 =
                   Math.round(Object.values(nextParams).reduce((a, b) => a + b, 0) * 10) / 10;
@@ -2950,9 +3103,107 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     clave: updatedClave,
                     retro:
                       editState.retro.trim() ||
-                      `Propuesta LMS: Proyecto evaluado en ${nextBase100}/100 (incluye Pregunta 4: ${autoPreg4Base20}/20 pts por Tareas y Quizzes) → Base 40: ${nextTeoria40}/40 pts. Falta asignar los 60 pts de la Exposición Oral el día de la discusión.`,
+                      `Propuesta LMS: Proyecto evaluado en ${nextBase100}/100 (incluye Pregunta 4: ${autoPreg4Base20}/20 pts por Quizzes, Tareas y Foro) → Base 40: ${nextTeoria40}/40 pts. Falta asignar los 60 pts de la Exposición Oral el día de la discusión.`,
                   },
                 }));
+              };
+
+              const activeReport = patternReports[proj.id];
+              const activePatternErr = patternErrors[proj.id];
+              const isAnalyzingThis = analyzingProjectId === proj.id;
+
+              const handleAnalyzeDriveProject = async () => {
+                setAnalyzingProjectId(proj.id);
+                setPatternErrors((prev) => {
+                  const next = { ...prev };
+                  delete next[proj.id];
+                  return next;
+                });
+                try {
+                  const remote = await fetchProjectFileFromDrive({
+                    rol: user.rol,
+                    token: user.token,
+                    proyectoId: proj.id,
+                  });
+                  if (!remote.ok || !remote.archivoBase64) {
+                    setPatternErrors((prev) => ({
+                      ...prev,
+                      [proj.id]: remote.unsupportedAction
+                        ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.1 en la pestaña Servidor (o usa "Comparar archivo local" aquí al lado).'
+                        : remote.error || 'No se pudo leer el archivo desde Google Drive.',
+                    }));
+                    return;
+                  }
+                  const bytes = decodeBase64FileBytes(remote.archivoBase64);
+                  const report = await analyzeProjectAgainstPattern(
+                    proj,
+                    bytes,
+                    remote.archivoNombre || proj.archivo_nombre,
+                    remote.mimeType || proj.archivo_tipo
+                  );
+                  setPatternReports((prev) => ({ ...prev, [proj.id]: report }));
+                } catch (err) {
+                  setPatternErrors((prev) => ({
+                    ...prev,
+                    [proj.id]:
+                      err instanceof Error
+                        ? err.message
+                        : 'Error al analizar el documento contra el patrón.',
+                  }));
+                } finally {
+                  setAnalyzingProjectId(null);
+                }
+              };
+
+              const handleAnalyzeLocalFile = async (
+                e: React.ChangeEvent<HTMLInputElement>
+              ) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setAnalyzingProjectId(proj.id);
+                setPatternErrors((prev) => {
+                  const next = { ...prev };
+                  delete next[proj.id];
+                  return next;
+                });
+                try {
+                  const buf = await file.arrayBuffer();
+                  const report = await analyzeProjectAgainstPattern(
+                    proj,
+                    new Uint8Array(buf),
+                    file.name,
+                    file.type
+                  );
+                  setPatternReports((prev) => ({ ...prev, [proj.id]: report }));
+                } catch (err) {
+                  setPatternErrors((prev) => ({
+                    ...prev,
+                    [proj.id]:
+                      err instanceof Error
+                        ? err.message
+                        : 'No se pudo leer el archivo local seleccionado.',
+                  }));
+                } finally {
+                  setAnalyzingProjectId(null);
+                }
+              };
+
+              const applyPatternReportToGrading = (report: ProjectPatternReport) => {
+                const updatedClave = syncTeoriaIntoClave(editState.clave, report.suggestedBase40);
+                setProjectRubricEdits((prev) => ({
+                  ...prev,
+                  [proj.id]: {
+                    ...editState,
+                    docParams100: { ...report.suggestedParams100 },
+                    teoriaOverride: undefined,
+                    clave: updatedClave,
+                    retro: report.suggestedFeedback,
+                  },
+                }));
+                setStatusMsg(
+                  `Pre-calificación comparativa aplicada (${report.suggestedBase100}/100 → ${report.suggestedBase40}/40 pts) para ${proj.grupo} · ${proj.equipo}. Revísala antes de guardar.`
+                );
               };
 
               const updateCriterion = (
@@ -3174,40 +3425,207 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-xs font-bold text-slate-800">
-                          Evidencia automática en Moodle (Pregunta 4):
+                          Pregunta 4 · Interacción en Moodle (Quiz + Foro + Tarea):
                         </p>
                         <span className="rounded-md bg-[#0F6CBF] px-2 py-0.5 font-mono text-[11px] font-bold text-white tabular-nums">
                           Preg. 4: {autoPreg4Base20} / 20 pts
                         </span>
                       </div>
                       <p className="text-xs text-slate-700 tabular-nums">
-                        Clases:{' '}
-                        <strong>
-                          {proj.evidencia_moodle.clasesCompletadas}/{proj.evidencia_moodle.totalClases}
-                        </strong>{' '}
-                        · Quizzes: <strong>{proj.evidencia_moodle.cuestionariosHechos}</strong>
-                        {proj.evidencia_moodle.promedioCuestionarios !== null
-                          ? ` (${proj.evidencia_moodle.promedioCuestionarios}%)`
+                        Quizzes (8 pts): <strong>{mergedEvidence.cuestionariosHechos}/4</strong>
+                        {mergedEvidence.promedioCuestionarios !== null
+                          ? ` (${mergedEvidence.promedioCuestionarios}%)`
                           : ''}{' '}
-                        · Tareas: <strong>{proj.evidencia_moodle.tareasEntregadas}/5</strong>
-                        {proj.evidencia_moodle.promedioTareas !== undefined &&
-                        proj.evidencia_moodle.promedioTareas !== null
-                          ? ` (${proj.evidencia_moodle.promedioTareas}%)`
+                        · Tareas (8 pts): <strong>{mergedEvidence.tareasEntregadas}/5</strong>
+                        {mergedEvidence.promedioTareas !== undefined &&
+                        mergedEvidence.promedioTareas !== null
+                          ? ` (${mergedEvidence.promedioTareas}%)`
                           : ''}{' '}
-                        · Lab:{' '}
-                        <strong>{proj.evidencia_moodle.laboratorioPhishing ? 'Sí' : 'No'}</strong> ·
-                        Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong>
+                        · Foro (4 pts): <strong>{mergedEvidence.mensajesForo}</strong> aporte(s)
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={proposeProjectLmsEvaluation}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 shrink-0"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Proponer evaluación automática LMS</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isAnalyzingThis}
+                        onClick={() => void handleAnalyzeDriveProject()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0B5699] disabled:opacity-60"
+                      >
+                        {isAnalyzingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isAnalyzingThis ? 'Analizando archivo...' : 'Analizar contra patrón'}
+                        </span>
+                      </button>
+
+                      <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                        <FileUp className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                        <span>Comparar local</span>
+                        <input
+                          type="file"
+                          accept=".docx,.pptx,.pdf"
+                          onChange={(e) => void handleAnalyzeLocalFile(e)}
+                          className="sr-only"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShowPatternPerProject((prev) => ({
+                            ...prev,
+                            [proj.id]: !prev[proj.id],
+                          }))
+                        }
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{showPatternPerProject[proj.id] ? 'Ocultar guía' : 'Guía patrón'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={proposeProjectLmsEvaluation}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Propuesta rápida LMS</span>
+                      </button>
+                    </div>
                   </div>
+
+                  {activePatternErr && (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                      <span>{activePatternErr}</span>
+                    </div>
+                  )}
+
+                  {showPatternPerProject[proj.id] && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2.5">
+                      <p className="text-xs font-bold text-[#0F6CBF]">
+                        Lista de cotejo del Archivo Patrón (100 pts → base 40):
+                      </p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {PROJECT_REFERENCE_PATTERN.map((pat) => (
+                          <div
+                            key={pat.id}
+                            className="rounded-lg border border-blue-100 bg-white p-2.5 text-[11px]"
+                          >
+                            <p className="font-bold text-slate-900">{pat.titulo}</p>
+                            <p className="mt-0.5 text-slate-600">{pat.criterioCompleto}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeReport && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-blue-100 pb-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-[#0F6CBF]">
+                              Comparación automática contra Patrón ({activeReport.formatoDetectado})
+                            </span>
+                            <span className="rounded-md bg-white border border-blue-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                              ~{activeReport.palabrasTotales} palabras · {activeReport.imagenesDetectadas} imágenes
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-700">{activeReport.resumenGeneral}</p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => applyPatternReportToGrading(activeReport)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0B5699] shrink-0"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            Aplicar nota sugerida ({activeReport.suggestedBase100}/100 →{' '}
+                            {activeReport.suggestedBase40}/40)
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Portada 4 mandatory + estetica -3 pts indicator */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-bold text-slate-700 mr-1">Portada:</span>
+                        {[
+                          { label: 'Escuela IPU', ok: activeReport.portadaChecks.escuela },
+                          { label: 'Título', ok: activeReport.portadaChecks.titulo },
+                          { label: 'Grupo', ok: activeReport.portadaChecks.grupo },
+                          { label: 'Integrantes', ok: activeReport.portadaChecks.integrantes },
+                        ].map((chk) => (
+                          <span
+                            key={chk.label}
+                            className={`rounded-md border px-2 py-0.5 font-semibold ${
+                              chk.ok
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-red-200 bg-red-50 text-red-700'
+                            }`}
+                          >
+                            {chk.ok ? '✓' : '✗'} {chk.label}
+                          </span>
+                        ))}
+                        <span
+                          className={`rounded-md border px-2 py-0.5 font-semibold ${
+                            activeReport.portadaChecks.esteticaDetectada
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : activeReport.portadaChecks.sancionHojaBlancaAplicada
+                              ? 'border-red-300 bg-red-50 text-red-800'
+                              : 'border-amber-200 bg-amber-50 text-amber-900'
+                          }`}
+                        >
+                          {activeReport.portadaChecks.esteticaDetectada
+                            ? '✓ Diseño estético (+3)'
+                            : activeReport.portadaChecks.sancionHojaBlancaAplicada
+                            ? '⚠ Hoja blanca (-3 pts)'
+                            : 'Verificar estética visual'}
+                        </span>
+                      </div>
+
+                      {/* Per-section comparison results */}
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                        {activeReport.secciones.map((sec) => (
+                          <div
+                            key={sec.id}
+                            className="rounded-lg border border-slate-200 bg-white p-3 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {sec.titulo}
+                              </p>
+                              <span
+                                className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                                  sec.estado === 'completo'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : sec.estado === 'parcial'
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : 'bg-red-50 text-red-700 border border-red-200'
+                                }`}
+                              >
+                                {sec.puntosSugeridos}/{sec.maxPuntos}
+                              </span>
+                            </div>
+                            {sec.hallazgos.map((h) => (
+                              <p key={h} className="text-[11px] text-emerald-800">
+                                • {h}
+                              </p>
+                            ))}
+                            {sec.alertas.map((a) => (
+                              <p key={a} className="text-[11px] font-medium text-amber-800">
+                                ! {a}
+                              </p>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Split Comfortable Workspace: Document Reader (when open) + Base100->40 Comparative Evaluator & Clave */}
                   <div
@@ -3347,6 +3765,19 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                       </button>
                                     );
                                   })}
+                                  {param.id === 'portada' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => tapDocParam('portada', 7)}
+                                      className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition tabular-nums ${
+                                        val === 7
+                                          ? 'border-red-700 bg-red-700 text-white'
+                                          : 'border-red-200 bg-red-50 text-red-800 hover:bg-red-100'
+                                      }`}
+                                    >
+                                      Hoja blanca (-3 → 7)
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -4318,10 +4749,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.0)
+                  Código Apps Script blindado (Code.gs v2.1)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye ocultar el botón «Soy Profesor» a estudiantes, gestión de contraseñas de usuarios y grupos, Interruptor Maestro, tokens duraderos y visor directo en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye análisis comparativo de archivos en Drive contra el patrón, ocultar «Soy Profesor», gestión de usuarios/claves, Interruptor Maestro, tokens duraderos y subida segura. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button

@@ -173,34 +173,19 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : 'Inicia sesión con la contraseña real de tu grupo',
     },
     {
-      label: 'Clases estudiadas en el Aula Virtual',
-      done: evidence.clasesCompletadas >= 1,
-      detail: `${evidence.clasesCompletadas} de ${evidence.totalClases} completadas`,
-    },
-    {
-      label: 'Cuestionarios autocalificables respondidos (Quizzes 1–4)',
+      label: 'Quizzes en Moodle (hasta 8 pts de Pregunta 4)',
       done: evidence.cuestionariosHechos >= 1,
       detail:
         evidence.cuestionariosHechos > 0
-          ? `${evidence.cuestionariosHechos} hecho(s)${
+          ? `${evidence.cuestionariosHechos} de 4 hecho(s)${
               evidence.promedioCuestionarios !== null
                 ? ` · Promedio ${evidence.promedioCuestionarios}%`
                 : ''
             }`
-          : 'Pendiente por responder',
+          : '0 de 4 cuestionarios respondidos',
     },
     {
-      label: 'Laboratorio de Contraseñas y Phishing',
-      done: evidence.laboratorioPhishing,
-      detail: evidence.laboratorioPhishing ? 'Completado' : 'Pendiente en Clase 2',
-    },
-    {
-      label: 'Aportes en el Foro de debate',
-      done: evidence.mensajesForo >= 1,
-      detail: `${evidence.mensajesForo} mensaje(s) publicado(s)`,
-    },
-    {
-      label: 'Tareas enviadas y evaluadas (Tareas 1–5)',
+      label: 'Tareas enviadas y evaluadas (hasta 8 pts de Pregunta 4)',
       done: evidence.tareasEntregadas >= 1,
       detail:
         evidence.tareasEntregadas > 0
@@ -210,6 +195,11 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 : ''
             }`
           : '0 de 5 entregas registradas',
+    },
+    {
+      label: 'Participación en el Foro de debate (hasta 4 pts de Pregunta 4)',
+      done: evidence.mensajesForo >= 1,
+      detail: `${evidence.mensajesForo} aporte(s) publicado(s) por tu equipo`,
     },
   ];
 
@@ -855,27 +845,29 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
 
             {/* Automatic Moodle Interaction Evidence Card */}
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-800">
-                Evidencia automática que se adjuntará con tu entrega:
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700 sm:grid-cols-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-slate-800">
+                  Evidencia automática para la Pregunta 4 (Quiz + Foro + Tarea):
+                </p>
+                <span className="rounded-md bg-[#0F6CBF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white tabular-nums">
+                  Preg. 4 estimada: {calculatePregunta4Base20(evidence)} / 20 pts
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-3">
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Clases: <strong>{evidence.clasesCompletadas}/{evidence.totalClases}</strong>
-                </div>
-                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Quizzes: <strong>{evidence.cuestionariosHechos}</strong>
+                  Quizzes (hasta 8 pts): <strong>{evidence.cuestionariosHechos}/4</strong>
                   {evidence.promedioCuestionarios !== null
                     ? ` (${evidence.promedioCuestionarios}%)`
                     : ''}
                 </div>
-                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200">
-                  Lab. Phishing: <strong>{evidence.laboratorioPhishing ? 'Sí' : 'No'}</strong>
+                <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
+                  Tareas (hasta 8 pts): <strong>{evidence.tareasEntregadas}/5</strong>
+                  {evidence.promedioTareas !== undefined && evidence.promedioTareas !== null
+                    ? ` (${evidence.promedioTareas}%)`
+                    : ''}
                 </div>
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Foro / Tareas:{' '}
-                  <strong>
-                    {evidence.mensajesForo} / {evidence.tareasEntregadas}
-                  </strong>
+                  Foro (hasta 4 pts): <strong>{evidence.mensajesForo}</strong> aporte(s)
                 </div>
               </div>
             </div>

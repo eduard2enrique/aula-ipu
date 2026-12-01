@@ -915,6 +915,46 @@ export async function saveUploadConfigInSheets(params: {
   });
 }
 
+export async function fetchProjectFileFromDrive(params: {
+  rol: UserRole;
+  token?: string;
+  proyectoId: string;
+}): Promise<{
+  ok: boolean;
+  archivoNombre?: string;
+  mimeType?: string;
+  archivoBase64?: string;
+  unsupportedAction?: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await callAppsScriptPost<{
+      ok: boolean;
+      archivoNombre?: string;
+      mimeType?: string;
+      archivoBase64?: string;
+      error?: string;
+    }>(
+      {
+        accion: 'leerProyectoDrive',
+        rol: params.rol,
+        token: params.token,
+        proyectoId: params.proyectoId,
+      },
+      45000
+    );
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al leer el archivo en Drive.',
+    };
+  }
+}
+
 export async function deleteFinalProjectInSheets(params: {
   rol: UserRole;
   token?: string;

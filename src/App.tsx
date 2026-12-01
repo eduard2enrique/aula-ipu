@@ -613,10 +613,17 @@ export default function App() {
     if (!forumDraft.trim()) return;
     setForumNotice(null);
 
+    const forumAuthor =
+      user.rol === 'profesor'
+        ? user.nombre
+        : studentMemberName.trim()
+        ? `${studentMemberName.trim()} (${studentSubmitterName})`
+        : studentSubmitterName;
+
     const post: ForumPost = {
       id: `foro-${Date.now()}`,
       curso_id: activeCourse.id,
-      autor: user.nombre,
+      autor: forumAuthor,
       rol: user.rol,
       fecha: 'Ahora mismo',
       mensaje: forumDraft.trim(),
@@ -628,7 +635,7 @@ export default function App() {
     const syncRes = await tryExtendedAction({
       accion: 'publicarForo',
       cursoId: activeCourse.id,
-      autor: user.nombre,
+      autor: forumAuthor,
       rol: user.rol,
       token: user.token,
       mensaje: post.mensaje,
@@ -817,9 +824,15 @@ export default function App() {
       ? a.teacherScore
       : Math.round((a.score / a.total) * 100)
   );
-  const myForumCount = forumPosts.filter(
-    (p) => p.autor.trim().toLowerCase() === user.nombre.trim().toLowerCase()
-  ).length;
+  const myForumCount = forumPosts.filter((p) => {
+    const authLower = p.autor.trim().toLowerCase();
+    const teamTagLower = studentSubmitterName.trim().toLowerCase();
+    const userLower = user.nombre.trim().toLowerCase();
+    return (
+      (teamTagLower && authLower.includes(teamTagLower)) ||
+      (userLower && authLower === userLower)
+    );
+  }).length;
 
   const baseEvidence: MoodleEvidenceSnapshot = {
     clasesCompletadas: completedLessons.length,
@@ -1803,6 +1816,7 @@ export default function App() {
             courses={allCourses}
             submissions={submissions}
             quizAttempts={quizAttempts}
+            forumPosts={forumPosts}
             finalProjects={finalProjects}
             uploadConfig={uploadConfig}
             onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}

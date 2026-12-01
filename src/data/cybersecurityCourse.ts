@@ -5,6 +5,7 @@ import type {
   Participant,
   ProjectRubricCheckItem,
   ProjectRubricCriterion,
+  ReferencePatternSection,
   Submission,
 } from '../types/moodle';
 
@@ -81,45 +82,192 @@ export const TASK_LMS_CRITERIA: LmsTapCriterion[] = [
 export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
   {
     id: 'portada',
-    label: '1. Portada y estética creativa',
-    detail: 'Título del proyecto, hasta 5 integrantes, grupo (12mo 1–4), equipo y diseño cuidado.',
-    maxPuntos: 15,
+    label: '1. Portada obligatoria + estética (-3 pts si es hoja blanca)',
+    detail:
+      'Escuela (IPU Antonio López Fernández), título, grupo e integrantes son obligatorios; 3 pts evalúan la estética de portada (hoja blanca por defecto = -3 pts).',
+    maxPuntos: 10,
   },
   {
-    id: 'estructura',
-    label: '2. Estructura oficial, conclusiones y bibliografía',
-    detail: 'Desarrollo (1–4), Conclusiones, Recomendaciones, Bibliografía y ortografía.',
-    maxPuntos: 15,
+    id: 'introduccion',
+    label: '2. Introducción coherente',
+    detail:
+      'Presenta el propósito del proyecto, contextualiza la teleformación y anticipa la estructura del informe.',
+    maxPuntos: 10,
   },
   {
     id: 'preg1',
-    label: '3. Pregunta 1: Teleformación y Moodle',
-    detail: 'Define plataforma de teleformación, qué es Moodle y su utilidad educativa.',
+    label: '3. Pregunta 1: Teleformación y Moodle (amplia y correcta)',
+    detail:
+      'Define plataforma de teleformación y explica qué es Moodle, su enfoque pedagógico y utilidad real (no solo una frase corta).',
     maxPuntos: 15,
   },
   {
     id: 'preg2',
-    label: '4. Pregunta 2: Características e interactividad',
-    detail: 'Explica características de Moodle y sus métodos interactivos de aprendizaje.',
+    label: '4. Pregunta 2: Características y métodos interactivos (amplia)',
+    detail:
+      'Detalla características y explica cómo funciona cada método interactivo (foro, cuestionario, tareas, chat, glosario), no solo nombrarlos.',
     maxPuntos: 15,
   },
   {
     id: 'preg3',
     label: '5. Pregunta 3: Uso en Cuba y brecha digital',
-    detail: 'Analiza el uso en el contexto cubano y su relación con la brecha digital.',
+    detail:
+      'Argumenta su utilidad en escuelas cubanas, acceso y relación concreta con la reducción de la brecha digital.',
     maxPuntos: 15,
   },
   {
+    id: 'preg4',
+    label: '6. Pregunta 4: Interacción en Moodle (Quiz, Foro y Tarea)',
+    detail:
+      'Vale 20 puntos automáticos exclusivos de Quizzes (8 pts), Tareas (8 pts) y Foro (4 pts) en el Aula Virtual (revaluable por el docente).',
+    maxPuntos: 20,
+  },
+  {
+    id: 'conclusiones',
+    label: '7. Conclusiones y Recomendaciones coherentes',
+    detail:
+      'Conclusiones derivadas del desarrollo y recomendaciones concretas y viables para el IPU.',
+    maxPuntos: 10,
+  },
+  {
     id: 'anexos',
-    label: '6. Anexos: capturas pegadas en el documento',
-    detail: 'Capturas de pantalla reales del trabajo estudiantil insertadas como evidencia.',
+    label: '8. Anexos propuestos (capturas reales) y Bibliografía',
+    detail:
+      'Incluye las capturas reales trabajando en el simulador Moodle y las fuentes consultadas.',
     maxPuntos: 5,
+  },
+];
+
+export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
+  {
+    id: 'portada',
+    titulo: '1. Portada completa y estética (10 pts · -3 pts por hoja blanca)',
+    maxPuntos: 10,
+    penalizacionEstetica: 3,
+    obligatorio: [
+      'Nombre de la escuela: IPU Antonio López Fernández',
+      'Título claro del proyecto sobre Moodle / Teleformación',
+      'Grupo (12mo 1 al 12mo 4) y número de equipo',
+      'Nombres y apellidos completos de todos los integrantes',
+      'Diseño estético (encabezado, colores, marco, tipografía o imagen institucional; si es hoja blanca simple: -3 pts)',
+    ],
+    criterioCompleto:
+      'Reúne los 4 datos institucionales obligatorios y presenta una portada visualmente cuidada (no hoja en blanco por defecto).',
+    alertaSuperficial:
+      'Falta algún dato obligatorio (escuela, título, grupo o integrantes) o está entregada en hoja blanca sin estética (-3 pts).',
+    ejemploModelo:
+      'IPU Antonio López Fernández · Proyecto Final de Informática 12mo Grado: "Moodle como Plataforma de Teleformación y Reducción de la Brecha Digital" · Grupo 12mo 2 · Equipo 3 · Integrantes: ... (con marco/colores o insignia escolar).',
+  },
+  {
+    id: 'introduccion',
+    titulo: '2. Introducción coherente (10 pts)',
+    maxPuntos: 10,
+    obligatorio: [
+      'Explica de qué trata el trabajo y su objetivo principal',
+      'Contextualiza la educación digital y el simulador del IPU',
+      'Redacción fluida, coherente y conectada con el desarrollo',
+    ],
+    criterioCompleto:
+      'Presenta con claridad el propósito del estudio, la importancia de los entornos virtuales y qué se aborda en las preguntas 1–4.',
+    alertaSuperficial:
+      'Falta la sección de Introducción o se limita a 1–2 líneas genéricas sin explicar el objetivo del proyecto.',
+    ejemploModelo:
+      '"El presente trabajo analiza el papel de las plataformas de teleformación, en especial Moodle, para fortalecer el aprendizaje en el IPU Antonio López Fernández..."',
+  },
+  {
+    id: 'preg1',
+    titulo: '3. Pregunta 1: Teleformación y Moodle (15 pts)',
+    maxPuntos: 15,
+    obligatorio: [
+      'Concepto claro de plataforma de teleformación (LMS / entorno virtual)',
+      'Qué es Moodle (código abierto, constructivismo social, gestión de cursos)',
+      'Para qué sirve y qué ventajas aporta al docente y al estudiante',
+    ],
+    criterioCompleto:
+      'Explica con amplitud qué es una plataforma de teleformación, define Moodle con rigor técnico-pedagógico y ejemplifica su utilidad.',
+    alertaSuperficial:
+      'Respuesta telegráfica tipo "Moodle es una plataforma educativa para dar clases online y ya", sin desarrollar conceptos ni funciones.',
+    ejemploModelo:
+      'Define teleformación como sistema web para gestionar contenidos, comunicación y evaluación; explica Moodle como LMS modular de software libre orientado al aprendizaje colaborativo.',
+  },
+  {
+    id: 'preg2',
+    titulo: '4. Pregunta 2: Características y métodos interactivos (15 pts)',
+    maxPuntos: 15,
+    obligatorio: [
+      'Características principales (modularidad, accesibilidad, seguimiento, roles, seguridad)',
+      'Métodos interactivos explicados: foro, cuestionarios/quiz, tareas, chat, glosario o laboratorio',
+      'Cómo interactúan profesor y estudiante mediante esas herramientas',
+    ],
+    criterioCompleto:
+      'Describe múltiples características de Moodle y explica qué aporta cada método interactivo al aprendizaje activo.',
+    alertaSuperficial:
+      'Solo enumera palabras sueltas ("tiene foro, quiz, tareas y chat") sin explicar cómo funcionan ni su valor pedagógico.',
+    ejemploModelo:
+      'Explica que el Foro fomenta el debate asincrónico entre estudiantes, el Quiz brinda retroalimentación inmediata, las Tareas permiten entrega y recalificación docente, etc.',
+  },
+  {
+    id: 'preg3',
+    titulo: '5. Pregunta 3: Uso en Cuba y brecha digital (15 pts)',
+    maxPuntos: 15,
+    obligatorio: [
+      'Situación e importancia del uso educativo en Cuba (universidades, preuniversitarios, redes nacionales)',
+      'Concepto de brecha digital (acceso, conectividad, equipamiento, habilidades digitales)',
+      'Cómo plataformas ligeras o Moodle ayudan a reducir esa brecha',
+    ],
+    criterioCompleto:
+      'Vincula de forma argumentada la realidad tecnológica cubana (datos móviles, red nacional, recursos escolares) con la brecha digital y el acceso equitativo.',
+    alertaSuperficial:
+      'Menciona Cuba o internet de pasada sin definir la brecha digital ni argumentar soluciones o desafíos reales.',
+    ejemploModelo:
+      'Analiza el acceso desde teléfonos o laboratorios escolares, el ahorro de datos frente a plataformas pesadas y el desarrollo de competencias digitales en 12mo grado.',
   },
   {
     id: 'preg4',
-    label: '7. Pregunta 4: Interacción y evaluación en Tareas y Quizzes del Moodle',
-    detail: 'Vale 20 puntos automáticos según respuestas en quizzes, tareas entregadas y práctica en el aula (revaluable por el docente).',
+    titulo: '6. Pregunta 4: Interacción real en Moodle — Quiz, Foro y Tarea (20 pts)',
     maxPuntos: 20,
+    obligatorio: [
+      'Quizzes 1–4 completados y evaluados (hasta 8 pts)',
+      'Tareas 1–5 entregadas y evaluadas (hasta 8 pts)',
+      'Participación activa del equipo en el Foro de debate (hasta 4 pts)',
+    ],
+    criterioCompleto:
+      'Los 20 puntos salen directamente de la interacción del equipo en Quiz (8), Tarea (8) y Foro (4), revaluable por el profesor.',
+    alertaSuperficial:
+      'Falta completar quizzes, entregar tareas o participar en el foro dentro del Aula Virtual.',
+    ejemploModelo:
+      'Resume su experiencia participando en los quizzes, tareas y foro del curso, respaldada por la nota acumulada de 20 puntos en Moodle.',
+  },
+  {
+    id: 'conclusiones',
+    titulo: '7. Conclusiones y Recomendaciones coherentes (10 pts)',
+    maxPuntos: 10,
+    obligatorio: [
+      'Conclusiones coherentes con los puntos tratados en el desarrollo',
+      'Recomendaciones prácticas dirigidas al IPU / estudiantes / uso responsable',
+      'Redacción ordenada y sin contradicciones',
+    ],
+    criterioCompleto:
+      'Sintetiza aprendizajes reales sobre teleformación/ciberseguridad y propone mejoras concretas y aplicables en la escuela.',
+    alertaSuperficial:
+      'Falta una de las dos secciones (Conclusiones o Recomendaciones) o son frases aisladas sin relación con el contenido.',
+    ejemploModelo:
+      'Concluye el valor de Moodle en la preparación preuniversitaria y recomienda optimizar materiales ligeros, contraseñas seguras y estudio sistemático.',
+  },
+  {
+    id: 'anexos',
+    titulo: '8. Anexos propuestos y Bibliografía (5 pts)',
+    maxPuntos: 5,
+    obligatorio: [
+      'Capturas de pantalla reales del equipo dentro de la app (Área personal, Quiz, Foro, Tareas)',
+      'Referencias bibliográficas o fuentes consultadas',
+    ],
+    criterioCompleto:
+      'Incluye los anexos visuales propuestos incrustados en el documento y cita las fuentes empleadas.',
+    alertaSuperficial:
+      'Sin imágenes de evidencia pegadas en Anexos o sin apartado de Bibliografía.',
+    ejemploModelo:
+      'Anexo 1: Captura del Quiz completado · Anexo 2: Captura del Foro / Entrega de tarea · Bibliografía: Documentación oficial de Moodle, materiales del curso IPU.',
   },
 ];
 
@@ -128,23 +276,21 @@ export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
     return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20)));
   }
   const totalQuizzesRef = Math.max(4, ev.totalClases || 4);
-  const quizCompletion = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef) * 4;
+  // 8 pts de Quizzes (3 por completar + 5 por nota), 8 pts de Tareas (3 por entregar + 5 por nota), 4 pts de Foro
+  const quizCompletion = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef) * 3;
   const quizPerformance = ((ev.promedioCuestionarios ?? 0) / 100) * 5;
-  const tareasCompletion = Math.min(1, ev.tareasEntregadas / 5) * 4;
+  const tareasCompletion = Math.min(1, ev.tareasEntregadas / 5) * 3;
   const tareasPerformance =
     ev.promedioTareas !== undefined && ev.promedioTareas !== null
-      ? (ev.promedioTareas / 100) * 4
-      : Math.min(4, (ev.tareasEntregadas / 5) * 3.5);
-  const aulaExtra =
-    (ev.clasesCompletadas >= 2 ? 1 : ev.clasesCompletadas >= 1 ? 0.5 : 0) +
-    (ev.laboratorioPhishing ? 1 : 0) +
-    (ev.mensajesForo >= 1 ? 1 : 0);
+      ? (ev.promedioTareas / 100) * 5
+      : Math.min(4, (ev.tareasEntregadas / 5) * 4);
+  const foroPts = ev.mensajesForo >= 2 ? 4 : ev.mensajesForo >= 1 ? 2.5 : 0;
 
   return Math.max(
     0,
     Math.min(
       20,
-      Math.round(quizCompletion + quizPerformance + tareasCompletion + tareasPerformance + aulaExtra)
+      Math.round(quizCompletion + quizPerformance + tareasCompletion + tareasPerformance + foroPts)
     )
   );
 }
@@ -665,40 +811,47 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 ];
 
 export const PREGUNTA_4_TEXTO =
-  '4. Práctica (20 puntos de los 100 del proyecto → 8 pts en base 40): Participación activa como estudiante en el Aula Virtual Moodle completando las clases, los cuestionarios autocalificables (Quizzes 1–4), el laboratorio interactivo, el foro y las 5 tareas del curso, adjuntando capturas reales en los anexos.';
+  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los cuestionarios (Quizzes 1–4 · 8 pts), entregando las 5 tareas (8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
 
 export const PROJECT_REQUIRED_SECTIONS = [
   {
-    titulo: '1. Portada creativa y con estética',
-    detalle: 'Título del proyecto, nombres y apellidos de los integrantes (hasta 5), grupo (12mo 1–4), número de equipo y fecha.',
+    titulo: '1. Portada completa y estética (-3 pts si es hoja blanca)',
+    detalle:
+      'Obligatorio: Escuela (IPU Antonio López Fernández), título, grupo (12mo 1–4), equipo e integrantes, con diseño estético (no hoja blanca por defecto).',
   },
   {
-    titulo: '2. Desarrollo (Preguntas 1 a la 4)',
-    detalle: 'Preguntas 1, 2 y 3 redactadas en el documento + Pregunta 4 (20/100 pts) obtenida al responder quizzes y tareas en este Moodle.',
+    titulo: '2. Introducción coherente',
+    detalle: 'Presenta el tema de la teleformación, el objetivo del trabajo y lo que aborda el desarrollo.',
   },
   {
-    titulo: '3. Conclusiones',
-    detalle: 'Valoración final del equipo sobre la importancia de Moodle en el aprendizaje y la transformación digital.',
+    titulo: '3. Desarrollo amplio (Preguntas 1 a la 4)',
+    detalle:
+      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (sin definiciones sueltas) + Pregunta 4 (20/100 pts) obtenida desde Quiz, Foro y Tarea en este Moodle.',
   },
   {
-    titulo: '4. Recomendaciones',
-    detalle: 'Sugerencias concretas para aprovechar el Aula Virtual en el IPU Antonio López Fernández.',
+    titulo: '4. Conclusiones y Recomendaciones coherentes',
+    detalle:
+      'Conclusiones derivadas del desarrollo y sugerencias concretas para aprovechar el Aula Virtual en el IPU Antonio López Fernández.',
   },
   {
-    titulo: '5. Anexos y Bibliografía',
-    detalle: 'Capturas de pantalla de su participación como estudiantes en esta app y fuentes consultadas.',
+    titulo: '5. Anexos propuestos y Bibliografía',
+    detalle: 'Capturas de pantalla reales de su participación en esta app y fuentes consultadas.',
   },
 ] as const;
 
 export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]> = {
   estructura: [
-    { id: 'portada', label: 'Portada creativa (título, integrantes, grupo y equipo)', puntos: 3 },
+    {
+      id: 'portada',
+      label: 'Portada completa (escuela, título, grupo, integrantes) y estética (no hoja blanca)',
+      puntos: 3,
+    },
     {
       id: 'secciones',
-      label: 'Estructura completa (Desarrollo 1–4, Conclusiones, Recomendaciones y Bibliografía)',
+      label: 'Introducción, Conclusiones y Recomendaciones coherentes y completas',
       puntos: 4,
     },
-    { id: 'estetica', label: 'Estética, anexos con capturas y ortografía cuidada', puntos: 3 },
+    { id: 'estetica', label: 'Presentación visual, ortografía y Bibliografía citada', puntos: 3 },
   ],
   contenido: [
     { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 7 },
@@ -710,7 +863,7 @@ export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]>
     { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 7 },
   ],
   anexos: [
-    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Tareas, Quizzes y práctica en Moodle', puntos: 5 },
+    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Interacción en Quiz, Foro y Tarea', puntos: 5 },
     { id: 'capturas', label: 'Capturas reales pegadas en Anexos del proyecto', puntos: 3 },
   ],
   exposicion: [
@@ -753,8 +906,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'anexos',
     bloque: 'teoria',
-    titulo: '3. Pregunta 4 (20/100 → 8/40): Tareas, Quizzes y capturas Moodle',
-    descripcion: 'Nota automática obtenida en quizzes, tareas y práctica en el Aula Virtual (revaluable por el docente).',
+    titulo: '3. Pregunta 4 (20/100 → 8/40): Quiz, Foro y Tarea en Moodle',
+    descripcion: 'Nota automática obtenida de quizzes, foro y tareas en el Aula Virtual (revaluable por el docente).',
     maxPuntos: 8,
     obtenidos: 8,
     motivoDescuento: '',
@@ -783,8 +936,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ
- * Servidor blindado en Google Apps Script + Drive
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.1)
+ * Servidor blindado en Google Apps Script + Drive + Lectura comparativa
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -863,6 +1016,7 @@ function responderParametros(p) {
         case 'getProyectosFinales':      r = getProyectosFinales(p); break;
         case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
         case 'configurarSubidas':        r = configurarSubidas(p); break;
+        case 'leerProyectoDrive':        r = leerProyectoDrive(p); break;
         case 'eliminarProyectoFinal':    r = eliminarProyectoFinal(p); break;
         case 'limpiarProyectosFinales':  r = limpiarProyectosFinales(p); break;
         case 'getServidorEstado':        r = getServidorEstado(); break;
@@ -1517,6 +1671,45 @@ function esArchivoDeCarpetaProyectos(file) {
     if (padres.next().getName() === CARPETA_DRIVE) return true;
   }
   return false;
+}
+
+function leerProyectoDrive(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede analizar archivos de Google Drive.' };
+  }
+  const h = asegurarPestanaProyectos();
+  const valores = h.getDataRange().getValues();
+  if (valores.length < 2) return { ok: false, error: 'No hay proyectos registrados.' };
+  const cab = valores[0];
+  const idxId = cab.indexOf('id');
+  const idxFileId = cab.indexOf('archivo_id');
+  const idxNombre = cab.indexOf('archivo_nombre');
+  const idxTipo = cab.indexOf('archivo_tipo');
+
+  for (let i = 1; i < valores.length; i++) {
+    if (String(valores[i][idxId]) === String(p.proyectoId)) {
+      const fileId = idxFileId >= 0 ? String(valores[i][idxFileId] || '') : '';
+      if (!fileId) {
+        return { ok: false, error: 'Este proyecto no tiene un ID de archivo en Google Drive.' };
+      }
+      const archivo = DriveApp.getFileById(fileId);
+      if (!esArchivoDeCarpetaProyectos(archivo)) {
+        return { ok: false, error: 'Archivo fuera de la carpeta autorizada del curso.' };
+      }
+      const blob = archivo.getBlob();
+      const bytes = blob.getBytes();
+      if (bytes.length > 8 * 1024 * 1024) {
+        return { ok: false, error: 'El archivo supera 8 MB para análisis automático.' };
+      }
+      return {
+        ok: true,
+        archivoNombre: String((idxNombre >= 0 ? valores[i][idxNombre] : '') || archivo.getName()),
+        mimeType: String((idxTipo >= 0 ? valores[i][idxTipo] : '') || blob.getContentType() || ''),
+        archivoBase64: Utilities.base64Encode(bytes)
+      };
+    }
+  }
+  return { ok: false, error: 'Proyecto no encontrado.' };
 }
 
 function eliminarProyectoFinal(p) {
