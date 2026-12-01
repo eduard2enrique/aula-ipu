@@ -9,7 +9,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.10';
+export const APP_VERSION = 'v1.11';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =

@@ -248,8 +248,18 @@ async function callAppsScriptPost<T>(payload: Record<string, unknown>, timeoutMs
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
-    const data = (await res.json()) as T;
-    return data;
+    const rawText = await res.text();
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      const refErr = rawText.match(/((?:ReferenceError|SyntaxError|TypeError|Error):[^<\n]{3,140})/i);
+      if (refErr) {
+        throw new Error(`Error en Código.gs de Apps Script: ${refErr[1].trim()}`);
+      }
+      throw new Error(
+        'Google Apps Script devolvió una página HTML en lugar de JSON. Revisa Código.gs e implementa una Nueva versión.'
+      );
+    }
   } finally {
     window.clearTimeout(timer);
   }
@@ -948,9 +958,16 @@ export async function fetchProjectFileFromDrive(params: {
     }
     return res;
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : '';
+    const isFailedFetch = rawMsg.toLowerCase().includes('failed to fetch');
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al leer el archivo en Drive.',
+      error: isAbort
+        ? 'Tiempo de espera agotado al descargar el archivo desde Drive. Descárgalo y usa el botón "Comparar local".'
+        : isFailedFetch
+        ? 'No se pudo leer desde Google Apps Script (cuando Código.gs tiene algún carácter suelto o falta publicar la Nueva versión v2.1, Google bloquea la respuesta). Revisa tu Código.gs en la pestaña Servidor o descarga el archivo y usa "Comparar local".'
+        : rawMsg || 'Error de red al leer el archivo en Drive.',
     };
   }
 }

@@ -494,6 +494,98 @@ export async function analyzeProjectAgainstPattern(
   const bajoTextoExtraido = palabrasTotales < 45;
   const autoPreg4 = calculatePregunta4Base20(proj.evidencia_moodle);
 
+  // Control estricto de pertinencia temática: un archivo ajeno al proyecto debe dar 0 en todo el documento
+  const coreTopicHits = countKeywordHits(fullNorm, [
+    'moodle',
+    'teleformacion',
+    'entorno virtual',
+    'aula virtual',
+    'brecha digital',
+    'ciberseguridad',
+  ]);
+  const supportTopicHits = countKeywordHits(fullNorm, [
+    'plataforma',
+    'cuestionario',
+    'foro',
+    'aprendizaje',
+    'educacion',
+    'cuba',
+    'docente',
+    'estudiante',
+  ]);
+  const esDocumentoAjeno =
+    palabrasTotales < 20 || (coreTopicHits === 0 && supportTopicHits < 3);
+
+  if (esDocumentoAjeno) {
+    const zeroSections: ProjectPatternCheckItem[] = PROJECT_REFERENCE_PATTERN.map((pat) => {
+      if (pat.id === 'preg4') {
+        return {
+          id: pat.id,
+          titulo: pat.titulo,
+          estado: autoPreg4 >= 15 ? 'completo' : autoPreg4 >= 9 ? 'parcial' : 'incompleto',
+          puntosSugeridos: autoPreg4,
+          maxPuntos: pat.maxPuntos,
+          hallazgos: [
+            `Nota automática en Moodle (Quiz + Foro + Tarea): ${autoPreg4}/20 pts.`,
+          ],
+          alertas:
+            autoPreg4 === 0
+              ? ['Sin actividad registrada en Quizzes, Tareas o Foro.']
+              : [],
+        };
+      }
+      return {
+        id: pat.id,
+        titulo: pat.titulo,
+        estado: 'incompleto',
+        puntosSugeridos: 0,
+        maxPuntos: pat.maxPuntos,
+        hallazgos: [],
+        alertas: [
+          palabrasTotales < 20
+            ? 'No se detectó texto válido del proyecto en el archivo (0 pts).'
+            : 'El documento no corresponde al tema del Proyecto Final sobre Moodle y teleformación (0 pts).',
+        ],
+      };
+    });
+
+    const suggestedParams100: Record<string, number> = {};
+    zeroSections.forEach((sec) => {
+      suggestedParams100[sec.id] = sec.puntosSugeridos;
+    });
+    const suggestedBase100 =
+      Math.round(Object.values(suggestedParams100).reduce((a, b) => a + b, 0) * 10) / 10;
+    const suggestedBase40 = Math.round(((suggestedBase100 * 40) / 100) * 10) / 10;
+
+    return {
+      archivoNombre: fileName,
+      formatoDetectado: extracted.formato,
+      palabrasTotales,
+      imagenesDetectadas: extracted.imageCount,
+      bajoTextoExtraido,
+      portadaChecks: {
+        escuela: false,
+        titulo: false,
+        grupo: false,
+        integrantes: false,
+        esteticaDetectada: false,
+        sancionHojaBlancaAplicada: false,
+      },
+      secciones: zeroSections,
+      suggestedParams100,
+      suggestedBase100,
+      suggestedBase40,
+      suggestedFeedback:
+        palabrasTotales < 20
+          ? `Archivo sin contenido legible del proyecto (${palabrasTotales} palabras en ${extracted.formato}): 0/80 pts en el documento (Preg. 4 Moodle: ${autoPreg4}/20).`
+          : `Archivo ajeno al tema del Proyecto Final ("${fileName}", ${palabrasTotales} palabras sin relación con Moodle/teleformación): 0/80 pts en el documento (Preg. 4 Moodle: ${autoPreg4}/20).`,
+      resumenGeneral:
+        palabrasTotales < 20
+          ? `Archivo sin texto suficiente (${palabrasTotales} palabras en ${extracted.formato}). Calificación sugerida del documento: 0 pts.`
+          : `Documento sin relación con el proyecto de Moodle/teleformación (${palabrasTotales} palabras analizadas). Calificación sugerida del archivo: 0 pts.`,
+    };
+  }
+
   // 1. PORTADA (10 pts = 7 pts datos obligatorios + 3 pts estética; hoja blanca => -3 pts)
   const hasEscuela =
     coverNorm.includes('antonio lopez') ||
@@ -529,7 +621,8 @@ export async function analyzeProjectAgainstPattern(
   if (hasGrupo) portadaPts += 1.5;
   if (hasIntegrantes) portadaPts += 1.5;
   portadaPts = Math.round(portadaPts);
-  if (esteticaDetectada) {
+  const hasAnyCoverData = hasEscuela || hasTitulo || hasGrupo || hasIntegrantes;
+  if (esteticaDetectada && hasAnyCoverData) {
     portadaPts = Math.min(10, portadaPts + 3);
   }
   const sancionHojaBlancaAplicada = !bajoTextoExtraido && !esteticaDetectada;
@@ -545,7 +638,7 @@ export async function analyzeProjectAgainstPattern(
   if (hasIntegrantes) portadaFindings.push('Integrantes/equipo visibles en portada.');
   else portadaAlerts.push('Falta reflejar los integrantes dentro de la portada del archivo.');
 
-  if (esteticaDetectada) {
+  if (esteticaDetectada && hasAnyCoverData) {
     portadaFindings.push('Diseño estético detectado (+3 pts de presentación).');
   } else if (!bajoTextoExtraido) {
     portadaAlerts.push(
@@ -578,7 +671,7 @@ export async function analyzeProjectAgainstPattern(
   let introPts = 0;
   const introFindings: string[] = [];
   const introAlerts: string[] = [];
-  if (introSlice.foundHeading) {
+  if (introSlice.foundHeading && !bajoTextoExtraido) {
     if (introWords >= 55 && introCoherenceHits >= 3) {
       introPts = 10;
       introFindings.push(`Introducción coherente y bien contextualizada (~${introWords} palabras).`);
@@ -586,15 +679,16 @@ export async function analyzeProjectAgainstPattern(
       introPts = 7;
       introFindings.push(`Sección Introducción presente (~${introWords} palabras).`);
       introAlerts.push('Puede ampliar más el propósito y alcance del proyecto.');
-    } else {
-      introPts = 4;
+    } else if (introWords >= 12) {
+      introPts = 3;
       introAlerts.push('Introducción muy breve o poco desarrollada frente al patrón.');
+    } else {
+      introPts = 0;
+      introAlerts.push('El apartado "Introducción" está prácticamente vacío.');
     }
-  } else if (!bajoTextoExtraido) {
+  } else {
     introPts = 0;
     introAlerts.push('No se encontró la sección "Introducción" en el documento.');
-  } else {
-    introPts = 7;
   }
 
   // 3. PREGUNTA 1: TELEFORMACIÓN Y MOODLE (15 pts — penaliza respuestas cortas tipo "Moodle es esto y ya")
@@ -637,17 +731,18 @@ export async function analyzeProjectAgainstPattern(
       preg1Pts = 10;
       p1Findings.push(`Respuesta correcta pero de amplitud media (~${p1Words} palabras).`);
       p1Alerts.push('Falta profundizar más en qué es teleformación y el enfoque pedagógico de Moodle.');
-    } else if (p1Hits >= 2) {
-      preg1Pts = 6;
+    } else if (p1Hits >= 3) {
+      preg1Pts = 5;
       p1Alerts.push(
         'Respuesta superficial (solo define Moodle/teleformación brevemente sin desarrollar utilidad ni características).'
       );
     } else {
-      preg1Pts = 2;
+      preg1Pts = 0;
       p1Alerts.push('No se identifica respuesta desarrollada para la Pregunta 1.');
     }
   } else {
-    preg1Pts = 11;
+    preg1Pts = 0;
+    p1Alerts.push('Texto insuficiente para evaluar la Pregunta 1.');
   }
 
   // 4. PREGUNTA 2: CARACTERÍSTICAS E INTERACTIVIDAD (15 pts — penaliza solo listar "foro, quiz y ya")
@@ -703,17 +798,18 @@ export async function analyzeProjectAgainstPattern(
       preg2Pts = 10;
       p2Findings.push(`Menciona herramientas interactivas (~${p2Words} palabras).`);
       p2Alerts.push('Conviene explicar mejor para qué sirve cada método interactivo, no solo nombrarlos.');
-    } else if (p2ToolsHits >= 2 || p2FeatureHits >= 2) {
-      preg2Pts = 6;
+    } else if (p2ToolsHits >= 2 && p2FeatureHits >= 2) {
+      preg2Pts = 5;
       p2Alerts.push(
         'Respuesta telegráfica: enumera métodos ("foro, quiz...") o características sin explicar cómo funcionan.'
       );
     } else {
-      preg2Pts = 2;
+      preg2Pts = 0;
       p2Alerts.push('No se detecta desarrollo suficiente sobre características ni interactividad de Moodle.');
     }
   } else {
-    preg2Pts = 11;
+    preg2Pts = 0;
+    p2Alerts.push('Texto insuficiente para evaluar la Pregunta 2.');
   }
 
   // 5. PREGUNTA 3: USO EN CUBA Y BRECHA DIGITAL (15 pts)
@@ -754,20 +850,21 @@ export async function analyzeProjectAgainstPattern(
       preg3Pts = 11;
       p3Findings.push(`Aborda Cuba y brecha digital (~${p3Words} palabras).`);
       p3Alerts.push('Se puede argumentar más el impacto práctico de la brecha digital y cómo mitigarla.');
-    } else if (p3Hits >= 2) {
-      preg3Pts = 6;
+    } else if (p3Hits >= 3) {
+      preg3Pts = 5;
       p3Alerts.push('Falta desarrollar la relación explícita entre el uso en Cuba y la brecha digital.');
     } else {
-      preg3Pts = 2;
+      preg3Pts = 0;
       p3Alerts.push('No se detecta respuesta sobre el uso en Cuba ni la brecha digital.');
     }
   } else {
-    preg3Pts = 11;
+    preg3Pts = 0;
+    p3Alerts.push('Texto insuficiente para evaluar la Pregunta 3.');
   }
 
   // 6. PREGUNTA 4: EVIDENCIA MOODLE (20 pts)
   const p4Findings: string[] = [
-    `Nota automática registrada en el Aula Virtual: ${autoPreg4}/20 pts (Quizzes: ${proj.evidencia_moodle.cuestionariosHechos}, Tareas: ${proj.evidencia_moodle.tareasEntregadas}/5).`,
+    `Nota automática registrada en el Aula Virtual: ${autoPreg4}/20 pts (Quizzes: ${proj.evidencia_moodle.cuestionariosHechos}, Tareas: ${proj.evidencia_moodle.tareasEntregadas}/5, Foro: ${proj.evidencia_moodle.mensajesForo}).`,
   ];
   const p4Alerts: string[] = [];
   if (autoPreg4 < 12) {
@@ -814,13 +911,13 @@ export async function analyzeProjectAgainstPattern(
       conclAlerts.push('No se detectan los apartados de Conclusiones ni Recomendaciones.');
     }
   } else {
-    conclPts = 7;
+    conclPts = 0;
+    conclAlerts.push('Texto insuficiente para evaluar Conclusiones y Recomendaciones.');
   }
 
   // 8. ANEXOS (CAPTURAS REALES) Y BIBLIOGRAFÍA (5 pts)
   const hasBiblioHeading = /\bbibliografia\b|\bfuentes consultadas\b|\breferencias\b/.test(fullNorm);
   const hasAnexosHeading = /\banexos\b|\banexo\b|\bcapturas\b/.test(fullNorm);
-  const hasImages = extracted.imageCount >= 2;
   let anexosPts = 0;
   const anexosFindings: string[] = [];
   const anexosAlerts: string[] = [];
@@ -930,7 +1027,7 @@ export async function analyzeProjectAgainstPattern(
 
   const allAlerts = secciones.flatMap((s) => s.alertas);
   const suggestedFeedback = bajoTextoExtraido
-    ? `Revisión comparativa (${extracted.formato}): archivo con poco texto extraíble automáticamente (${palabrasTotales} palabras, ${extracted.imageCount} imágenes). Pre-evaluación tentativa: ${suggestedBase100}/100 → ${suggestedBase40}/40 pts (incluye Preg. 4: ${autoPreg4}/20). Verifica visualmente el documento antes de otorgar la nota.`
+    ? `Revisión comparativa (${extracted.formato}): archivo con muy poco texto extraíble (${palabrasTotales} palabras, ${extracted.imageCount} imágenes). Verifica en el lector si se trata de un PDF escaneado como imagen.`
     : allAlerts.length > 0
     ? `Comparación contra patrón (${suggestedBase100}/100 → ${suggestedBase40}/40 pts; Preg. 4: ${autoPreg4}/20): ${allAlerts
         .slice(0, 4)
@@ -938,7 +1035,7 @@ export async function analyzeProjectAgainstPattern(
     : `Excelente cumplimiento del patrón de referencia (${suggestedBase100}/100 → ${suggestedBase40}/40 pts; incluye portada estética, desarrollo amplio, conclusiones, recomendaciones y anexos).`;
 
   const resumenGeneral = bajoTextoExtraido
-    ? `Archivo ${extracted.formato} con texto reducido o basado en imágenes (${palabrasTotales} palabras y ${extracted.imageCount} imágenes detectadas). Revisa visualmente en el lector para confirmar contenido y portada.`
+    ? `Archivo ${extracted.formato} con texto reducido o basado en imágenes (${palabrasTotales} palabras y ${extracted.imageCount} imágenes detectadas). Revisa visualmente en el lector.`
     : `Analizadas ~${palabrasTotales} palabras y ${extracted.imageCount} imágenes en ${extracted.formato}. Propuesta frente al patrón: ${suggestedBase100}/100 (${suggestedBase40}/40 pts).`;
 
   return {
