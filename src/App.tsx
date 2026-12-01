@@ -160,7 +160,7 @@ export default function App() {
     return {
       abierta: saved.abierta !== false,
       fechaLimite: saved.fechaLimite || '',
-      maxPorGrupo: saved.maxPorGrupo !== undefined ? Number(saved.maxPorGrupo) : 6,
+      maxPorGrupo: saved.maxPorGrupo !== undefined ? Number(saved.maxPorGrupo) : 8,
       gruposCerrados: Array.isArray(saved.gruposCerrados) ? saved.gruposCerrados : [],
     };
   });

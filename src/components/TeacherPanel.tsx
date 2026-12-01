@@ -248,7 +248,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [draftFechaLocal, setDraftFechaLocal] = useState<string>(() =>
     isoToDatetimeLocal(uploadConfig.fechaLimite)
   );
-  const [draftMaxPorGrupo, setDraftMaxPorGrupo] = useState<number>(uploadConfig.maxPorGrupo ?? 6);
+  const [draftMaxPorGrupo, setDraftMaxPorGrupo] = useState<number>(uploadConfig.maxPorGrupo ?? 8);
   const [draftGruposCerrados, setDraftGruposCerrados] = useState<string[]>(
     uploadConfig.gruposCerrados || []
   );
@@ -265,7 +265,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   useEffect(() => {
     setDraftAbierta(uploadConfig.abierta);
     setDraftFechaLocal(isoToDatetimeLocal(uploadConfig.fechaLimite));
-    setDraftMaxPorGrupo(uploadConfig.maxPorGrupo ?? 6);
+    setDraftMaxPorGrupo(uploadConfig.maxPorGrupo ?? 8);
     setDraftGruposCerrados(uploadConfig.gruposCerrados || []);
   }, [
     uploadConfig.abierta,
@@ -2042,7 +2042,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 >
                   <option value={5}>Máx. 5 equipos/grupo</option>
                   <option value={6}>Máx. 6 equipos/grupo</option>
-                  <option value={8}>Máx. 8 equipos/grupo</option>
+                  <option value={8}>Máx. 8 equipos/grupo (Recomendado)</option>
                   <option value={10}>Máx. 10 equipos/grupo</option>
                   <option value={0}>Sin límite por grupo</option>
                 </select>

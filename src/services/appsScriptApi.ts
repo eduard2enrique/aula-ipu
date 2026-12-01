@@ -807,7 +807,7 @@ export async function fetchFinalProjectsFromSheets(
     abierta: rawCfg ? rawCfg.abierta !== false : true,
     fechaLimite: rawCfg?.fechaLimite ? String(rawCfg.fechaLimite) : '',
     maxPorGrupo:
-      rawCfg && rawCfg.maxPorGrupo !== undefined ? Math.max(0, Number(rawCfg.maxPorGrupo) || 0) : 6,
+      rawCfg && rawCfg.maxPorGrupo !== undefined ? Math.max(0, Number(rawCfg.maxPorGrupo) || 0) : 8,
     gruposCerrados: Array.isArray(rawCfg?.gruposCerrados)
       ? rawCfg.gruposCerrados.map((g) => String(g))
       : [],

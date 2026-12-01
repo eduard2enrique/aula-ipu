@@ -53,6 +53,8 @@ const TEAM_OPTIONS = [
   'Equipo 4',
   'Equipo 5',
   'Equipo 6',
+  'Equipo 7',
+  'Equipo 8',
 ] as const;
 
 function normText(s: string): string {
@@ -118,7 +120,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const isGroupClosed = (uploadConfig.gruposCerrados || []).some(
     (g) => normText(g) === normText(activeGroup)
   );
-  const maxPorGrupo = uploadConfig.maxPorGrupo ?? 6;
+  const maxPorGrupo = uploadConfig.maxPorGrupo ?? 8;
   const isGroupFull = maxPorGrupo > 0 && groupProjects.length >= maxPorGrupo;
   const isTeamAlreadySubmitted = groupProjects.some(
     (p) => normText(p.equipo) === normText(equipo)

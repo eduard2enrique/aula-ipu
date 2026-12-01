@@ -1128,7 +1128,7 @@ function getConfigSubidas() {
   const abiertaRaw = props.getProperty('SUBIDA_ABIERTA');
   const fechaLimite = props.getProperty('SUBIDA_FECHA_LIMITE') || '';
   const maxRaw = props.getProperty('SUBIDA_MAX_GRUPO');
-  const maxPorGrupo = maxRaw !== null && maxRaw !== '' ? Math.max(0, Number(maxRaw) || 0) : 6;
+  const maxPorGrupo = maxRaw !== null && maxRaw !== '' ? Math.max(0, Number(maxRaw) || 0) : 8;
   const cerradosRaw = props.getProperty('SUBIDA_GRUPOS_CERRADOS') || '[]';
   let gruposCerrados = [];
   try {
@@ -1152,7 +1152,7 @@ function configurarSubidas(p) {
   const props = PropertiesService.getScriptProperties();
   const abierta = p.abierta === true || String(p.abierta) === 'true';
   const fechaLimite = String(p.fechaLimite || '').trim().slice(0, 40);
-  const maxPorGrupo = Math.max(0, Math.min(30, Number(p.maxPorGrupo !== undefined ? p.maxPorGrupo : 6) || 0));
+  const maxPorGrupo = Math.max(0, Math.min(30, Number(p.maxPorGrupo !== undefined ? p.maxPorGrupo : 8) || 0));
   let gruposCerrados = [];
   if (Array.isArray(p.gruposCerrados)) {
     gruposCerrados = p.gruposCerrados.map(x => String(x));
