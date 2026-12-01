@@ -676,9 +676,15 @@ function responderParametros(p) {
     const activo = isServidorActivo();
     if (!activo) {
       if (p.accion === 'getServidorEstado') {
-        r = { ok: true, servidorActivo: false };
+        r = {
+          ok: true,
+          servidorActivo: false,
+          botonProfesorVisible: isBotonProfesorVisible()
+        };
       } else if (p.accion === 'configurarServidorEstado') {
         r = configurarServidorEstado(p);
+      } else if (p.accion === 'configurarBotonProfesor') {
+        r = configurarBotonProfesor(p);
       } else if (p.accion === 'login') {
         const intento = login(p.usuario, p.clave);
         if (intento && intento.ok && intento.usuario && intento.usuario.rol === 'profesor') {
@@ -723,6 +729,7 @@ function responderParametros(p) {
         case 'limpiarProyectosFinales':  r = limpiarProyectosFinales(p); break;
         case 'getServidorEstado':        r = getServidorEstado(); break;
         case 'configurarServidorEstado': r = configurarServidorEstado(p); break;
+        case 'configurarBotonProfesor':  r = configurarBotonProfesor(p); break;
         default:                         r = { ok: false, error: 'Accion no valida' };
       }
     }
@@ -741,8 +748,17 @@ function isServidorActivo() {
   return val !== 'false';
 }
 
+function isBotonProfesorVisible() {
+  const val = PropertiesService.getScriptProperties().getProperty('BOTON_PROFESOR_VISIBLE');
+  return val !== 'false';
+}
+
 function getServidorEstado() {
-  return { ok: true, servidorActivo: isServidorActivo() };
+  return {
+    ok: true,
+    servidorActivo: isServidorActivo(),
+    botonProfesorVisible: isBotonProfesorVisible()
+  };
 }
 
 function configurarServidorEstado(p) {
@@ -752,6 +768,15 @@ function configurarServidorEstado(p) {
   const activo = p.activo === true || String(p.activo) === 'true';
   PropertiesService.getScriptProperties().setProperty('SERVIDOR_ACTIVO', activo ? 'true' : 'false');
   return { ok: true, servidorActivo: activo };
+}
+
+function configurarBotonProfesor(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede ocultar o mostrar el acceso docente.' };
+  }
+  const visible = p.visible === true || String(p.visible) === 'true';
+  PropertiesService.getScriptProperties().setProperty('BOTON_PROFESOR_VISIBLE', visible ? 'true' : 'false');
+  return { ok: true, botonProfesorVisible: visible };
 }
 
 /* ---------- SEGURIDAD, TOKENS Y CONTROL DE SUBIDAS ---------- */

@@ -19,6 +19,8 @@ import {
 import {
   ServerClosedError,
   authenticateStudentGroupWithSheets,
+  fetchServerStatus,
+  getLocalTeacherButtonVisible,
   loginWithSheets,
   verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
@@ -45,6 +47,47 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [teacherBtnVisible, setTeacherBtnVisible] = useState<boolean>(() =>
+    getLocalTeacherButtonVisible()
+  );
+  const [unlockedTeacherTab, setUnlockedTeacherTab] = useState<boolean>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('docente') === '1' || sp.get('modo') === 'docente';
+    } catch {
+      return false;
+    }
+  });
+  const [secretTapCount, setSecretTapCount] = useState(0);
+  const [secretHint, setSecretHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (unlockedTeacherTab) {
+      setMode('profesor');
+    }
+  }, [unlockedTeacherTab]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchServerStatus().then((res) => {
+      if (!active) return;
+      if (res.ok && res.botonProfesorVisible !== undefined) {
+        setTeacherBtnVisible(res.botonProfesorVisible);
+        if (!res.botonProfesorVisible && !unlockedTeacherTab) {
+          setMode('estudiante');
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [unlockedTeacherTab]);
+
+  useEffect(() => {
+    if (secretTapCount === 0) return;
+    const t = window.setTimeout(() => setSecretTapCount(0), 2200);
+    return () => window.clearTimeout(t);
+  }, [secretTapCount]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -223,7 +266,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       <div className="h-1.5 w-full bg-[#F98012]" />
       <header className="border-b border-[#DEE2E6] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+          <div
+            onClick={() => {
+              const next = secretTapCount + 1;
+              if (next >= 5) {
+                setSecretTapCount(0);
+                setUnlockedTeacherTab(true);
+                setMode('profesor');
+                setSecretHint('Acceso docente habilitado en esta sesión.');
+                window.setTimeout(() => setSecretHint(null), 4000);
+              } else {
+                setSecretTapCount(next);
+              }
+            }}
+            className="flex items-center gap-3 min-w-0 select-none"
+          >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white shadow-xs">
               <GraduationCap className="h-5 w-5" aria-hidden="true" />
             </div>
@@ -283,41 +340,49 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           {/* Right Login Card */}
           <section className="lg:col-span-5">
             <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-8">
-              {/* Role Switcher */}
-              <div className="grid grid-cols-2 rounded-lg bg-[#F1F3F5] p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('estudiante');
-                    setClave('');
-                    setError(null);
-                  }}
-                  className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
-                    mode === 'estudiante'
-                      ? 'bg-white text-[#0F6CBF] shadow-xs'
-                      : 'text-[#495057] hover:text-[#1D2125]'
-                  }`}
-                >
-                  Soy Estudiante
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('profesor');
-                    setClave('');
-                    setError(null);
-                  }}
-                  className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
-                    mode === 'profesor'
-                      ? 'bg-white text-[#0F6CBF] shadow-xs'
-                      : 'text-[#495057] hover:text-[#1D2125]'
-                  }`}
-                >
-                  Soy Profesor
-                </button>
-              </div>
+              {/* Role Switcher (hidden for students when disabled by professor) */}
+              {(teacherBtnVisible || unlockedTeacherTab) && (
+                <div className="mb-5 grid grid-cols-2 rounded-lg bg-[#F1F3F5] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('estudiante');
+                      setClave('');
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
+                      mode === 'estudiante'
+                        ? 'bg-white text-[#0F6CBF] shadow-xs'
+                        : 'text-[#495057] hover:text-[#1D2125]'
+                    }`}
+                  >
+                    Soy Estudiante
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('profesor');
+                      setClave('');
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
+                      mode === 'profesor'
+                        ? 'bg-white text-[#0F6CBF] shadow-xs'
+                        : 'text-[#495057] hover:text-[#1D2125]'
+                    }`}
+                  >
+                    Soy Profesor
+                  </button>
+                </div>
+              )}
 
-              <h2 className="mt-5 font-display text-xl font-bold text-[#1D2125]">
+              {secretHint && (
+                <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-[#0F6CBF]">
+                  {secretHint}
+                </div>
+              )}
+
+              <h2 className="font-display text-xl font-bold text-[#1D2125]">
                 {mode === 'estudiante'
                   ? `Acceso Estudiantil (${gradeLevel})`
                   : 'Acceso Docente'}

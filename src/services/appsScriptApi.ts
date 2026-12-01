@@ -21,7 +21,24 @@ const SCRIPT_URL_KEY = 'aula_ipu_apps_script_url';
 const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
 const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
 const GROUP_PASS_HASHES_KEY = 'aula_ipu_group_pass_hashes_v1';
+const TEACHER_BTN_VISIBLE_KEY = 'aula_ipu_teacher_btn_visible_v1';
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
+
+export function getLocalTeacherButtonVisible(): boolean {
+  try {
+    return localStorage.getItem(TEACHER_BTN_VISIBLE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setLocalTeacherButtonVisible(visible: boolean): void {
+  try {
+    localStorage.setItem(TEACHER_BTN_VISIBLE_KEY, visible ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const input = `${PASS_SALT}${value.trim()}`;
@@ -937,6 +954,7 @@ export async function clearAllFinalProjectsInSheets(params: {
 export async function fetchServerStatus(): Promise<{
   ok: boolean;
   servidorActivo?: boolean;
+  botonProfesorVisible?: boolean;
   unsupportedAction?: boolean;
 }> {
   const res = await tryExtendedAction({ accion: 'getServidorEstado' });
@@ -946,10 +964,50 @@ export async function fetchServerStatus(): Promise<{
   if (!res.synced || !res.data) {
     return { ok: false };
   }
+  const btnVisible =
+    res.data.botonProfesorVisible !== undefined
+      ? res.data.botonProfesorVisible !== false
+      : getLocalTeacherButtonVisible();
+  setLocalTeacherButtonVisible(btnVisible);
   return {
     ok: true,
     servidorActivo: res.data.servidorActivo !== false,
+    botonProfesorVisible: btnVisible,
   };
+}
+
+export async function setTeacherButtonVisibleState(params: {
+  rol: UserRole;
+  token?: string;
+  visible: boolean;
+}): Promise<{
+  ok: boolean;
+  botonProfesorVisible?: boolean;
+  unsupportedAction?: boolean;
+  error?: string;
+}> {
+  setLocalTeacherButtonVisible(params.visible);
+  try {
+    const res = await callAppsScriptPost<{
+      ok: boolean;
+      botonProfesorVisible?: boolean;
+      error?: string;
+    }>({
+      accion: 'configurarBotonProfesor',
+      rol: params.rol,
+      token: params.token,
+      visible: params.visible,
+    });
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al guardar visibilidad.',
+    };
+  }
 }
 
 export async function setServerActiveState(params: {

@@ -48,6 +48,7 @@ import {
   fetchServerStatus,
   fetchUsersFromSheets,
   getAppsScriptUrl,
+  getLocalTeacherButtonVisible,
   gradeFinalProjectInSheets,
   isSafeHttpUrl,
   isSafePdfReference,
@@ -56,6 +57,7 @@ import {
   setLocalGroupPassword,
   setLocalProfessorPassword,
   setServerActiveState,
+  setTeacherButtonVisibleState,
   tryExtendedAction,
   validateAndReadPdfFile,
   type RemoteUserAccount,
@@ -286,6 +288,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [loadingServerState, setLoadingServerState] = useState(false);
   const [togglingServer, setTogglingServer] = useState(false);
   const [confirmDisconnectServer, setConfirmDisconnectServer] = useState(false);
+  const [teacherBtnVisible, setTeacherBtnVisible] = useState<boolean>(() =>
+    getLocalTeacherButtonVisible()
+  );
+  const [togglingTeacherBtn, setTogglingTeacherBtn] = useState(false);
+  const [copiedPrivateUrl, setCopiedPrivateUrl] = useState(false);
 
   // User & group password management state
   const [remoteUsers, setRemoteUsers] = useState<RemoteUserAccount[]>([]);
@@ -308,6 +315,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     if (res.ok) {
       setServerStatusUnsupported(false);
       setServerActive(res.servidorActivo !== false);
+      if (res.botonProfesorVisible !== undefined) {
+        setTeacherBtnVisible(res.botonProfesorVisible);
+      }
     }
   };
 
@@ -3328,6 +3338,122 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           </div>
 
+          {/* Hide / Show "Soy Profesor" Button Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                {teacherBtnVisible ? (
+                  <Eye className="h-5 w-5 shrink-0 text-[#0F6CBF] mt-0.5" aria-hidden="true" />
+                ) : (
+                  <EyeOff className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" aria-hidden="true" />
+                )}
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Ocultar botón «Soy Profesor» para estudiantes
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
+                    Si lo ocultas, en la pantalla inicial de tus estudiantes aparecerá{' '}
+                    <strong>únicamente Acceso Estudiantil</strong>. Para entrar tú como profesor en
+                    cualquier dispositivo, abre tu enlace privado (<code>?docente=1</code>) o toca{' '}
+                    <strong>5 veces seguidas el título «IPU Antonio López Fernández»</strong> arriba a la izquierda.
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${
+                  teacherBtnVisible
+                    ? 'bg-blue-50 text-[#0F6CBF] border border-blue-200'
+                    : 'bg-orange-50 text-[#C85A00] border border-orange-200'
+                }`}
+              >
+                {teacherBtnVisible ? 'Visible en inicio' : 'Oculto para estudiantes'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={togglingTeacherBtn}
+                onClick={async () => {
+                  clearFeedback();
+                  const nextVisible = !teacherBtnVisible;
+                  setTogglingTeacherBtn(true);
+                  const res = await setTeacherButtonVisibleState({
+                    rol: user.rol,
+                    token: user.token,
+                    visible: nextVisible,
+                  });
+                  setTogglingTeacherBtn(false);
+                  if (res.ok) {
+                    setTeacherBtnVisible(nextVisible);
+                    setStatusMsg(
+                      nextVisible
+                        ? 'Botón «Soy Profesor» visible nuevamente en la pantalla de inicio.'
+                        : 'Botón «Soy Profesor» ocultado para estudiantes en el servidor. Usa 5 toques en el título o ?docente=1 para entrar.'
+                    );
+                  } else if (res.unsupportedAction) {
+                    setTeacherBtnVisible(nextVisible);
+                    setStatusMsg(
+                      'Guardado en este dispositivo. Actualiza Code.gs v2.0 en Apps Script para ocultarlo en todos los teléfonos de tus estudiantes.'
+                    );
+                  } else {
+                    setErrorMsg(
+                      res.error ||
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.0.'
+                    );
+                  }
+                }}
+                className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+                  teacherBtnVisible
+                    ? 'bg-[#F98012] hover:bg-[#DC6D08]'
+                    : 'bg-[#0F6CBF] hover:bg-[#0B5699]'
+                }`}
+              >
+                {togglingTeacherBtn ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : teacherBtnVisible ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>
+                  {teacherBtnVisible
+                    ? 'Ocultar «Soy Profesor» a estudiantes'
+                    : 'Volver a mostrar «Soy Profesor»'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('docente', '1');
+                    await navigator.clipboard.writeText(url.toString());
+                    setCopiedPrivateUrl(true);
+                    window.setTimeout(() => setCopiedPrivateUrl(false), 2500);
+                  } catch {
+                    // Ignore clipboard errors
+                  }
+                }}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {copiedPrivateUrl ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>¡Enlace docente copiado!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copiar mi enlace privado (?docente=1)</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
           {/* Change Professor Password Card */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
@@ -3650,10 +3776,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v1.9)
+                  Código Apps Script blindado (Code.gs v2.0)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye gestión de contraseñas de usuarios y grupos, Interruptor Maestro para desconectar la app, tokens duraderos y visor directo de archivos en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye ocultar el botón «Soy Profesor» a estudiantes, gestión de contraseñas de usuarios y grupos, Interruptor Maestro, tokens duraderos y visor directo en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button
