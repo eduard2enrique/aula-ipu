@@ -91,6 +91,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const [comentario, setComentario] = useState('');
   const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStage, setUploadStage] = useState('');
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [preChecks, setPreChecks] = useState({
@@ -172,6 +174,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const handleSelectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError(null);
     setUploadStatus(null);
+    setUploadProgress(null);
+    setUploadStage('');
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -241,23 +245,33 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     const uploaderLabel = `${subidoPor.trim()} (${activeGroup})`;
 
     setUploading(true);
+    setUploadProgress(5);
+    setUploadStage('Validando sesión y archivo...');
     try {
-      const res = await uploadFinalProjectToDrive({
-        token: user.token,
-        cursoId: 'ciberseguridad-ipu',
-        grupo: activeGroup,
-        equipo,
-        integrantes: integrantes.trim(),
-        subidoPor: uploaderLabel,
-        comentario: comentario.trim(),
-        archivoNombre: selectedFile.fileName,
-        archivoTipo: selectedFile.mimeType,
-        archivoTamano: selectedFile.sizeLabel,
-        archivoBase64: selectedFile.base64,
-        evidenciaMoodle: evidence,
-      });
+      const res = await uploadFinalProjectToDrive(
+        {
+          token: user.token,
+          cursoId: 'ciberseguridad-ipu',
+          grupo: activeGroup,
+          equipo,
+          integrantes: integrantes.trim(),
+          subidoPor: uploaderLabel,
+          comentario: comentario.trim(),
+          archivoNombre: selectedFile.fileName,
+          archivoTipo: selectedFile.mimeType,
+          archivoTamano: selectedFile.sizeLabel,
+          archivoBase64: selectedFile.base64,
+          evidenciaMoodle: evidence,
+        },
+        (pct, stage) => {
+          setUploadProgress(pct);
+          setUploadStage(stage);
+        }
+      );
 
       if (res.ok) {
+        setUploadProgress(100);
+        setUploadStage('¡Archivo guardado en el Drive del profesor!');
         const savedEntry: FinalProjectSubmission = {
           id: res.id || `pf-${Date.now()}`,
           curso_id: 'ciberseguridad-ipu',
@@ -292,12 +306,16 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           `¡Entrega confirmada! ${equipo} (${activeGroup}) subió "${selectedFile.fileName}" (${selectedFile.sizeLabel}) al buzón privado del profesor.`
         );
       } else {
+        setUploadProgress(null);
+        setUploadStage('');
         setUploadError(
           res.error ||
             'No se pudo completar la subida en el servidor. Verifica el estado de entrega o tu sesión.'
         );
       }
     } catch {
+      setUploadProgress(null);
+      setUploadStage('');
       setUploadError(
         'Sin conexión con el servidor en este momento. Conéctate a internet para enviar el archivo al profesor.'
       );
@@ -350,7 +368,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-xs font-semibold text-[#1E3A8A]">
+            <p className="text-xs font-semibold text-[#0F6CBF]">
               EVALUACIÓN FINAL · INFORMÁTICA 12° GRADO · 100 PUNTOS
             </p>
             <h2 className="mt-1 font-display text-xl font-bold text-slate-900 sm:text-2xl">
@@ -369,7 +387,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
             download="Proyecto_Final_Informatica_12mo.pdf"
             className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 shrink-0 self-start"
           >
-            <Download className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+            <Download className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
             <span>Descargar guía oficial (PDF)</span>
           </a>
         </div>
@@ -419,7 +437,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
             {/* Estructura obligatoria del proyecto */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3">
               <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <FileText className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
                 <h3 className="font-display text-base font-bold text-slate-900">
                   Estructura obligatoria del documento (lo que no debe faltar)
                 </h3>
@@ -449,14 +467,14 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 <li>{PREGUNTA_4_TEXTO.replace(/^4\.\s*/, '')}</li>
               </ol>
 
-              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1E3A8A]">
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#0F6CBF]">
                 <strong>Importante para la exposición:</strong> participan los 5 integrantes con su guión expositivo, defendiendo su documento y explicando su experiencia práctica como estudiantes dentro de este simulador.
               </div>
 
               <button
                 type="button"
                 onClick={() => setSubTab('evidencia')}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
               >
                 <GraduationCap className="h-4 w-4" aria-hidden="true" />
                 <span>Ver mi evidencia de la Pregunta 4</span>
@@ -470,7 +488,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               <h3 className="font-display text-base font-bold text-slate-900">
                 Clave oficial de calificación (100 puntos)
               </h3>
-              <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
+              <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
                 40 Teoría + 60 Práctica
               </span>
             </div>
@@ -505,7 +523,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-7">
             <div className="flex items-start gap-3 border-b border-slate-200 pb-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1E3A8A]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0F6CBF]">
                 <GraduationCap className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
@@ -546,7 +564,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setSubTab('entrega')}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
               >
                 <FileUp className="h-4 w-4" aria-hidden="true" />
                 <span>Ir a Subir Proyecto y Ver Nota</span>
@@ -556,7 +574,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 lg:col-span-5">
             <div className="flex items-center gap-2">
-              <Camera className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <Camera className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <h3 className="font-display text-base font-bold text-slate-900">
                 Capturas sugeridas para Anexos
               </h3>
@@ -632,7 +650,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A]">
+            <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#0F6CBF]">
               <CalendarClock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-bold">
@@ -654,7 +672,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           {/* Upload Box */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
             <div className="flex items-center gap-2">
-              <FileUp className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <FileUp className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   Subir Proyecto Final del Equipo (Word, PDF o PowerPoint)
@@ -701,7 +719,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     <button
                       type="submit"
                       disabled={reconnecting || !reconnectClave.trim()}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50 whitespace-nowrap"
                     >
                       {reconnecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       <span>Conectar y habilitar subida</span>
@@ -855,7 +873,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                         onChange={(e) =>
                           setPreChecks((prev) => ({ ...prev, [chk.key]: e.target.checked }))
                         }
-                        className="h-4 w-4 rounded accent-[#1E3A8A]"
+                        className="h-4 w-4 rounded accent-[#0F6CBF]"
                       />
                       <span>{chk.label}</span>
                     </label>
@@ -873,7 +891,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     disabled={uploadsLocked || isStudentUnauthenticated || isTeamAlreadySubmitted}
                     accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
                     onChange={(e) => void handleSelectFile(e)}
-                    className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-[#1E3A8A] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF] disabled:opacity-60"
+                    className="block w-full text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-[#0F6CBF] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#0B5699] disabled:opacity-60"
                   />
                   {selectedFile ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
@@ -913,6 +931,61 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 />
               </div>
 
+              {uploadProgress !== null && (
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0 font-semibold text-slate-800">
+                      {uploadProgress < 100 ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#0F6CBF]" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      )}
+                      <span className="truncate">
+                        {uploadStage || 'Transfiriendo proyecto...'}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold tabular-nums text-slate-900 shrink-0">
+                      {uploadProgress}%
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        uploadProgress >= 100 ? 'bg-emerald-600' : 'bg-[#0F6CBF]'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-[11px] font-medium">
+                    <span className={uploadProgress >= 10 ? 'text-emerald-700' : 'text-slate-400'}>
+                      1. Cifrado HTTPS
+                    </span>
+                    <span
+                      className={`text-center ${
+                        uploadProgress >= 80
+                          ? 'text-emerald-700'
+                          : uploadProgress >= 15
+                          ? 'text-[#0F6CBF]'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      2. Envío a Drive
+                    </span>
+                    <span
+                      className={`text-right ${
+                        uploadProgress >= 100
+                          ? 'text-emerald-700'
+                          : uploadProgress >= 84
+                          ? 'text-[#0F6CBF]'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      3. Confirmación
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {uploadStatus && (
                 <div className="sm:col-span-2 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
                   <FolderCheck className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -937,7 +1010,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     isStudentUnauthenticated ||
                     isTeamAlreadySubmitted
                   }
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                 >
                   {uploading ? (
                     <>
@@ -983,7 +1056,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
                       <div>
                         <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                          <Users className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                          <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
                           <span>
                             {proj.grupo} · {proj.equipo}
                           </span>
@@ -1006,7 +1079,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                           {proj.estado}
                         </span>
                         {proj.nota_total !== undefined && (
-                          <p className="mt-0.5 font-mono text-xl font-bold text-[#1E3A8A] tabular-nums">
+                          <p className="mt-0.5 font-mono text-xl font-bold text-[#0F6CBF] tabular-nums">
                             {proj.nota_total} / 100 pts
                           </p>
                         )}
@@ -1029,8 +1102,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                             </p>
                           </div>
                           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 col-span-2 sm:col-span-1">
-                            <p className="text-[11px] text-[#1E3A8A]">Nota Final</p>
-                            <p className="font-mono text-base font-bold text-[#1E3A8A] tabular-nums">
+                            <p className="text-[11px] text-[#0F6CBF]">Nota Final</p>
+                            <p className="font-mono text-base font-bold text-[#0F6CBF] tabular-nums">
                               {proj.nota_total ?? 0} / 100
                             </p>
                           </div>
@@ -1038,7 +1111,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
 
                         <div className="rounded-xl border border-slate-200 overflow-hidden">
                           <div className="bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-800 flex items-center gap-2 border-b border-slate-200">
-                            <Award className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                            <Award className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
                             <span>Desglose de La Clave (puntos ganados y descontados)</span>
                           </div>
                           <div className="divide-y divide-slate-200">

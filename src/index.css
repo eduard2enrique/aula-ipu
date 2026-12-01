@@ -5,12 +5,17 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --moodle-blue: #0F6CBF;
+    --moodle-blue-dark: #0B5699;
+    --moodle-orange: #F98012;
+    --moodle-bg: #F8F9FA;
+    --moodle-ink: #1D2125;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: #F8F9FA;
+    color: #1D2125;
   }
 
   h1, h2, h3, h4, .font-display {

@@ -25,17 +25,25 @@ import {
   Eye,
   EyeOff,
   Download,
+  Power,
+  Wifi,
+  WifiOff,
+  ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import {
   FINAL_PROJECT_CLAVE_BASE,
+  FINAL_PROJECT_DOC_PARAMS_BASE100,
   PROJECT_CLAVE_CHECK_ITEMS,
   STUDENT_GROUPS,
+  TASK_LMS_CRITERIA,
   UPGRADED_APPS_SCRIPT_CODE,
 } from '../data/cybersecurityCourse';
 import {
   clearAllFinalProjectsInSheets,
   createCourseInSheets,
   deleteFinalProjectInSheets,
+  fetchServerStatus,
   getAppsScriptUrl,
   gradeFinalProjectInSheets,
   isSafeHttpUrl,
@@ -43,6 +51,7 @@ import {
   saveUploadConfigInSheets,
   setAppsScriptUrl,
   setLocalProfessorPassword,
+  setServerActiveState,
   tryExtendedAction,
   validateAndReadPdfFile,
 } from '../services/appsScriptApi';
@@ -52,6 +61,7 @@ import type {
   FinalProjectSubmission,
   PdfResource,
   ProjectRubricCriterion,
+  QuizAttempt,
   QuizQuestion,
   Submission,
   UploadControlConfig,
@@ -62,6 +72,7 @@ interface TeacherPanelProps {
   user: UserSession;
   courses: Course[];
   submissions: Submission[];
+  quizAttempts: Record<string, QuizAttempt>;
   finalProjects: FinalProjectSubmission[];
   uploadConfig: UploadControlConfig;
   onSaveUploadConfig: (config: UploadControlConfig) => void;
@@ -82,6 +93,12 @@ interface TeacherPanelProps {
     question: QuizQuestion
   ) => void;
   onGradeSubmission: (submissionId: string, puntos: number, retroalimentacion: string) => void;
+  onModerateQuizAttempt: (
+    lessonId: string,
+    teacherScore: number,
+    teacherFeedback: string,
+    questionScores?: Record<string, number>
+  ) => void;
   onGradeFinalProject: (
     proyectoId: string,
     notaTeoria: number,
@@ -127,6 +144,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   user,
   courses,
   submissions,
+  quizAttempts,
   finalProjects,
   uploadConfig,
   onSaveUploadConfig,
@@ -138,6 +156,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   onAddAssignment,
   onAddQuizQuestion,
   onGradeSubmission,
+  onModerateQuizAttempt,
   onGradeFinalProject,
   onSyncFromSheets,
 }) => {
@@ -187,18 +206,37 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [quizExplanation, setQuizExplanation] = useState('');
   const [savingQuiz, setSavingQuiz] = useState(false);
 
-  // Grading state
+  // Grading state (LMS tap-to-evaluate for Tasks & Quizzes)
+  const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes'>('tareas');
   const [gradeFilter, setGradeFilter] = useState<'pendientes' | 'calificadas' | 'todas'>(
     'pendientes'
   );
   const [gradeInputs, setGradeInputs] = useState<
-    Record<string, { puntos: string; retro: string }>
+    Record<string, { puntos: string; retro: string; criteria?: Record<string, number> }>
+  >({});
+  const [quizGradeEdits, setQuizGradeEdits] = useState<
+    Record<
+      string,
+      {
+        questionScores: Record<string, number>;
+        totalOverride: string;
+        feedback: string;
+      }
+    >
   >({});
 
-  // Final projects rubric grading & upload control state
+  // Final projects rubric grading (Base 100 -> Base 40 + 60 oral/simulador) & upload control state
   const [projectGroupFilter, setProjectGroupFilter] = useState<string>('todos');
   const [projectRubricEdits, setProjectRubricEdits] = useState<
-    Record<string, { clave: ProjectRubricCriterion[]; retro: string }>
+    Record<
+      string,
+      {
+        clave: ProjectRubricCriterion[];
+        retro: string;
+        docParams100?: Record<string, number>;
+        teoriaOverride?: number;
+      }
+    >
   >({});
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
   const [draftAbierta, setDraftAbierta] = useState<boolean>(uploadConfig.abierta);
@@ -238,6 +276,31 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [confirmProfPass, setConfirmProfPass] = useState('');
   const [showProfPasswords, setShowProfPasswords] = useState(false);
   const [savingPass, setSavingPass] = useState(false);
+  const [serverActive, setServerActive] = useState<boolean | null>(null);
+  const [serverStatusUnsupported, setServerStatusUnsupported] = useState(false);
+  const [loadingServerState, setLoadingServerState] = useState(false);
+  const [togglingServer, setTogglingServer] = useState(false);
+  const [confirmDisconnectServer, setConfirmDisconnectServer] = useState(false);
+
+  const loadServerState = async () => {
+    setLoadingServerState(true);
+    const res = await fetchServerStatus();
+    setLoadingServerState(false);
+    if (res.unsupportedAction) {
+      setServerStatusUnsupported(true);
+      return;
+    }
+    if (res.ok) {
+      setServerStatusUnsupported(false);
+      setServerActive(res.servidorActivo !== false);
+    }
+  };
+
+  useEffect(() => {
+    if (section === 'servidor') {
+      void loadServerState();
+    }
+  }, [section]);
 
   const hasCyberInSheets = courses.some(
     (c) => c.origen === 'sheets' && c.titulo.toLowerCase().includes('ciberseguridad')
@@ -658,11 +721,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             onClick={() => setSection('entregas')}
             className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
               section === 'entregas'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0F6CBF] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Tareas ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : submissions.length})
+            Tareas y Quizzes ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : submissions.length})
           </button>
           <button
             type="button"
@@ -690,7 +753,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-[#1E3A8A]">
+        <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-[#0F6CBF]">
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{statusMsg}</span>
         </div>
@@ -710,7 +773,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
-                <FileUp className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <FileUp className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     Subir curso o guía en formato PDF
@@ -785,7 +848,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     type="file"
                     accept="application/pdf,.pdf"
                     onChange={(e) => void handleSelectPdfFile(e)}
-                    className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#1E3A8A] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1E40AF]"
+                    className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#0F6CBF] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#0B5699]"
                   />
                   {pdfFileInfo && (
                     <p className="mt-1.5 text-xs font-medium text-emerald-700">
@@ -831,7 +894,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <button
                   type="submit"
                   disabled={savingPdf}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                 >
                   {savingPdf && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>Publicar PDF en el curso</span>
@@ -844,7 +907,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             {/* Create Course in Google Sheets */}
             <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2">
-                <PlusCircle className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <PlusCircle className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
                 <h3 className="text-base font-bold text-slate-900">Crear curso en Google Sheets</h3>
               </div>
 
@@ -874,7 +937,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Ej. Redes Informáticas 12mo"
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#1E3A8A] focus:outline-hidden"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#0F6CBF] focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -886,13 +949,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     placeholder="Objetivos del curso para los estudiantes..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-[#1E3A8A] focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-[#0F6CBF] focus:outline-hidden"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={creatingCourse || !newTitle.trim()}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                 >
                   {creatingCourse && <Loader2 className="h-4 w-4 animate-spin" />}
                   Guardar curso
@@ -903,7 +966,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             {/* Add Lesson */}
             <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+                <FileText className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
                 <h3 className="text-base font-bold text-slate-900">Añadir clase escrita</h3>
               </div>
               <form onSubmit={handleCreateLesson} className="space-y-3">
@@ -916,7 +979,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     value={lessonTitle}
                     onChange={(e) => setLessonTitle(e.target.value)}
                     placeholder="Ej. Clase 3: Seguridad en Redes Wi-Fi"
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#1E3A8A] focus:outline-hidden"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#0F6CBF] focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -926,7 +989,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     value={lessonSummary}
                     onChange={(e) => setLessonSummary(e.target.value)}
                     placeholder="Idea principal de la clase"
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#1E3A8A] focus:outline-hidden"
+                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm focus:border-[#0F6CBF] focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -938,7 +1001,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     value={lessonBody}
                     onChange={(e) => setLessonBody(e.target.value)}
                     placeholder="Explicación o guía de estudio para tus alumnos..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-[#1E3A8A] focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-[#0F6CBF] focus:outline-hidden"
                   />
                 </div>
                 <button
@@ -960,7 +1023,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           {/* Create Assignment */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <ClipboardList className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <ClipboardList className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <div>
                 <h3 className="text-base font-bold text-slate-900">Crear nueva tarea</h3>
                 <p className="text-xs text-slate-500">
@@ -1042,7 +1105,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <button
                 type="submit"
                 disabled={savingTask || !taskTitle.trim() || !taskInstructions.trim()}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
               >
                 {savingTask && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>Publicar tarea</span>
@@ -1053,7 +1116,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           {/* Add Quiz Evaluation Question */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <HelpCircle className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <HelpCircle className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   Añadir pregunta de evaluación (Quiz)
@@ -1170,59 +1233,34 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 3: CALIFICAR ENTREGAS (VISTA INTUITIVA ESTILO MOODLE) */}
+      {/* TAB 3: CALIFICAR TAREAS Y QUIZZES (SISTEMA LMS POR TOQUES + EDICIÓN DOCENTE) */}
       {section === 'entregas' && (
         <div className="space-y-5">
-          {/* Quick Metrics Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <p className="text-xs text-slate-500">Total entregas</p>
-              <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
-                {gradingStats.total}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <p className="text-xs text-slate-500">Por calificar</p>
-              <p className="mt-1 font-mono text-xl font-bold text-amber-600 tabular-nums">
-                {gradingStats.pending}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <p className="text-xs text-slate-500">Calificadas</p>
-              <p className="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums">
-                {gradingStats.gradedCount}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <p className="text-xs text-slate-500">Promedio general</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#1E3A8A] tabular-nums">
-                {gradingStats.avg !== null ? `${gradingStats.avg}/100` : '—'}
-              </p>
-            </div>
-          </div>
-
+          {/* Sub-tabs: Tareas vs Quizzes */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg bg-slate-100 p-1">
-              {(
-                [
-                  { id: 'pendientes', label: `Pendientes (${gradingStats.pending})` },
-                  { id: 'calificadas', label: `Calificadas (${gradingStats.gradedCount})` },
-                  { id: 'todas', label: `Todas (${gradingStats.total})` },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setGradeFilter(f.id)}
-                  className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition ${
-                    gradeFilter === f.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+            <div className="inline-flex rounded-xl border border-[#DEE2E6] bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setEntregasSubTab('tareas')}
+                className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+                  entregasSubTab === 'tareas'
+                    ? 'bg-[#0F6CBF] text-white'
+                    : 'text-[#1D2125] hover:bg-slate-100'
+                }`}
+              >
+                Tareas entregadas ({submissions.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntregasSubTab('quizzes')}
+                className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+                  entregasSubTab === 'quizzes'
+                    ? 'bg-[#0F6CBF] text-white'
+                    : 'text-[#1D2125] hover:bg-slate-100'
+                }`}
+              >
+                Quizzes evaluados ({Object.keys(quizAttempts).length})
+              </button>
             </div>
 
             <button
@@ -1238,157 +1276,586 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </button>
           </div>
 
-          {visibleSubmissions.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-              No hay entregas en esta categoría.
-            </div>
-          ) : (
-            visibleSubmissions.map((sub) => {
-              const current = gradeInputs[sub.id] || {
-                puntos: sub.puntos !== undefined ? String(sub.puntos) : '90',
-                retro: sub.retroalimentacion || '',
-              };
-              const tareaLabel = taskLookup.get(String(sub.tarea_id)) || `Tarea (${sub.tarea_id})`;
+          {entregasSubTab === 'tareas' && (
+            <>
+              {/* Quick Metrics Strip */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-xs text-slate-500">Total entregas</p>
+                  <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                    {gradingStats.total}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-xs text-slate-500">Por calificar</p>
+                  <p className="mt-1 font-mono text-xl font-bold text-[#F98012] tabular-nums">
+                    {gradingStats.pending}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-xs text-slate-500">Calificadas</p>
+                  <p className="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums">
+                    {gradingStats.gradedCount}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                  <p className="text-xs text-slate-500">Promedio general</p>
+                  <p className="mt-1 font-mono text-xl font-bold text-[#0F6CBF] tabular-nums">
+                    {gradingStats.avg !== null ? `${gradingStats.avg}/100` : '—'}
+                  </p>
+                </div>
+              </div>
 
-              return (
-                <div key={sub.id} className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                        <ClipboardCheck className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-                        <span>{sub.estudiante_nombre}</span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500">{tareaLabel}</p>
-                    </div>
-                    <div className="text-right text-xs">
-                      <span
-                        className={`font-semibold ${
-                          sub.estado === 'Calificado' ? 'text-emerald-700' : 'text-amber-700'
-                        }`}
-                      >
-                        {sub.estado}
-                      </span>
-                      <p className="font-mono text-slate-500 tabular-nums">
-                        {sub.fecha}
-                        {sub.puntos !== undefined ? ` · Nota actual: ${sub.puntos}/100` : ''}
-                      </p>
-                    </div>
-                  </div>
+              <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                {(
+                  [
+                    { id: 'pendientes', label: `Pendientes (${gradingStats.pending})` },
+                    { id: 'calificadas', label: `Calificadas (${gradingStats.gradedCount})` },
+                    { id: 'todas', label: `Todas (${gradingStats.total})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setGradeFilter(f.id)}
+                    className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition ${
+                      gradeFilter === f.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
 
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-800">
-                    {sub.texto}
-                  </div>
+              {visibleSubmissions.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  No hay entregas en esta categoría.
+                </div>
+              ) : (
+                visibleSubmissions.map((sub) => {
+                  const current = gradeInputs[sub.id] || {
+                    puntos: sub.puntos !== undefined ? String(sub.puntos) : '90',
+                    retro: sub.retroalimentacion || '',
+                    criteria: undefined,
+                  };
+                  const tareaLabel =
+                    taskLookup.get(String(sub.tarea_id)) || `Tarea (${sub.tarea_id})`;
 
-                  {/* Quick Score Presets */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-slate-700">
-                      1. Elige una nota rápida o escribe el puntaje exacto (0–100):
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {SCORE_PRESETS.map((preset) => {
-                        const isSelected = Number(current.puntos) === preset.value;
-                        return (
-                          <button
-                            key={preset.value}
-                            type="button"
-                            onClick={() =>
-                              setGradeInputs((prev) => ({
-                                ...prev,
-                                [sub.id]: { ...current, puntos: String(preset.value) },
-                              }))
-                            }
-                            className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-semibold transition tabular-nums ${
-                              isSelected
-                                ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  const proposeAutoTaskGrade = () => {
+                    const txt = sub.texto.trim();
+                    const lower = txt.toLowerCase();
+                    const words = txt.split(/\s+/).filter(Boolean).length;
+                    const hasNumbersOrLines = /[123]\)|•|-|\n/.test(txt);
+                    const technicalHits = [
+                      'cifr',
+                      'clave',
+                      'contrase',
+                      'https',
+                      'tls',
+                      'protocolo',
+                      'phishing',
+                      '2fa',
+                      'dns',
+                      'ssh',
+                      'sftp',
+                      'moodle',
+                      'permiso',
+                      'segur',
+                      'privacidad',
+                    ].filter((kw) => lower.includes(kw)).length;
+
+                    const clarityPts = words >= 35 ? 24 : words >= 20 ? 20 : words >= 10 ? 15 : 10;
+                    const domainPts =
+                      technicalHits >= 4 ? 29 : technicalHits >= 2 ? 25 : technicalHits >= 1 ? 19 : 12;
+                    const examplesPts = hasNumbersOrLines && words >= 20 ? 24 : words >= 18 ? 19 : 13;
+                    const compliancePts = words >= 25 ? 19 : words >= 12 ? 15 : 10;
+
+                    const nextCriteria: Record<string, number> = {
+                      claridad: clarityPts,
+                      dominio: domainPts,
+                      ejemplos: examplesPts,
+                      cumplimiento: compliancePts,
+                    };
+                    const total = Object.values(nextCriteria).reduce((a, b) => a + b, 0);
+                    const suggestedRetro =
+                      current.retro.trim() ||
+                      (total >= 90
+                        ? 'Propuesta LMS: Excelente análisis, fundamentos claros y ejemplos concretos.'
+                        : total >= 75
+                        ? 'Propuesta LMS: Buen trabajo; puedes ampliar un poco más cada medida técnica.'
+                        : 'Propuesta LMS: Respuesta breve; conviene desarrollar más ejemplos y conceptos.');
+
+                    setGradeInputs((prev) => ({
+                      ...prev,
+                      [sub.id]: {
+                        ...current,
+                        criteria: nextCriteria,
+                        puntos: String(total),
+                        retro: suggestedRetro,
+                      },
+                    }));
+                  };
+
+                  const tapCriterionScore = (critId: string, pts: number) => {
+                    const base: Record<string, number> = {};
+                    TASK_LMS_CRITERIA.forEach((c) => {
+                      base[c.id] =
+                        current.criteria?.[c.id] !== undefined
+                          ? current.criteria[c.id]
+                          : c.maxPuntos;
+                    });
+                    const updated = { ...base, [critId]: pts };
+                    const sum = Object.values(updated).reduce((a, b) => a + b, 0);
+                    setGradeInputs((prev) => ({
+                      ...prev,
+                      [sub.id]: {
+                        ...current,
+                        criteria: updated,
+                        puntos: String(Math.max(0, Math.min(100, sum))),
+                      },
+                    }));
+                  };
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                            <ClipboardCheck
+                              className="h-4 w-4 text-[#0F6CBF]"
+                              aria-hidden="true"
+                            />
+                            <span>{sub.estudiante_nombre}</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">{tareaLabel}</p>
+                        </div>
+                        <div className="text-right text-xs">
+                          <span
+                            className={`font-semibold ${
+                              sub.estado === 'Calificado' ? 'text-emerald-700' : 'text-amber-700'
                             }`}
                           >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                            {sub.estado}
+                          </span>
+                          <p className="font-mono text-slate-500 tabular-nums">
+                            {sub.fecha}
+                            {sub.puntos !== undefined ? ` · Nota actual: ${sub.puntos}/100` : ''}
+                          </p>
+                        </div>
+                      </div>
 
-                  {/* Quick Feedback Chips */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-slate-700">
-                      2. Retroalimentación rápida (opcional):
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {FEEDBACK_CHIPS.map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() =>
+                      <div className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5 text-sm leading-relaxed text-[#1D2125]">
+                        {sub.texto}
+                      </div>
+
+                      {/* LMS Tap-to-Evaluate Criteria Matrix */}
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-[#0F6CBF]">
+                              1. Evaluación LMS por toques (base 100 · editable por el profesor)
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Toca el nivel alcanzado en cada indicador o solicita una propuesta automática.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={proposeAutoTaskGrade}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Proponer nota automática LMS</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                          {TASK_LMS_CRITERIA.map((crit) => {
+                            const selectedVal = current.criteria?.[crit.id];
+                            const levels = [
+                              { label: 'Excelente', val: crit.maxPuntos },
+                              { label: 'Bien', val: Math.round(crit.maxPuntos * 0.8) },
+                              { label: 'Regular', val: Math.round(crit.maxPuntos * 0.6) },
+                              { label: 'Básico', val: Math.round(crit.maxPuntos * 0.3) },
+                            ];
+                            return (
+                              <div
+                                key={crit.id}
+                                className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-slate-900">
+                                    {crit.label}
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                                    {selectedVal !== undefined ? selectedVal : '—'}/{crit.maxPuntos}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500">{crit.detail}</p>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {levels.map((lv) => {
+                                    const active = selectedVal === lv.val;
+                                    return (
+                                      <button
+                                        key={lv.label}
+                                        type="button"
+                                        onClick={() => tapCriterionScore(crit.id, lv.val)}
+                                        className={`min-h-[34px] rounded-md border px-1.5 py-1 text-[11px] font-semibold transition tabular-nums ${
+                                          active
+                                            ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        {lv.label} ({lv.val})
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Quick Score Presets */}
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-700">
+                          2. Ajuste rápido o edición manual del profesor (0–100):
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {SCORE_PRESETS.map((preset) => {
+                            const isSelected = Number(current.puntos) === preset.value;
+                            return (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() =>
+                                  setGradeInputs((prev) => ({
+                                    ...prev,
+                                    [sub.id]: { ...current, puntos: String(preset.value) },
+                                  }))
+                                }
+                                className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-semibold transition tabular-nums ${
+                                  isSelected
+                                    ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Quick Feedback Chips */}
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-700">
+                          3. Retroalimentación rápida (opcional):
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {FEEDBACK_CHIPS.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() =>
+                                setGradeInputs((prev) => ({
+                                  ...prev,
+                                  [sub.id]: { ...current, retro: chip },
+                                }))
+                              }
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                            >
+                              + {chip}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={current.puntos}
+                          onChange={(e) =>
                             setGradeInputs((prev) => ({
                               ...prev,
-                              [sub.id]: { ...current, retro: chip },
+                              [sub.id]: { ...current, puntos: e.target.value },
                             }))
                           }
-                          className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-xs text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                          aria-label="Puntos sobre 100"
+                          className="w-24 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-sm font-bold tabular-nums"
+                        />
+                        <input
+                          type="text"
+                          value={current.retro}
+                          onChange={(e) =>
+                            setGradeInputs((prev) => ({
+                              ...prev,
+                              [sub.id]: { ...current, retro: e.target.value },
+                            }))
+                          }
+                          placeholder="Comentario personalizado para el estudiante..."
+                          className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            clearFeedback();
+                            const pts = Math.max(0, Math.min(100, Number(current.puntos) || 0));
+                            onGradeSubmission(sub.id, pts, current.retro);
+                            const sync = await tryExtendedAction({
+                              accion: 'calificarEntrega',
+                              rol: user.rol,
+                              token: user.token,
+                              entregaId: sub.id,
+                              puntos: pts,
+                              retroalimentacion: current.retro,
+                            });
+                            setStatusMsg(
+                              sync.synced
+                                ? `Calificación (${pts}/100) guardada en Google Sheets para ${sub.estudiante_nombre}.`
+                                : `Calificación (${pts}/100) guardada localmente para ${sub.estudiante_nombre}.`
+                            );
+                          }}
+                          className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
                         >
-                          + {chip}
+                          Guardar nota ({current.puntos || 0}/100)
                         </button>
-                      ))}
+                      </div>
                     </div>
-                  </div>
+                  );
+                })
+              )}
+            </>
+          )}
 
-                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={current.puntos}
-                      onChange={(e) =>
-                        setGradeInputs((prev) => ({
-                          ...prev,
-                          [sub.id]: { ...current, puntos: e.target.value },
-                        }))
-                      }
-                      aria-label="Puntos sobre 100"
-                      className="w-24 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-sm font-bold tabular-nums"
-                    />
-                    <input
-                      type="text"
-                      value={current.retro}
-                      onChange={(e) =>
-                        setGradeInputs((prev) => ({
-                          ...prev,
-                          [sub.id]: { ...current, retro: e.target.value },
-                        }))
-                      }
-                      placeholder="Comentario personalizado para el estudiante..."
-                      className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        clearFeedback();
-                        const pts = Math.max(0, Math.min(100, Number(current.puntos) || 0));
-                        onGradeSubmission(sub.id, pts, current.retro);
-                        const sync = await tryExtendedAction({
-                          accion: 'calificarEntrega',
-                          rol: user.rol,
-                          token: user.token,
-                          entregaId: sub.id,
-                          puntos: pts,
-                          retroalimentacion: current.retro,
-                        });
-                        setStatusMsg(
-                          sync.synced
-                            ? `Calificación (${pts}/100) guardada en Google Sheets para ${sub.estudiante_nombre}.`
-                            : `Calificación (${pts}/100) guardada localmente para ${sub.estudiante_nombre}.`
-                        );
-                      }}
-                      className="min-h-[42px] rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
-                    >
-                      Guardar nota ({current.puntos || 0}/100)
-                    </button>
-                  </div>
+          {entregasSubTab === 'quizzes' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1D2125]">
+                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios:</strong> El sistema
+                califica automáticamente cada pregunta, pero aquí puedes revisar respuesta por respuesta con
+                un toque (Correcta 100%, Parcial 50% o 0%) o ajustar la nota final según tu criterio docente.
+              </div>
+
+              {Object.keys(quizAttempts).length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  Aún no hay cuestionarios completados en esta sesión. Cuando un grupo o tú prueben un quiz
+                  de las clases, aparecerá aquí para revisión por toques.
                 </div>
-              );
-            })
+              ) : (
+                Object.entries(quizAttempts).map(([lessonId, attempt]) => {
+                  const matchedLesson = courses
+                    .flatMap((c) => c.clases)
+                    .find((l) => l.id === lessonId);
+                  const questions = matchedLesson?.quiz || [];
+                  const savedEdit = quizGradeEdits[lessonId];
+
+                  const initialScores: Record<string, number> = {};
+                  questions.forEach((q) => {
+                    if (attempt.questionScores?.[q.id] !== undefined) {
+                      initialScores[q.id] = attempt.questionScores[q.id];
+                    } else {
+                      initialScores[q.id] = attempt.answers[q.id] === q.correcta ? 100 : 0;
+                    }
+                  });
+
+                  const autoPct =
+                    attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
+                  const currentScores = savedEdit?.questionScores || initialScores;
+                  const currentTotalStr =
+                    savedEdit?.totalOverride ??
+                    String(attempt.teacherScore !== undefined ? attempt.teacherScore : autoPct);
+                  const currentFeedback =
+                    savedEdit?.feedback ?? (attempt.teacherFeedback || '');
+
+                  const tapQuestionScore = (qId: string, val: number) => {
+                    const updatedScores = { ...currentScores, [qId]: val };
+                    const total = questions.length
+                      ? Math.round(
+                          questions.reduce((acc, q) => acc + (updatedScores[q.id] ?? 0), 0) /
+                            questions.length
+                        )
+                      : autoPct;
+                    setQuizGradeEdits((prev) => ({
+                      ...prev,
+                      [lessonId]: {
+                        questionScores: updatedScores,
+                        totalOverride: String(total),
+                        feedback: currentFeedback,
+                      },
+                    }));
+                  };
+
+                  return (
+                    <div
+                      key={lessonId}
+                      className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-[#1D2125]">
+                            {matchedLesson?.titulo || `Cuestionario (${lessonId})`}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Propuesta automática del sistema: <strong>{autoPct}/100</strong> (
+                            {attempt.score}/{attempt.total} correctas) · {attempt.fecha}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-md px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
+                            attempt.gradedByTeacher
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-blue-50 text-[#0F6CBF] border border-blue-200'
+                          }`}
+                        >
+                          {attempt.gradedByTeacher
+                            ? `Moderado por docente: ${attempt.teacherScore ?? autoPct}/100`
+                            : `Nota sistema: ${autoPct}/100`}
+                        </span>
+                      </div>
+
+                      {questions.length > 0 && (
+                        <div className="space-y-2.5">
+                          {questions.map((q, idx) => {
+                            const chosenIdx = attempt.answers[q.id];
+                            const qPts = currentScores[q.id] ?? (chosenIdx === q.correcta ? 100 : 0);
+                            const isAutoRight = chosenIdx === q.correcta;
+                            return (
+                              <div
+                                key={q.id}
+                                className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <p className="text-xs font-semibold text-[#1D2125]">
+                                    {idx + 1}. {q.pregunta}
+                                  </p>
+                                  <span
+                                    className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                                      qPts >= 100
+                                        ? 'text-emerald-700'
+                                        : qPts >= 50
+                                        ? 'text-[#F98012]'
+                                        : 'text-red-700'
+                                    }`}
+                                  >
+                                    {qPts}%
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-600">
+                                  Respuesta marcada:{' '}
+                                  <strong
+                                    className={isAutoRight ? 'text-emerald-700' : 'text-red-700'}
+                                  >
+                                    {chosenIdx !== undefined
+                                      ? q.opciones[chosenIdx]
+                                      : 'Sin responder'}
+                                  </strong>
+                                  {!isAutoRight && (
+                                    <>
+                                      {' '}
+                                      · Clave correcta:{' '}
+                                      <strong className="text-emerald-700">
+                                        {q.opciones[q.correcta]}
+                                      </strong>
+                                    </>
+                                  )}
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {[
+                                    { label: 'Correcta (100%)', val: 100 },
+                                    { label: 'Parcial (50%)', val: 50 },
+                                    { label: 'Incorrecta (0%)', val: 0 },
+                                  ].map((opt) => (
+                                    <button
+                                      key={opt.val}
+                                      type="button"
+                                      onClick={() => tapQuestionScore(q.id, opt.val)}
+                                      className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                        qPts === opt.val
+                                          ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={currentTotalStr}
+                          onChange={(e) =>
+                            setQuizGradeEdits((prev) => ({
+                              ...prev,
+                              [lessonId]: {
+                                questionScores: currentScores,
+                                totalOverride: e.target.value,
+                                feedback: currentFeedback,
+                              },
+                            }))
+                          }
+                          aria-label="Nota final del cuestionario (0 a 100)"
+                          className="w-24 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-sm font-bold tabular-nums"
+                        />
+                        <input
+                          type="text"
+                          value={currentFeedback}
+                          onChange={(e) =>
+                            setQuizGradeEdits((prev) => ({
+                              ...prev,
+                              [lessonId]: {
+                                questionScores: currentScores,
+                                totalOverride: currentTotalStr,
+                                feedback: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="Observación del profesor para este cuestionario..."
+                          className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearFeedback();
+                            const finalScore = Math.max(
+                              0,
+                              Math.min(100, Math.round(Number(currentTotalStr) || 0))
+                            );
+                            onModerateQuizAttempt(
+                              lessonId,
+                              finalScore,
+                              currentFeedback,
+                              currentScores
+                            );
+                            setStatusMsg(
+                              `Nota del cuestionario actualizada a ${finalScore}/100.`
+                            );
+                          }}
+                          className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
+                        >
+                          Aplicar nota ({currentTotalStr || 0}/100)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1446,7 +1913,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
               <div className="sm:col-span-5">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <CalendarClock className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                  <CalendarClock className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
                   <span>Fecha y hora límite automática (opcional)</span>
                 </label>
                 <div className="mt-1 flex gap-2">
@@ -1526,7 +1993,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       setSavingUploadCfg(false);
                     }
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                 >
                   {savingUploadCfg && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>Guardar control</span>
@@ -1738,7 +2205,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-3.5">
               <p className="text-xs text-slate-500">Promedio general</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#1E3A8A] tabular-nums">
+              <p className="mt-1 font-mono text-xl font-bold text-[#0F6CBF] tabular-nums">
                 {projectStats.avg !== null ? `${projectStats.avg}/100` : '—'}
               </p>
             </div>
@@ -1788,7 +2255,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         const items = PROJECT_CLAVE_CHECK_ITEMS[c.id] || [];
                         const defaultChecks: Record<string, boolean> = {};
                         items.forEach((it) => {
-                          defaultChecks[it.id] = c.checks ? c.checks[it.id] !== false : c.obtenidos >= c.maxPuntos;
+                          defaultChecks[it.id] = c.checks
+                            ? c.checks[it.id] !== false
+                            : c.obtenidos >= c.maxPuntos;
                         });
                         return { ...c, checks: c.checks || defaultChecks };
                       })
@@ -1797,15 +2266,143 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         checks: { ...(c.checks || {}) },
                       })),
                 retro: proj.retroalimentacion || '',
+                docParams100: undefined,
+                teoriaOverride: undefined,
               };
 
-              const sumTeoria = editState.clave
+              const sumTeoriaClave = editState.clave
                 .filter((c) => c.bloque === 'teoria')
                 .reduce((acc, c) => acc + c.obtenidos, 0);
+
+              const activeDocParams: Record<string, number> = {};
+              FINAL_PROJECT_DOC_PARAMS_BASE100.forEach((param) => {
+                if (editState.docParams100?.[param.id] !== undefined) {
+                  activeDocParams[param.id] = editState.docParams100[param.id];
+                } else {
+                  activeDocParams[param.id] = Math.round((sumTeoriaClave / 40) * param.maxPuntos);
+                }
+              });
+
+              const docBase100 = Object.values(activeDocParams).reduce((acc, v) => acc + v, 0);
+              const convertedTeoria40 = Math.round(((docBase100 * 40) / 100) * 10) / 10;
+
+              const sumTeoria =
+                editState.teoriaOverride !== undefined
+                  ? Math.max(0, Math.min(40, editState.teoriaOverride))
+                  : editState.docParams100 !== undefined
+                  ? convertedTeoria40
+                  : sumTeoriaClave;
+
               const sumPractica = editState.clave
                 .filter((c) => c.bloque === 'practica')
                 .reduce((acc, c) => acc + c.obtenidos, 0);
-              const sumTotal = sumTeoria + sumPractica;
+              const sumTotal = Math.round((sumTeoria + sumPractica) * 10) / 10;
+
+              const syncTeoriaIntoClave = (
+                claveList: ProjectRubricCriterion[],
+                targetTeoria40: number
+              ): ProjectRubricCriterion[] => {
+                const factor = Math.max(0, Math.min(1, targetTeoria40 / 40));
+                const estructuraVal = Math.round(10 * factor * 10) / 10;
+                const contenidoVal = Math.round(20 * factor * 10) / 10;
+                const anexosVal = Math.max(
+                  0,
+                  Math.round((targetTeoria40 - estructuraVal - contenidoVal) * 10) / 10
+                );
+                return claveList.map((c) => {
+                  if (c.id === 'estructura') return { ...c, obtenidos: estructuraVal };
+                  if (c.id === 'contenido') return { ...c, obtenidos: contenidoVal };
+                  if (c.id === 'anexos') return { ...c, obtenidos: anexosVal };
+                  return c;
+                });
+              };
+
+              const tapDocParam = (paramId: string, pts: number) => {
+                const nextParams = { ...activeDocParams, [paramId]: pts };
+                const nextBase100 = Object.values(nextParams).reduce((a, b) => a + b, 0);
+                const nextTeoria40 = Math.round(((nextBase100 * 40) / 100) * 10) / 10;
+                setProjectRubricEdits((prev) => ({
+                  ...prev,
+                  [proj.id]: {
+                    ...editState,
+                    docParams100: nextParams,
+                    teoriaOverride: undefined,
+                    clave: syncTeoriaIntoClave(editState.clave, nextTeoria40),
+                  },
+                }));
+              };
+
+              const proposeProjectLmsEvaluation = () => {
+                const ev = proj.evidencia_moodle;
+                const hasEquipoInfo = Boolean(proj.integrantes.trim() && proj.equipo.trim());
+                const memberCount = proj.integrantes
+                  .split(/[,;\n]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean).length;
+
+                const clasesRatio =
+                  ev.totalClases > 0 ? Math.min(1, ev.clasesCompletadas / ev.totalClases) : 0;
+                const clasesPts = Math.round(clasesRatio * 6);
+                const quizPts = Math.min(
+                  7,
+                  Math.round(
+                    Math.min(3, ev.cuestionariosHechos * 1.5) +
+                      ((ev.promedioCuestionarios ?? 0) / 100) * 2 +
+                      (ev.laboratorioPhishing ? 2 : 0)
+                  )
+                );
+                const foroTareasPts = Math.min(
+                  7,
+                  Math.round(
+                    Math.min(3.5, Math.max(1, ev.mensajesForo) * 1.75) +
+                      Math.min(3.5, Math.max(1, ev.tareasEntregadas) * 1.75)
+                  )
+                );
+                const simTotal20 = Math.max(0, Math.min(20, clasesPts + quizPts + foroTareasPts));
+
+                const nextParams: Record<string, number> = {
+                  portada: hasEquipoInfo ? (memberCount >= 2 ? 15 : 13) : 10,
+                  estructura: (proj.comentario || '').trim() ? 14 : 13,
+                  preg1: 14,
+                  preg2: 14,
+                  preg3: 14,
+                  preg4_anexos: simTotal20 >= 15 ? 24 : simTotal20 >= 10 ? 20 : 16,
+                };
+                const nextBase100 = Object.values(nextParams).reduce((a, b) => a + b, 0);
+                const nextTeoria40 = Math.round(((nextBase100 * 40) / 100) * 10) / 10;
+
+                const updatedClave = syncTeoriaIntoClave(editState.clave, nextTeoria40).map((c) => {
+                  if (c.id === 'simulador') {
+                    return {
+                      ...c,
+                      obtenidos: simTotal20,
+                      checks: {
+                        clases_pdf: clasesPts >= 4,
+                        quiz_lab: quizPts >= 5,
+                        foro_tareas: foroTareasPts >= 5,
+                      },
+                      motivoDescuento:
+                        simTotal20 < 20
+                          ? `Propuesta automática según actividad en el aula (${simTotal20}/20).`
+                          : '',
+                    };
+                  }
+                  return c;
+                });
+
+                setProjectRubricEdits((prev) => ({
+                  ...prev,
+                  [proj.id]: {
+                    ...editState,
+                    docParams100: nextParams,
+                    teoriaOverride: undefined,
+                    clave: updatedClave,
+                    retro:
+                      editState.retro.trim() ||
+                      `Propuesta LMS: Archivo evaluado en ${nextBase100}/100 (${nextTeoria40}/40 pts) + ${simTotal20}/20 pts por actividad verificada en el simulador. Ajusta la exposición oral y debate según la defensa del equipo.`,
+                  },
+                }));
+              };
 
               const updateCriterion = (
                 critId: string,
@@ -1824,7 +2421,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 const items = PROJECT_CLAVE_CHECK_ITEMS[crit.id] || [];
                 const nextChecks: Record<string, boolean> = {};
                 items.forEach((it) => {
-                  const cur = crit.checks ? crit.checks[it.id] !== false : crit.obtenidos >= crit.maxPuntos;
+                  const cur = crit.checks
+                    ? crit.checks[it.id] !== false
+                    : crit.obtenidos >= crit.maxPuntos;
                   nextChecks[it.id] = it.id === checkId ? !cur : cur;
                 });
                 const computedSum = items.reduce(
@@ -1836,12 +2435,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   .map((it) => it.label);
                 const wasAutoReason =
                   !crit.motivoDescuento || crit.motivoDescuento.startsWith('Faltó:');
-                const nextMotivo =
-                  wasAutoReason
-                    ? missingLabels.length > 0
-                      ? `Faltó: ${missingLabels.join('; ')}`
-                      : ''
-                    : crit.motivoDescuento;
+                const nextMotivo = wasAutoReason
+                  ? missingLabels.length > 0
+                    ? `Faltó: ${missingLabels.join('; ')}`
+                    : ''
+                  : crit.motivoDescuento;
 
                 updateCriterion(crit.id, {
                   checks: nextChecks,
@@ -1859,6 +2457,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   ? proj.archivo_url
                   : '';
               const isReaderOpen = readingProjectId === proj.id;
+              const finalClaveToSave = syncTeoriaIntoClave(editState.clave, sumTeoria);
 
               return (
                 <article
@@ -1868,7 +2467,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                        <Users className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+                        <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
                         <span>
                           {proj.grupo} · {proj.equipo}
                         </span>
@@ -1895,8 +2494,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             }
                             className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                               isReaderOpen
-                                ? 'bg-[#1E3A8A] text-white'
-                                : 'bg-blue-50 text-[#1E3A8A] border border-blue-200 hover:bg-blue-100'
+                                ? 'bg-[#0F6CBF] text-white'
+                                : 'bg-blue-50 text-[#0F6CBF] border border-blue-200 hover:bg-blue-100'
                             }`}
                           >
                             {isReaderOpen ? (
@@ -2002,30 +2601,52 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         }`}
                       >
                         {proj.estado}
-                        {proj.nota_total !== undefined ? ` · Nota entregada: ${proj.nota_total}/100` : ''}
+                        {proj.nota_total !== undefined
+                          ? ` · Nota entregada: ${proj.nota_total}/100`
+                          : ''}
                       </span>
                     </div>
                   </div>
 
-                  {/* Moodle Evidence Summary */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                    <p className="text-xs font-bold text-slate-800">
-                      Evidencia automática de interacción en el simulador (Rol Estudiante):
-                    </p>
-                    <p className="mt-1 text-xs text-slate-700 tabular-nums">
-                      Clases: <strong>{proj.evidencia_moodle.clasesCompletadas}/{proj.evidencia_moodle.totalClases}</strong> ·
-                      Quizzes: <strong>{proj.evidencia_moodle.cuestionariosHechos}</strong>
-                      {proj.evidencia_moodle.promedioCuestionarios !== null
-                        ? ` (${proj.evidencia_moodle.promedioCuestionarios}%)`
-                        : ''}{' '}
-                      · Lab. Phishing: <strong>{proj.evidencia_moodle.laboratorioPhishing ? 'Sí' : 'No'}</strong> ·
-                      Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong> ·
-                      Tareas: <strong>{proj.evidencia_moodle.tareasEntregadas}</strong>
-                    </p>
+                  {/* Moodle Evidence Summary + LMS Auto Proposal */}
+                  <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-[#F8F9FA] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">
+                        Evidencia automática de interacción en el simulador (Rol Estudiante):
+                      </p>
+                      <p className="mt-1 text-xs text-slate-700 tabular-nums">
+                        Clases:{' '}
+                        <strong>
+                          {proj.evidencia_moodle.clasesCompletadas}/{proj.evidencia_moodle.totalClases}
+                        </strong>{' '}
+                        · Quizzes: <strong>{proj.evidencia_moodle.cuestionariosHechos}</strong>
+                        {proj.evidencia_moodle.promedioCuestionarios !== null
+                          ? ` (${proj.evidencia_moodle.promedioCuestionarios}%)`
+                          : ''}{' '}
+                        · Lab. Phishing:{' '}
+                        <strong>{proj.evidencia_moodle.laboratorioPhishing ? 'Sí' : 'No'}</strong> ·
+                        Foro: <strong>{proj.evidencia_moodle.mensajesForo}</strong> · Tareas:{' '}
+                        <strong>{proj.evidencia_moodle.tareasEntregadas}</strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={proposeProjectLmsEvaluation}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 shrink-0"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Proponer evaluación automática LMS</span>
+                    </button>
                   </div>
 
-                  {/* Split Comfortable Workspace: Document Reader (when open) + Summable Checkbox Rubric */}
-                  <div className={isReaderOpen && previewUrl ? 'grid grid-cols-1 gap-5 lg:grid-cols-12' : 'space-y-3'}>
+                  {/* Split Comfortable Workspace: Document Reader (when open) + Base100->40 Comparative Evaluator & Clave */}
+                  <div
+                    className={
+                      isReaderOpen && previewUrl
+                        ? 'grid grid-cols-1 gap-5 lg:grid-cols-12'
+                        : 'space-y-4'
+                    }
+                  >
                     {isReaderOpen && previewUrl && (
                       <div className="lg:col-span-6 rounded-xl border border-slate-300 bg-slate-50 overflow-hidden flex flex-col">
                         <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
@@ -2036,7 +2657,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             href={proj.archivo_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[11px] font-semibold text-[#1E3A8A] hover:underline shrink-0"
+                            className="text-[11px] font-semibold text-[#0F6CBF] hover:underline shrink-0"
                           >
                             Pantalla completa
                           </a>
@@ -2044,149 +2665,295 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <iframe
                           title={`Visor de ${proj.archivo_nombre}`}
                           src={previewUrl}
-                          className="h-[460px] lg:h-[680px] w-full bg-white"
+                          className="h-[460px] lg:h-[760px] w-full bg-white"
                         />
                         <p className="border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">
-                          Si Google Drive pide iniciar sesión en el marco, toca <strong>Abrir en Drive</strong> o <strong>Descargar</strong> arriba.
+                          Si Google Drive pide iniciar sesión en el marco, toca{' '}
+                          <strong>Abrir en Drive</strong> o <strong>Descargar</strong> arriba.
                         </p>
                       </div>
                     )}
 
-                    {/* Interactive Key / La Clave (Checkboxes + Auto-Sum) */}
-                    <div className={isReaderOpen && previewUrl ? 'lg:col-span-6 space-y-3' : 'space-y-3'}>
+                    <div
+                      className={
+                        isReaderOpen && previewUrl ? 'lg:col-span-6 space-y-4' : 'space-y-4'
+                      }
+                    >
+                      {/* Live Scoreboard Banner */}
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
-                        <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#1E3A8A]">
+                        <h4 className="flex items-center gap-1.5 text-xs font-bold text-[#0F6CBF]">
                           <Award className="h-4 w-4" aria-hidden="true" />
-                          <span>La Clave · Marca las casillas logradas (suma automática)</span>
+                          <span>Evaluación comparativa (Archivo Base 100 → 40 + Defensa 60)</span>
                         </h4>
-                        <span className="font-mono text-xs font-bold text-[#1E3A8A] tabular-nums">
-                          Teoría: {sumTeoria}/40 · Práctica: {sumPractica}/60 · Total: {sumTotal}/100
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                          Archivo: {sumTeoria}/40 · Defensa/Sim: {sumPractica}/60 · Total:{' '}
+                          {sumTotal}/100
                         </span>
                       </div>
 
-                      <div className="space-y-3">
-                        {editState.clave.map((crit) => {
-                          const descontado = Math.max(0, crit.maxPuntos - crit.obtenidos);
-                          const checkItems = PROJECT_CLAVE_CHECK_ITEMS[crit.id] || [];
+                      {/* Parte A: Evaluación comparativa del documento Base 100 -> Base 40 */}
+                      <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-[#1D2125]">
+                              Parte A · Comparación del archivo digital contra requisitos oficiales
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Califica por toques sobre <strong>100 puntos</strong> y el sistema lo
+                              convierte automáticamente a <strong>base 40</strong> aquí mismo.
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-right">
+                            <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                              Documento: <strong>{docBase100}/100</strong>
+                            </p>
+                            <p className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                              Equivalente base 40: {convertedTeoria40}/40
+                            </p>
+                          </div>
+                        </div>
 
-                          return (
-                            <div
-                              key={crit.id}
-                              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
-                            >
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900">
-                                    {crit.titulo}{' '}
-                                    <span className="font-normal text-slate-500">
-                                      ({crit.bloque === 'teoria' ? 'Teoría · 40' : 'Práctica · 60'})
-                                    </span>
-                                  </p>
-                                  <p className="text-[11px] text-slate-600">{crit.descripcion}</p>
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const allTrue: Record<string, boolean> = {};
-                                      checkItems.forEach((it) => {
-                                        allTrue[it.id] = true;
-                                      });
-                                      updateCriterion(crit.id, {
-                                        checks: allTrue,
-                                        obtenidos: crit.maxPuntos,
-                                        motivoDescuento: crit.motivoDescuento.startsWith('Faltó:')
-                                          ? ''
-                                          : crit.motivoDescuento,
-                                      });
-                                    }}
-                                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-                                  >
-                                    Máx
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={crit.maxPuntos}
-                                    value={crit.obtenidos}
-                                    onChange={(e) => {
-                                      const val = Math.max(
-                                        0,
-                                        Math.min(crit.maxPuntos, Number(e.target.value) || 0)
-                                      );
-                                      updateCriterion(crit.id, { obtenidos: val });
-                                    }}
-                                    aria-label={`Puntos para ${crit.titulo}`}
-                                    className="w-16 min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 font-mono text-sm font-bold text-slate-900 tabular-nums"
-                                  />
-                                  <span className="font-mono text-xs text-slate-600 tabular-nums">
-                                    / {crit.maxPuntos}
+                        <div className="grid grid-cols-1 gap-2.5">
+                          {FINAL_PROJECT_DOC_PARAMS_BASE100.map((param) => {
+                            const val = activeDocParams[param.id] ?? param.maxPuntos;
+                            const levels = [
+                              { label: '100%', pts: param.maxPuntos },
+                              { label: '80%', pts: Math.round(param.maxPuntos * 0.8) },
+                              { label: '60%', pts: Math.round(param.maxPuntos * 0.6) },
+                              { label: '30%', pts: Math.round(param.maxPuntos * 0.3) },
+                              { label: '0', pts: 0 },
+                            ];
+                            return (
+                              <div
+                                key={param.id}
+                                className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-900">{param.label}</p>
+                                    <p className="text-[11px] text-slate-500">{param.detail}</p>
+                                  </div>
+                                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                                    {val}/{param.maxPuntos}
                                   </span>
-                                  {descontado > 0 && (
-                                    <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
-                                      (-{descontado})
-                                    </span>
-                                  )}
                                 </div>
-                              </div>
-
-                              {/* Interactive Tappable Checkboxes */}
-                              {checkItems.length > 0 && (
-                                <div className="grid grid-cols-1 gap-1.5">
-                                  {checkItems.map((chk) => {
-                                    const checked = crit.checks
-                                      ? crit.checks[chk.id] !== false
-                                      : crit.obtenidos >= crit.maxPuntos;
+                                <div className="flex flex-wrap gap-1.5">
+                                  {levels.map((lv) => {
+                                    const active = val === lv.pts;
                                     return (
-                                      <label
-                                        key={chk.id}
-                                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition select-none ${
-                                          checked
-                                            ? 'border-emerald-200 bg-white text-slate-900 hover:bg-emerald-50/40'
-                                            : 'border-red-200 bg-red-50/50 text-red-900'
+                                      <button
+                                        key={lv.label}
+                                        type="button"
+                                        onClick={() => tapDocParam(param.id, lv.pts)}
+                                        className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition tabular-nums ${
+                                          active
+                                            ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                                         }`}
                                       >
-                                        <span className="flex items-center gap-2.5 min-w-0">
-                                          <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={() => toggleCriterionCheck(crit, chk.id)}
-                                            className="h-4 w-4 rounded accent-[#1E3A8A] shrink-0"
-                                          />
-                                          <span className={checked ? '' : 'line-through opacity-80'}>
-                                            {chk.label}
-                                          </span>
-                                        </span>
-                                        <span
-                                          className={`font-mono text-xs font-bold shrink-0 tabular-nums ${
-                                            checked ? 'text-emerald-700' : 'text-red-700'
-                                          }`}
-                                        >
-                                          {checked ? `+${chk.puntos} pts` : `0/${chk.puntos}`}
-                                        </span>
-                                      </label>
+                                        {lv.label} ({lv.pts})
+                                      </button>
                                     );
                                   })}
                                 </div>
-                              )}
+                              </div>
+                            );
+                          })}
+                        </div>
 
-                              <input
-                                type="text"
-                                value={crit.motivoDescuento}
-                                onChange={(e) =>
-                                  updateCriterion(crit.id, { motivoDescuento: e.target.value })
+                        {/* Professor Override for Base 40 */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-orange-200 bg-orange-50/60 px-3.5 py-2.5">
+                          <label
+                            htmlFor={`teoria-override-${proj.id}`}
+                            className="text-xs font-semibold text-[#1D2125]"
+                          >
+                            Ajuste manual del profesor para el archivo (0–40 pts):
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              id={`teoria-override-${proj.id}`}
+                              type="number"
+                              min={0}
+                              max={40}
+                              step={0.5}
+                              value={sumTeoria}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                const val = Number.isNaN(raw)
+                                  ? 0
+                                  : Math.max(0, Math.min(40, Math.round(raw * 10) / 10));
+                                setProjectRubricEdits((prev) => ({
+                                  ...prev,
+                                  [proj.id]: {
+                                    ...editState,
+                                    teoriaOverride: val,
+                                    clave: syncTeoriaIntoClave(editState.clave, val),
+                                  },
+                                }));
+                              }}
+                              className="w-20 min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-sm font-bold text-[#1D2125] tabular-nums"
+                            />
+                            <span className="font-mono text-xs font-bold text-slate-600">/ 40</span>
+                            {editState.teoriaOverride !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProjectRubricEdits((prev) => ({
+                                    ...prev,
+                                    [proj.id]: {
+                                      ...editState,
+                                      teoriaOverride: undefined,
+                                      clave: syncTeoriaIntoClave(
+                                        editState.clave,
+                                        convertedTeoria40
+                                      ),
+                                    },
+                                  }))
                                 }
-                                placeholder={
-                                  descontado > 0
-                                    ? `Motivo del descuento (-${descontado} pts)...`
-                                    : 'Observación opcional para este acápite...'
-                                }
-                                className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
-                              />
-                            </div>
-                          );
-                        })}
+                                className="text-[11px] font-semibold text-[#0F6CBF] hover:underline"
+                              >
+                                Usar conversión ({convertedTeoria40})
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Parte B: La Clave Oral + Simulador (60 pts) + Detalle editable */}
+                      <div className="space-y-3">
+                        <p className="text-xs font-bold text-[#1D2125]">
+                          Parte B · Exposición oral, debate e interacción en el simulador (60 pts ·
+                          toques rápidos y casillas de la clave)
+                        </p>
+                        {editState.clave
+                          .filter((c) => c.bloque === 'practica')
+                          .map((crit) => {
+                            const descontado = Math.max(0, crit.maxPuntos - crit.obtenidos);
+                            const checkItems = PROJECT_CLAVE_CHECK_ITEMS[crit.id] || [];
+                            const tapLevels = [
+                              { label: 'Excelente', val: crit.maxPuntos },
+                              { label: 'Bien', val: Math.round(crit.maxPuntos * 0.85) },
+                              { label: 'Regular', val: Math.round(crit.maxPuntos * 0.65) },
+                              { label: 'Básico', val: Math.round(crit.maxPuntos * 0.4) },
+                            ];
+
+                            return (
+                              <div
+                                key={crit.id}
+                                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                              >
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-900">
+                                      {crit.titulo}{' '}
+                                      <span className="font-normal text-slate-500">
+                                        (Práctica · {crit.maxPuntos} pts)
+                                      </span>
+                                    </p>
+                                    <p className="text-[11px] text-slate-600">{crit.descripcion}</p>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={crit.maxPuntos}
+                                      value={crit.obtenidos}
+                                      onChange={(e) => {
+                                        const val = Math.max(
+                                          0,
+                                          Math.min(crit.maxPuntos, Number(e.target.value) || 0)
+                                        );
+                                        updateCriterion(crit.id, { obtenidos: val });
+                                      }}
+                                      aria-label={`Puntos para ${crit.titulo}`}
+                                      className="w-16 min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 font-mono text-sm font-bold text-slate-900 tabular-nums"
+                                    />
+                                    <span className="font-mono text-xs text-slate-600 tabular-nums">
+                                      / {crit.maxPuntos}
+                                    </span>
+                                    {descontado > 0 && (
+                                      <span className="font-mono text-xs font-bold text-red-700 tabular-nums">
+                                        (-{descontado})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Tap-to-evaluate presets for Oral/Debate/Simulador */}
+                                <div className="flex flex-wrap gap-1.5">
+                                  {tapLevels.map((lv) => (
+                                    <button
+                                      key={lv.label}
+                                      type="button"
+                                      onClick={() => updateCriterion(crit.id, { obtenidos: lv.val })}
+                                      className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition tabular-nums ${
+                                        crit.obtenidos === lv.val
+                                          ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {lv.label} ({lv.val})
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {/* Interactive Tappable Checkboxes */}
+                                {checkItems.length > 0 && (
+                                  <div className="grid grid-cols-1 gap-1.5">
+                                    {checkItems.map((chk) => {
+                                      const checked = crit.checks
+                                        ? crit.checks[chk.id] !== false
+                                        : crit.obtenidos >= crit.maxPuntos;
+                                      return (
+                                        <label
+                                          key={chk.id}
+                                          className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition select-none ${
+                                            checked
+                                              ? 'border-emerald-200 bg-white text-slate-900 hover:bg-emerald-50/40'
+                                              : 'border-red-200 bg-red-50/50 text-red-900'
+                                          }`}
+                                        >
+                                          <span className="flex items-center gap-2.5 min-w-0">
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={() => toggleCriterionCheck(crit, chk.id)}
+                                              className="h-4 w-4 rounded accent-[#0F6CBF] shrink-0"
+                                            />
+                                            <span className={checked ? '' : 'line-through opacity-80'}>
+                                              {chk.label}
+                                            </span>
+                                          </span>
+                                          <span
+                                            className={`font-mono text-xs font-bold shrink-0 tabular-nums ${
+                                              checked ? 'text-emerald-700' : 'text-red-700'
+                                            }`}
+                                          >
+                                            {checked ? `+${chk.puntos} pts` : `0/${chk.puntos}`}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                <input
+                                  type="text"
+                                  value={crit.motivoDescuento}
+                                  onChange={(e) =>
+                                    updateCriterion(crit.id, { motivoDescuento: e.target.value })
+                                  }
+                                  placeholder={
+                                    descontado > 0
+                                      ? `Motivo del descuento (-${descontado} pts)...`
+                                      : 'Observación opcional para este acápite...'
+                                  }
+                                  className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800"
+                                />
+                              </div>
+                            );
+                          })}
                       </div>
 
                       <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
@@ -2208,8 +2975,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             const summary = [
                               `Proyecto Final · ${proj.grupo} (${proj.equipo})`,
                               `Integrantes: ${proj.integrantes}`,
-                              `Teoría: ${sumTeoria}/40 | Práctica: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
-                              ...editState.clave.map(
+                              `Archivo Base 100: ${docBase100}/100 -> Base 40: ${sumTeoria}/40 | Oral/Simulador: ${sumPractica}/60 | Nota Final: ${sumTotal}/100`,
+                              ...finalClaveToSave.map(
                                 (c) =>
                                   `- ${c.titulo}: ${c.obtenidos}/${c.maxPuntos}${
                                     c.motivoDescuento ? ` (${c.motivoDescuento})` : ''
@@ -2251,7 +3018,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               proj.id,
                               sumTeoria,
                               sumPractica,
-                              editState.clave,
+                              finalClaveToSave,
                               editState.retro
                             );
                             try {
@@ -2261,7 +3028,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 proyectoId: proj.id,
                                 notaTeoria: sumTeoria,
                                 notaPractica: sumPractica,
-                                clave: editState.clave,
+                                clave: finalClaveToSave,
                                 retroalimentacion: editState.retro,
                               });
                               if (res.ok) {
@@ -2271,7 +3038,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               } else {
                                 setErrorMsg(
                                   res.error ||
-                                    'Guardado localmente. Actualiza Code.gs v1.7 en Apps Script para sincronizar la entrega.'
+                                    'Guardado localmente. Actualiza Code.gs v1.8 en Apps Script para sincronizar la entrega.'
                                 );
                               }
                             } catch {
@@ -2282,7 +3049,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               setSavingProjectId(null);
                             }
                           }}
-                          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50 whitespace-nowrap"
+                          className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50 whitespace-nowrap"
                         >
                           {savingProjectId === proj.id && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2302,10 +3069,170 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       {/* TAB 5: SEGURIDAD Y SERVIDOR SHEETS */}
       {section === 'servidor' && (
         <div className="space-y-5">
+          {/* Master Server Kill-Switch Card */}
+          <div
+            className={`rounded-xl border p-5 sm:p-6 space-y-4 ${
+              serverActive === false
+                ? 'border-red-300 bg-red-50/70'
+                : 'border-slate-200 bg-white'
+            }`}
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                {serverActive === false ? (
+                  <WifiOff className="h-5 w-5 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <Wifi className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" aria-hidden="true" />
+                )}
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Interruptor Maestro del Servidor (Abrir / Cerrar / Desconectar App)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
+                    Si los estudiantes conservan esta app instalada en sus teléfonos al terminar el curso, puedes desconectar el acceso al servidor en un clic. Mientras esté desconectado, ningún estudiante podrá entrar, leer cursos, publicar en el foro ni subir archivos; solo tú podrás iniciar sesión para volver a abrirlo.
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${
+                  serverActive === false
+                    ? 'bg-red-100 text-red-800 border border-red-200'
+                    : serverActive === true
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                }`}
+              >
+                <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                {loadingServerState
+                  ? 'Consultando...'
+                  : serverActive === false
+                  ? 'Servidor desconectado'
+                  : serverActive === true
+                  ? 'Servidor conectado'
+                  : 'Estado pendiente'}
+              </span>
+            </div>
+
+            {serverStatusUnsupported && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                <span>
+                  Para usar el Interruptor Maestro del Servidor, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v1.8</strong> que está abajo.
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              {serverActive === false ? (
+                <button
+                  type="button"
+                  disabled={togglingServer}
+                  onClick={async () => {
+                    clearFeedback();
+                    setTogglingServer(true);
+                    const res = await setServerActiveState({
+                      rol: user.rol,
+                      token: user.token,
+                      activo: true,
+                    });
+                    setTogglingServer(false);
+                    if (res.ok) {
+                      setServerActive(true);
+                      setConfirmDisconnectServer(false);
+                      setStatusMsg(
+                        'Servidor conectado nuevamente. Tus estudiantes ya pueden acceder al Aula Virtual.'
+                      );
+                    } else {
+                      setErrorMsg(
+                        res.error || 'No se pudo reactivar el servidor en Google Apps Script.'
+                      );
+                    }
+                  }}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {togglingServer ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Power className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Conectar / Abrir app al servidor</span>
+                </button>
+              ) : confirmDisconnectServer ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2">
+                  <span className="text-xs font-semibold text-red-900">
+                    ¿Desconectar el acceso de estudiantes ahora?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={togglingServer}
+                    onClick={async () => {
+                      clearFeedback();
+                      setTogglingServer(true);
+                      const res = await setServerActiveState({
+                        rol: user.rol,
+                        token: user.token,
+                        activo: false,
+                      });
+                      setTogglingServer(false);
+                      if (res.ok) {
+                        setServerActive(false);
+                        setConfirmDisconnectServer(false);
+                        setStatusMsg(
+                          'App desconectada del servidor. El acceso para estudiantes quedó bloqueado en Google Apps Script.'
+                        );
+                      } else {
+                        setErrorMsg(
+                          res.error ||
+                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v1.8 en Apps Script.'
+                        );
+                      }
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {togglingServer && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Confirmar desconexión total</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingServer}
+                    onClick={() => setConfirmDisconnectServer(false)}
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={togglingServer}
+                  onClick={() => setConfirmDisconnectServer(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+                >
+                  <WifiOff className="h-4 w-4" aria-hidden="true" />
+                  <span>Desconectar app del servidor</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={loadingServerState}
+                onClick={() => void loadServerState()}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingServerState ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Comprobar estado</span>
+              </button>
+            </div>
+          </div>
+
           {/* Change Professor Password Card */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <KeyRound className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   Cambiar contraseña de profesor
@@ -2380,7 +3307,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     type="checkbox"
                     checked={showProfPasswords}
                     onChange={(e) => setShowProfPasswords(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 accent-[#1E3A8A]"
+                    className="h-4 w-4 rounded border-slate-300 accent-[#0F6CBF]"
                   />
                   <span>Ver contraseña</span>
                 </label>
@@ -2388,7 +3315,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <button
                   type="submit"
                   disabled={savingPass || !newProfPass || !confirmProfPass}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                 >
                   {savingPass && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>Guardar nueva contraseña</span>
@@ -2399,7 +3326,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+              <Database className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
               <h3 className="text-base font-bold text-slate-900">
                 Enlace de tu Google Apps Script
               </h3>
@@ -2426,7 +3353,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   await onSyncFromSheets();
                   setStatusMsg('URL actualizada y sincronización ejecutada.');
                 }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap"
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Guardar y probar
@@ -2438,10 +3365,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v1.7)
+                  Código Apps Script blindado (Code.gs v1.8)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye tokens duraderos para estudiantes y profesor, visor directo de archivos en Drive, protección contra fórmulas y privacidad de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye Interruptor Maestro para desconectar la app al cerrar el curso, tokens duraderos, visor directo de archivos en Drive y protección de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button

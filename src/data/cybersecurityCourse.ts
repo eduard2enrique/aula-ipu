@@ -7,11 +7,32 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.7';
+export const APP_VERSION = 'v1.9';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbw8ncl503ru4RIuIfXw6j3EHyoAmW7G4lbzgsGEbzPec1WRW61TtxhfH_HbC1mzkV0YQQ/exec';
+
+export const GRADE_LEVELS = [
+  {
+    id: '12mo' as const,
+    label: '12mo grado · Activo (Ciberseguridad y Proyecto Final)',
+    active: true,
+    description: 'Grupos 12mo 1 al 12mo 4 habilitados con clases, laboratorio, tareas y proyecto final.',
+  },
+  {
+    id: '11no' as const,
+    label: '11no grado · Próximamente (En preparación)',
+    active: false,
+    description: 'Espacio reservado para incorporar los cursos de 11no grado más adelante.',
+  },
+  {
+    id: '10mo' as const,
+    label: '10mo grado · Próximamente (En preparación)',
+    active: false,
+    description: 'Espacio reservado para incorporar los cursos de 10mo grado más adelante.',
+  },
+];
 
 export const STUDENT_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -21,6 +42,79 @@ export const GROUP_DEFAULT_PASSWORDS: Record<string, string> = {
   '12mo 3': 'ipu123',
   '12mo 4': 'ipu124',
 };
+
+export interface LmsTapCriterion {
+  id: string;
+  label: string;
+  detail: string;
+  maxPuntos: number;
+}
+
+export const TASK_LMS_CRITERIA: LmsTapCriterion[] = [
+  {
+    id: 'claridad',
+    label: 'Claridad y redacción',
+    detail: 'Expresa ideas ordenadas y sin ambigüedades.',
+    maxPuntos: 25,
+  },
+  {
+    id: 'dominio',
+    label: 'Dominio conceptual',
+    detail: 'Aplica correctamente conceptos de ciberseguridad o protocolos.',
+    maxPuntos: 30,
+  },
+  {
+    id: 'ejemplos',
+    label: 'Ejemplos y aplicación práctica',
+    detail: 'Incluye medidas o casos concretos reales.',
+    maxPuntos: 25,
+  },
+  {
+    id: 'cumplimiento',
+    label: 'Cumplimiento de consigna',
+    detail: 'Responde todos los incisos solicitados en la tarea.',
+    maxPuntos: 20,
+  },
+];
+
+export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
+  {
+    id: 'portada',
+    label: '1. Portada y estética creativa',
+    detail: 'Título del proyecto, hasta 5 integrantes, grupo (12mo 1–4), equipo y diseño cuidado.',
+    maxPuntos: 15,
+  },
+  {
+    id: 'estructura',
+    label: '2. Estructura oficial y redacción',
+    detail: 'Presenta Desarrollo (1–4), Conclusiones, Recomendaciones y buena ortografía.',
+    maxPuntos: 15,
+  },
+  {
+    id: 'preg1',
+    label: '3. Pregunta 1: Teleformación y Moodle',
+    detail: 'Define plataforma de teleformación, qué es Moodle y su utilidad educativa.',
+    maxPuntos: 15,
+  },
+  {
+    id: 'preg2',
+    label: '4. Pregunta 2: Características e interactividad',
+    detail: 'Explica características de Moodle y sus métodos interactivos de aprendizaje.',
+    maxPuntos: 15,
+  },
+  {
+    id: 'preg3',
+    label: '5. Pregunta 3: Uso en Cuba y brecha digital',
+    detail: 'Analiza el uso en el contexto cubano y su relación con la brecha digital.',
+    maxPuntos: 15,
+  },
+  {
+    id: 'preg4_anexos',
+    label: '6. Pregunta 4, Anexos (capturas) y Bibliografía',
+    detail: 'Evidencia práctica en rol estudiante, capturas reales en anexos y fuentes.',
+    maxPuntos: 25,
+  },
+];
 
 export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
@@ -579,26 +673,56 @@ function doPost(e) {
 function responderParametros(p) {
   let r;
   try {
-    switch (p.accion) {
-      case 'login':                  r = login(p.usuario, p.clave); break;
-      case 'getCursos':              r = getCursos(p.usuarioId, p.rol); break;
-      case 'crearCurso':             r = crearCurso(p); break;
-      case 'getCursoDetalle':        r = getCursoDetalle(p.cursoId); break;
-      case 'crearMaterial':          r = crearMaterial(p); break;
-      case 'crearTarea':             r = crearTarea(p); break;
-      case 'entregarTarea':          r = entregarTarea(p); break;
-      case 'getEntregas':            r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
-      case 'calificarEntrega':       r = calificarEntrega(p); break;
-      case 'publicarForo':           r = publicarForo(p); break;
-      case 'crearEstudiante':        r = crearEstudiante(p); break;
-      case 'cambiarClave':           r = cambiarClave(p); break;
-      case 'subirProyectoFinal':     r = subirProyectoFinal(p); break;
-      case 'getProyectosFinales':    r = getProyectosFinales(p); break;
-      case 'calificarProyectoFinal': r = calificarProyectoFinal(p); break;
-      case 'configurarSubidas':      r = configurarSubidas(p); break;
-      case 'eliminarProyectoFinal':  r = eliminarProyectoFinal(p); break;
-      case 'limpiarProyectosFinales': r = limpiarProyectosFinales(p); break;
-      default:                       r = { ok: false, error: 'Accion no valida' };
+    const activo = isServidorActivo();
+    if (!activo) {
+      if (p.accion === 'getServidorEstado') {
+        r = { ok: true, servidorActivo: false };
+      } else if (p.accion === 'configurarServidorEstado') {
+        r = configurarServidorEstado(p);
+      } else if (p.accion === 'login') {
+        const intento = login(p.usuario, p.clave);
+        if (intento && intento.ok && intento.usuario && intento.usuario.rol === 'profesor') {
+          r = intento;
+        } else {
+          r = {
+            ok: false,
+            servidorCerrado: true,
+            error: 'El profesor desconectó temporalmente esta Aula Virtual del servidor.'
+          };
+        }
+      } else if (!esProfesorAutorizado(p)) {
+        r = {
+          ok: false,
+          servidorCerrado: true,
+          error: 'El profesor desconectó esta Aula Virtual del servidor.'
+        };
+      }
+    }
+
+    if (!r) {
+      switch (p.accion) {
+        case 'login':                    r = login(p.usuario, p.clave); break;
+        case 'getCursos':                r = getCursos(p.usuarioId, p.rol); break;
+        case 'crearCurso':               r = crearCurso(p); break;
+        case 'getCursoDetalle':          r = getCursoDetalle(p.cursoId); break;
+        case 'crearMaterial':            r = crearMaterial(p); break;
+        case 'crearTarea':               r = crearTarea(p); break;
+        case 'entregarTarea':            r = entregarTarea(p); break;
+        case 'getEntregas':              r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
+        case 'calificarEntrega':         r = calificarEntrega(p); break;
+        case 'publicarForo':             r = publicarForo(p); break;
+        case 'crearEstudiante':          r = crearEstudiante(p); break;
+        case 'cambiarClave':             r = cambiarClave(p); break;
+        case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
+        case 'getProyectosFinales':      r = getProyectosFinales(p); break;
+        case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
+        case 'configurarSubidas':        r = configurarSubidas(p); break;
+        case 'eliminarProyectoFinal':    r = eliminarProyectoFinal(p); break;
+        case 'limpiarProyectosFinales':  r = limpiarProyectosFinales(p); break;
+        case 'getServidorEstado':        r = getServidorEstado(); break;
+        case 'configurarServidorEstado': r = configurarServidorEstado(p); break;
+        default:                         r = { ok: false, error: 'Accion no valida' };
+      }
     }
   } catch (err) {
     r = { ok: false, error: String(err) };
@@ -606,6 +730,26 @@ function responderParametros(p) {
   return ContentService
     .createTextOutput(JSON.stringify(r))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- INTERRUPTOR MAESTRO DEL SERVIDOR ---------- */
+
+function isServidorActivo() {
+  const val = PropertiesService.getScriptProperties().getProperty('SERVIDOR_ACTIVO');
+  return val !== 'false';
+}
+
+function getServidorEstado() {
+  return { ok: true, servidorActivo: isServidorActivo() };
+}
+
+function configurarServidorEstado(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede conectar o desconectar el servidor.' };
+  }
+  const activo = p.activo === true || String(p.activo) === 'true';
+  PropertiesService.getScriptProperties().setProperty('SERVIDOR_ACTIVO', activo ? 'true' : 'false');
+  return { ok: true, servidorActivo: activo };
 }
 
 /* ---------- SEGURIDAD, TOKENS Y CONTROL DE SUBIDAS ---------- */

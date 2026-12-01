@@ -7,20 +7,23 @@ import {
   UserCheck,
   AlertCircle,
   RefreshCw,
+  GraduationCap,
 } from 'lucide-react';
 import {
   APP_VERSION,
+  GRADE_LEVELS,
   GROUP_DEFAULT_PASSWORDS,
   INSTITUTION_NAME,
   PROFESSOR_NAME,
   STUDENT_GROUPS,
 } from '../data/cybersecurityCourse';
 import {
+  ServerClosedError,
   authenticateStudentGroupWithSheets,
   loginWithSheets,
   verifyLocalProfessorPassword,
 } from '../services/appsScriptApi';
-import type { UserSession } from '../types/moodle';
+import type { GradeLevelId, UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
 
@@ -30,6 +33,7 @@ interface LoginViewProps {
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [mode, setMode] = useState<'estudiante' | 'profesor'>('estudiante');
+  const [gradeLevel, setGradeLevel] = useState<GradeLevelId>('12mo');
   const [nombreEstudiante, setNombreEstudiante] = useState('');
   const [grupo, setGrupo] = useState<string>(STUDENT_GROUPS[0]);
   const [usuarioProf, setUsuarioProf] = useState('profesor');
@@ -139,7 +143,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Modo Estudiante: Grupo (12mo 1 - 12mo 4) + Contraseña
+    // Modo Estudiante: Grado (12mo activo; 10mo y 11no vacíos) + Grupo + Contraseña
+    if (gradeLevel !== '12mo') {
+      setError(
+        `Los cursos de ${gradeLevel} grado aún están vacíos para próximas etapas. Selecciona 12mo grado.`
+      );
+      return;
+    }
+
     if (!clave.trim()) {
       setError('Escribe la contraseña de tu grupo para entrar.');
       return;
@@ -161,6 +172,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         onLoginSuccess(session);
         return;
       } catch (err) {
+        if (err instanceof ServerClosedError) {
+          registerFailure(err.message);
+          return;
+        }
         const msg = err instanceof Error ? err.message : '';
         const normalized = msg
           .normalize('NFD')
@@ -197,18 +212,27 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
   };
 
+  const selectedGradeInfo = GRADE_LEVELS.find((g) => g.id === gradeLevel) || GRADE_LEVELS[0];
+  const isGradeActive = mode === 'profesor' || selectedGradeInfo.active;
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
-      {/* Top Institutional Bar */}
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#F8F9FA] flex flex-col">
+      {/* Top Institutional Moodle Bar */}
+      <div className="h-1.5 w-full bg-[#F98012]" />
+      <header className="border-b border-[#DEE2E6] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1E3A8A] text-white">
-              <Shield className="h-5 w-5" aria-hidden="true" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white shadow-xs">
+              <GraduationCap className="h-5 w-5" aria-hidden="true" />
             </div>
-            <span className="truncate font-display text-base font-bold text-slate-900 sm:text-lg">
-              {INSTITUTION_NAME}
-            </span>
+            <div className="min-w-0">
+              <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg">
+                {INSTITUTION_NAME}
+              </span>
+              <span className="hidden sm:block text-[11px] font-medium text-[#6A737B]">
+                Plataforma Moodle · Aula Virtual
+              </span>
+            </div>
           </div>
           <PWAInstallButton variant="primary" />
         </div>
@@ -219,36 +243,36 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
           {/* Left Institutional Summary */}
           <section className="lg:col-span-7 space-y-5">
-            <p className="text-xs font-semibold tracking-wide text-[#1E3A8A]">
-              ENTORNO VIRTUAL DE APRENDIZAJE · SIMULADOR MOODLE
+            <p className="inline-flex items-center gap-2 text-xs font-bold tracking-wide text-[#0F6CBF]">
+              <span className="h-2 w-2 rounded-full bg-[#F98012]" aria-hidden="true" />
+              ENTORNO VIRTUAL DE APRENDIZAJE · MOODLE IPU
             </p>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl text-balance">
+            <h1 className="font-display text-3xl font-bold tracking-tight text-[#1D2125] sm:text-4xl text-balance">
               Aula Virtual del {INSTITUTION_NAME}
             </h1>
-            <p className="max-w-xl text-base leading-relaxed text-slate-600">
-              Selecciona tu grupo (<strong>12mo 1 al 12mo 4</strong>) e ingresa con la contraseña
-              entregada por el <strong>{PROFESSOR_NAME}</strong> para cursar{' '}
-              <strong>Ciberseguridad</strong>, descargar guías en PDF y entregar tus actividades
-              desde el teléfono.
+            <p className="max-w-xl text-base leading-relaxed text-[#495057]">
+              Elige tu <strong>grado escolar (10mo, 11no o 12mo)</strong> y tu grupo para acceder
+              a los cursos del <strong>{PROFESSOR_NAME}</strong>, descargar guías PDF, responder
+              cuestionarios y entregar tus tareas o proyectos desde el teléfono.
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 max-w-xl">
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <BookOpen className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-                  <span>Curso y Materiales PDF</span>
+              <div className="rounded-xl border border-[#DEE2E6] bg-white p-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                  <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                  <span>12mo Grado Activo</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  Ciberseguridad · Clases interactivas, guías PDF, cuestionarios y laboratorio
+                <p className="mt-1 text-xs text-[#6A737B]">
+                  Ciberseguridad · Clases, guías PDF, cuestionarios, laboratorio y Proyecto Final
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <UserCheck className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                  <span>Instalable en el móvil</span>
+              <div className="rounded-xl border border-[#DEE2E6] bg-white p-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                  <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
+                  <span>10mo y 11no Grado</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  Toca <strong>Instalar</strong> arriba para abrirla como aplicación desde tu pantalla
+                <p className="mt-1 text-xs text-[#6A737B]">
+                  Estructura lista para sumar nuevos cursos y grupos en próximas etapas
                 </p>
               </div>
             </div>
@@ -256,9 +280,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
           {/* Right Login Card */}
           <section className="lg:col-span-5">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+            <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-8">
               {/* Role Switcher */}
-              <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+              <div className="grid grid-cols-2 rounded-lg bg-[#F1F3F5] p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -268,8 +292,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   }}
                   className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
                     mode === 'estudiante'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#0F6CBF] shadow-xs'
+                      : 'text-[#495057] hover:text-[#1D2125]'
                   }`}
                 >
                   Soy Estudiante
@@ -283,20 +307,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   }}
                   className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
                     mode === 'profesor'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#0F6CBF] shadow-xs'
+                      : 'text-[#495057] hover:text-[#1D2125]'
                   }`}
                 >
                   Soy Profesor
                 </button>
               </div>
 
-              <h2 className="mt-5 font-display text-xl font-bold text-slate-900">
-                {mode === 'estudiante' ? 'Acceso por Grupo (12mo)' : 'Acceso Docente'}
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <h2 className="mt-5 font-display text-xl font-bold text-[#1D2125]">
                 {mode === 'estudiante'
-                  ? 'Elige tu grupo y escribe la contraseña de la clase'
+                  ? `Acceso Estudiantil (${gradeLevel})`
+                  : 'Acceso Docente'}
+              </h2>
+              <p className="mt-1 text-xs text-[#6A737B]">
+                {mode === 'estudiante'
+                  ? 'Selecciona tu grado escolar, grupo y contraseña de clase'
                   : 'Autenticación protegida con tu hoja de Google Sheets'}
               </p>
 
@@ -304,69 +330,125 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 {mode === 'estudiante' ? (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700">Grupo</label>
-                      <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        {STUDENT_GROUPS.map((g) => (
-                          <button
-                            key={g}
-                            type="button"
-                            onClick={() => {
-                              setGrupo(g);
-                              setError(null);
-                            }}
-                            className={`min-h-[42px] rounded-lg border px-2 py-2 text-xs font-semibold transition ${
-                              grupo === g
-                                ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            {g}
-                          </button>
+                      <label
+                        htmlFor="login-grado"
+                        className="block text-xs font-semibold text-[#1D2125]"
+                      >
+                        Grado escolar
+                      </label>
+                      <select
+                        id="login-grado"
+                        value={gradeLevel}
+                        onChange={(e) => {
+                          setGradeLevel(e.target.value as GradeLevelId);
+                          setError(null);
+                        }}
+                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm font-medium text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                      >
+                        {GRADE_LEVELS.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.label}
+                          </option>
                         ))}
+                      </select>
+                    </div>
+
+                    {!selectedGradeInfo.active ? (
+                      <div className="rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] p-4 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <Shield className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" />
+                          <div>
+                            <p className="text-sm font-bold text-[#1D2125]">
+                              {gradeLevel} grado aún no tiene cursos activos
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-[#495057]">
+                              {selectedGradeInfo.description} Mientras tanto, puedes ingresar en{' '}
+                              <strong>12mo grado</strong> para usar el curso activo de{' '}
+                              <strong>Ciberseguridad</strong>.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGradeLevel('12mo');
+                            setError(null);
+                          }}
+                          className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#0F6CBF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
+                        >
+                          Cambiar a 12mo grado (Activo)
+                        </button>
                       </div>
-                    </div>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#1D2125]">
+                            Grupo de 12mo grado
+                          </label>
+                          <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {STUDENT_GROUPS.map((g) => (
+                              <button
+                                key={g}
+                                type="button"
+                                onClick={() => {
+                                  setGrupo(g);
+                                  setError(null);
+                                }}
+                                className={`min-h-[42px] rounded-lg border px-2 py-2 text-xs font-semibold transition ${
+                                  grupo === g
+                                    ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                    : 'border-[#CED4DA] bg-white text-[#495057] hover:bg-[#F8F9FA]'
+                                }`}
+                              >
+                                {g}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                    <div>
-                      <label
-                        htmlFor="login-clave"
-                        className="block text-xs font-semibold text-slate-700"
-                      >
-                        Contraseña del grupo ({grupo})
-                      </label>
-                      <input
-                        id="login-clave"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={clave}
-                        onChange={(e) => setClave(e.target.value)}
-                        placeholder={`Ej. ${GROUP_DEFAULT_PASSWORDS[grupo]}`}
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
-                      />
-                    </div>
+                        <div>
+                          <label
+                            htmlFor="login-clave"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Contraseña del grupo ({grupo})
+                          </label>
+                          <input
+                            id="login-clave"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            value={clave}
+                            onChange={(e) => setClave(e.target.value)}
+                            placeholder={`Ej. ${GROUP_DEFAULT_PASSWORDS[grupo]}`}
+                            className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          />
+                        </div>
 
-                    <div>
-                      <label
-                        htmlFor="login-nombre"
-                        className="block text-xs font-semibold text-slate-700"
-                      >
-                        Tu nombre y apellido (para tareas y foro)
-                      </label>
-                      <input
-                        id="login-nombre"
-                        type="text"
-                        value={nombreEstudiante}
-                        onChange={(e) => setNombreEstudiante(e.target.value)}
-                        placeholder="Ej. Laura Martínez"
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
-                      />
-                    </div>
+                        <div>
+                          <label
+                            htmlFor="login-nombre"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Tu nombre y apellido (para tareas y foro)
+                          </label>
+                          <input
+                            id="login-nombre"
+                            type="text"
+                            value={nombreEstudiante}
+                            onChange={(e) => setNombreEstudiante(e.target.value)}
+                            placeholder="Ej. Laura Martínez"
+                            className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          />
+                        </div>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>
                     <div>
                       <label
                         htmlFor="login-usuario"
-                        className="block text-xs font-semibold text-slate-700"
+                        className="block text-xs font-semibold text-[#1D2125]"
                       >
                         Usuario docente
                       </label>
@@ -377,14 +459,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         value={usuarioProf}
                         onChange={(e) => setUsuarioProf(e.target.value)}
                         placeholder="profesor"
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
+                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="login-clave-prof"
-                        className="block text-xs font-semibold text-slate-700"
+                        className="block text-xs font-semibold text-[#1D2125]"
                       >
                         Contraseña docente
                       </label>
@@ -395,21 +477,23 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         value={clave}
                         onChange={(e) => setClave(e.target.value)}
                         placeholder="Contraseña de tu Google Sheet"
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
+                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                       />
                     </div>
                   </>
                 )}
 
-                <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none">
-                  <input
-                    type="checkbox"
-                    checked={showPassword}
-                    onChange={(e) => setShowPassword(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 accent-[#1E3A8A]"
-                  />
-                  <span>Ver contraseña</span>
-                </label>
+                {isGradeActive && (
+                  <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-[#495057] select-none">
+                    <input
+                      type="checkbox"
+                      checked={showPassword}
+                      onChange={(e) => setShowPassword(e.target.checked)}
+                      className="h-4 w-4 rounded border-[#CED4DA] accent-[#0F6CBF]"
+                    />
+                    <span>Ver contraseña</span>
+                  </label>
+                )}
 
                 {error && (
                   <div
@@ -421,31 +505,35 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={loading || cooldownSeconds > 0}
-                  className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-60"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Verificando acceso...</span>
-                    </>
-                  ) : cooldownSeconds > 0 ? (
-                    <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
-                  ) : (
-                    <>
-                      <LogIn className="h-4 w-4" aria-hidden="true" />
-                      <span>Entrar al Aula Virtual</span>
-                    </>
-                  )}
-                </button>
+                {isGradeActive && (
+                  <button
+                    type="submit"
+                    disabled={loading || cooldownSeconds > 0}
+                    className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] active:scale-[0.99] disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        <span>Verificando acceso...</span>
+                      </>
+                    ) : cooldownSeconds > 0 ? (
+                      <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
+                    ) : (
+                      <>
+                        <LogIn className="h-4 w-4" aria-hidden="true" />
+                        <span>Entrar al Aula Virtual</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </form>
 
-              <div className="mt-5 border-t border-slate-200 pt-4 text-xs text-slate-500">
+              <div className="mt-5 border-t border-[#DEE2E6] pt-4 text-xs text-[#6A737B]">
                 {mode === 'estudiante' ? (
                   <p>
-                    Solicita la clave de tu grupo (12mo 1 a 12mo 4) directamente al docente titular.
+                    {selectedGradeInfo.active
+                      ? 'Solicita la clave de tu grupo (12mo 1 a 12mo 4) directamente al docente titular.'
+                      : `Espacio reservado para ${gradeLevel} grado. El profesor publicará aquí las asignaturas futuras.`}
                   </p>
                 ) : (
                   <p>
@@ -460,18 +548,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       </main>
 
       {/* Initial Screen Footer: Professor Logo + Check for Updates */}
-      <footer className="border-t border-slate-200 bg-white">
+      <footer className="border-t border-[#DEE2E6] bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <ProfessorLogo compact />
 
           <div className="flex flex-wrap items-center gap-3 text-xs">
-            {updateMsg && <span className="text-[#1E3A8A] font-medium">{updateMsg}</span>}
-            <span className="font-mono text-slate-400">{APP_VERSION}</span>
+            {updateMsg && <span className="text-[#0F6CBF] font-medium">{updateMsg}</span>}
+            <span className="font-mono text-[#6A737B]">{APP_VERSION}</span>
             <button
               type="button"
               onClick={() => void handleCheckUpdate()}
               disabled={checkingUpdate}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-1.5 font-semibold text-[#1D2125] hover:bg-[#E9ECEF]"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}

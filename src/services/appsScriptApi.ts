@@ -198,9 +198,93 @@ async function callAppsScriptPost<T>(payload: Record<string, unknown>, timeoutMs
   }
 }
 
+async function callAppsScriptPostWithProgress<T>(
+  payload: Record<string, unknown>,
+  onProgress?: (pct: number, stage: string) => void,
+  timeoutMs = 45000
+): Promise<T> {
+  const baseUrl = getAppsScriptUrl();
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let processTimer: number | null = null;
+
+    const cleanup = () => {
+      if (processTimer !== null) {
+        window.clearInterval(processTimer);
+        processTimer = null;
+      }
+    };
+
+    xhr.open('POST', baseUrl, true);
+    xhr.timeout = timeoutMs;
+    xhr.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+
+    onProgress?.(8, 'Preparando envío cifrado por HTTPS...');
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const ratio = ev.loaded / ev.total;
+        const pct = Math.min(82, Math.max(10, Math.round(10 + ratio * 72)));
+        onProgress?.(pct, 'Subiendo archivo de forma segura...');
+      }
+    };
+
+    xhr.upload.onload = () => {
+      let current = 84;
+      onProgress?.(current, 'Guardando en tu carpeta privada de Google Drive...');
+      processTimer = window.setInterval(() => {
+        current = Math.min(95, current + 2);
+        onProgress?.(current, 'Registrando entrega en Google Sheets...');
+      }, 450);
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(`HTTP ${xhr.status}`));
+        return;
+      }
+      try {
+        const data = JSON.parse(xhr.responseText) as T;
+        onProgress?.(100, '¡Entrega verificada y guardada!');
+        resolve(data);
+      } catch {
+        reject(new Error('Respuesta inválida del servidor.'));
+      }
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      reject(new Error('Error de red al subir el archivo.'));
+    };
+
+    xhr.ontimeout = () => {
+      cleanup();
+      if (settled) return;
+      settled = true;
+      reject(new Error('La subida tardó demasiado. Verifica tu conexión e inténtalo otra vez.'));
+    };
+
+    xhr.send(JSON.stringify(payload));
+  });
+}
+
+export class ServerClosedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServerClosedError';
+  }
+}
+
 export interface LoginResponse {
   ok: boolean;
   error?: string;
+  servidorCerrado?: boolean;
   token?: string;
   usuario?: {
     id: string | number;
@@ -217,6 +301,12 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     clave: clave.trim(),
   });
 
+  if (res.servidorCerrado) {
+    throw new ServerClosedError(
+      res.error || 'El profesor desconectó temporalmente esta Aula Virtual del servidor.'
+    );
+  }
+
   if (!res.ok || !res.usuario) {
     throw new Error(res.error || 'No se pudo iniciar sesión en Google Sheets');
   }
@@ -232,7 +322,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v1.7 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v1.8 e implementa una nueva versión.',
   };
 }
 
@@ -575,35 +665,41 @@ export async function validateFinalProjectFile(file: File): Promise<ValidatedPro
   };
 }
 
-export async function uploadFinalProjectToDrive(params: {
-  token?: string;
-  cursoId: string | number;
-  grupo: string;
-  equipo: string;
-  integrantes: string;
-  subidoPor: string;
-  comentario: string;
-  archivoNombre: string;
-  archivoTipo: string;
-  archivoTamano: string;
-  archivoBase64: string;
-  evidenciaMoodle: MoodleEvidenceSnapshot;
-}): Promise<{ ok: boolean; id?: string; archivo_url?: string; fecha?: string; error?: string }> {
-  return callAppsScriptPost({
-    accion: 'subirProyectoFinal',
-    token: params.token,
-    cursoId: params.cursoId,
-    grupo: params.grupo,
-    equipo: params.equipo,
-    integrantes: params.integrantes,
-    subidoPor: params.subidoPor,
-    comentario: params.comentario,
-    archivoNombre: params.archivoNombre,
-    archivoTipo: params.archivoTipo,
-    archivoTamano: params.archivoTamano,
-    archivoBase64: params.archivoBase64,
-    evidenciaMoodle: JSON.stringify(params.evidenciaMoodle),
-  });
+export async function uploadFinalProjectToDrive(
+  params: {
+    token?: string;
+    cursoId: string | number;
+    grupo: string;
+    equipo: string;
+    integrantes: string;
+    subidoPor: string;
+    comentario: string;
+    archivoNombre: string;
+    archivoTipo: string;
+    archivoTamano: string;
+    archivoBase64: string;
+    evidenciaMoodle: MoodleEvidenceSnapshot;
+  },
+  onProgress?: (pct: number, stage: string) => void
+): Promise<{ ok: boolean; id?: string; archivo_url?: string; fecha?: string; error?: string }> {
+  return callAppsScriptPostWithProgress(
+    {
+      accion: 'subirProyectoFinal',
+      token: params.token,
+      cursoId: params.cursoId,
+      grupo: params.grupo,
+      equipo: params.equipo,
+      integrantes: params.integrantes,
+      subidoPor: params.subidoPor,
+      comentario: params.comentario,
+      archivoNombre: params.archivoNombre,
+      archivoTipo: params.archivoTipo,
+      archivoTamano: params.archivoTamano,
+      archivoBase64: params.archivoBase64,
+      evidenciaMoodle: JSON.stringify(params.evidenciaMoodle),
+    },
+    onProgress
+  );
 }
 
 interface RemoteFinalProjectRow {
@@ -795,6 +891,37 @@ export async function clearAllFinalProjectsInSheets(params: {
     accion: 'limpiarProyectosFinales',
     rol: params.rol,
     token: params.token,
+  });
+}
+
+export async function fetchServerStatus(): Promise<{
+  ok: boolean;
+  servidorActivo?: boolean;
+  unsupportedAction?: boolean;
+}> {
+  const res = await tryExtendedAction({ accion: 'getServidorEstado' });
+  if (res.unsupportedAction) {
+    return { ok: false, unsupportedAction: true };
+  }
+  if (!res.synced || !res.data) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    servidorActivo: res.data.servidorActivo !== false,
+  };
+}
+
+export async function setServerActiveState(params: {
+  rol: UserRole;
+  token?: string;
+  activo: boolean;
+}): Promise<{ ok: boolean; servidorActivo?: boolean; error?: string }> {
+  return callAppsScriptPost({
+    accion: 'configurarServidorEstado',
+    rol: params.rol,
+    token: params.token,
+    activo: params.activo,
   });
 }
 

@@ -636,13 +636,48 @@ export default function App() {
               estado: 'Calificado',
               nota_teoria: notaTeoria,
               nota_practica: notaPractica,
-              nota_total: notaTeoria + notaPractica,
+              nota_total: Math.round((notaTeoria + notaPractica) * 10) / 10,
               clave,
               retroalimentacion,
             }
           : p
       )
     );
+  };
+
+  const handleModerateQuizAttempt = (
+    lessonId: string,
+    teacherScore: number,
+    teacherFeedback: string,
+    questionScores?: Record<string, number>
+  ) => {
+    setQuizAttempts((prev) => {
+      const existing = prev[lessonId];
+      const lesson = allCourses.flatMap((c) => c.clases).find((l) => l.id === lessonId);
+      const totalQ = lesson?.quiz?.length || existing?.total || 1;
+      const baseAttempt: QuizAttempt = existing || {
+        lessonId,
+        score: Math.round((teacherScore / 100) * totalQ),
+        total: totalQ,
+        fecha: new Date().toLocaleDateString('es-ES', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        answers: {},
+      };
+      return {
+        ...prev,
+        [lessonId]: {
+          ...baseAttempt,
+          teacherScore,
+          teacherFeedback,
+          gradedByTeacher: true,
+          questionScores: questionScores || baseAttempt.questionScores,
+        },
+      };
+    });
   };
 
   const getMySubmissionForTask = (tareaId: string | number) =>
@@ -698,16 +733,19 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col pb-20 md:pb-8">
+    <div className="min-h-screen bg-[#F8F9FA] flex flex-col pb-20 md:pb-8">
+      <div className="h-1 w-full bg-[#F98012]" />
       {/* Desktop Top Bar (3-Zone Contract) & Mobile Compact Header */}
-      <header className="sticky top-0 z-30 h-14 border-b border-slate-200 bg-white/95 backdrop-blur-md md:h-16">
+      <header className="sticky top-0 z-30 h-14 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-md md:h-16">
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 md:gap-8">
           <button
             type="button"
             onClick={() => setMainView('inicio')}
-            className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-[#1D2125] whitespace-nowrap shrink-0"
           >
-            <Shield className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F98012] text-white">
+              <GraduationCap className="h-4 w-4" aria-hidden="true" />
+            </span>
             <span className="truncate max-w-[190px] sm:max-w-none">{INSTITUTION_NAME}</span>
           </button>
 
@@ -716,7 +754,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('inicio')}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'inicio' ? 'text-[#1E3A8A] font-semibold' : ''
+                mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : ''
               }`}
             >
               Área personal
@@ -725,7 +763,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('curso')}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'curso' ? 'text-[#1E3A8A] font-semibold' : ''
+                mainView === 'curso' ? 'text-[#0F6CBF] font-semibold' : ''
               }`}
             >
               Curso actual
@@ -734,7 +772,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('foro')}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'foro' ? 'text-[#1E3A8A] font-semibold' : ''
+                mainView === 'foro' ? 'text-[#0F6CBF] font-semibold' : ''
               }`}
             >
               Foro
@@ -743,7 +781,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('notas')}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'notas' ? 'text-[#1E3A8A] font-semibold' : ''
+                mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : ''
               }`}
             >
               Calificaciones
@@ -753,7 +791,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMainView('docente')}
                 className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                  mainView === 'docente' ? 'text-[#1E3A8A] font-semibold' : ''
+                  mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : ''
                 }`}
               >
                 Panel Docente
@@ -820,7 +858,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setMainView('docente')}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
                     <span>Panel Docente</span>
@@ -839,7 +877,7 @@ export default function App() {
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
                 <p className="text-xs font-medium text-slate-500">Avance Ciberseguridad</p>
-                <p className="mt-1 font-display text-2xl font-bold text-[#1E3A8A] tabular-nums">
+                <p className="mt-1 font-display text-2xl font-bold text-[#0F6CBF] tabular-nums">
                   {cyberProgress}%
                 </p>
               </div>
@@ -925,7 +963,7 @@ export default function App() {
                           </div>
                           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                             <div
-                              className="h-full bg-[#1E3A8A] transition-all duration-300"
+                              className="h-full bg-[#0F6CBF] transition-all duration-300"
                               style={{ width: `${progress}%` }}
                             />
                           </div>
@@ -934,7 +972,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleOpenCourse(course)}
-                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] active:scale-[0.99] transition"
+                          className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0B5699] active:scale-[0.99] transition"
                         >
                           <span>Entrar al curso</span>
                           <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -959,7 +997,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMainView('inicio')}
-                className="font-medium hover:text-[#1E3A8A] hover:underline"
+                className="font-medium hover:text-[#0F6CBF] hover:underline"
               >
                 Área personal
               </button>
@@ -967,7 +1005,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCourseTab('contenido')}
-                className="font-medium hover:text-[#1E3A8A] hover:underline"
+                className="font-medium hover:text-[#0F6CBF] hover:underline"
               >
                 {activeCourse.titulo}
               </button>
@@ -985,7 +1023,7 @@ export default function App() {
                   {activeCourse.titulo}
                 </h1>
                 {activeCourse.id === CYBERSECURITY_COURSE.id && (
-                  <span className="font-mono text-xs font-semibold text-[#1E3A8A] tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#0F6CBF] tabular-nums">
                     Avance general: {cyberProgress}%
                   </span>
                 )}
@@ -1009,7 +1047,7 @@ export default function App() {
                     onClick={() => setCourseTab(t.id)}
                     className={`min-h-[42px] border-b-2 px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition ${
                       courseTab === t.id
-                        ? 'border-[#1E3A8A] text-[#1E3A8A]'
+                        ? 'border-[#0F6CBF] text-[#0F6CBF]'
                         : 'border-transparent text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1096,7 +1134,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setMainView('docente')}
-                                className="font-semibold text-[#1E3A8A] hover:underline"
+                                className="font-semibold text-[#0F6CBF] hover:underline"
                               >
                                 Subir primer PDF en Panel Docente →
                               </button>
@@ -1126,7 +1164,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => setActivePdfPreview(pdf)}
-                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B5699]"
                                 >
                                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Leer PDF</span>
@@ -1170,7 +1208,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleOpenCourse(CYBERSECURITY_COURSE)}
-                      className="mt-4 min-h-[42px] rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF]"
+                      className="mt-4 min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699]"
                     >
                       Ir al curso Ciberseguridad
                     </button>
@@ -1202,7 +1240,7 @@ export default function App() {
                             onClick={() => setSelectedLessonId(lesson.id)}
                             className={`flex w-full min-h-[60px] items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition ${
                               isSelected
-                                ? 'border-[#1E3A8A] bg-blue-50/70'
+                                ? 'border-[#0F6CBF] bg-blue-50/70'
                                 : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                           >
@@ -1239,7 +1277,7 @@ export default function App() {
                       >
                         <div>
                           <p className="text-[11px] font-medium text-slate-500">Actividades</p>
-                          <p className="text-xs font-bold text-[#1E3A8A]">
+                          <p className="text-xs font-bold text-[#0F6CBF]">
                             Ver {activeCourse.tareas.length} tareas del curso
                           </p>
                         </div>
@@ -1293,7 +1331,7 @@ export default function App() {
                               className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
                                 completedLessons.includes(activeLesson.id)
                                   ? 'border border-emerald-300 bg-emerald-50 text-emerald-800'
-                                  : 'bg-[#1E3A8A] text-white hover:bg-[#1E40AF]'
+                                  : 'bg-[#0F6CBF] text-white hover:bg-[#0B5699]'
                               }`}
                             >
                               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -1391,7 +1429,7 @@ export default function App() {
                               sub?.estado === 'Calificado'
                                 ? 'text-emerald-700'
                                 : sub
-                                ? 'text-[#1E3A8A]'
+                                ? 'text-[#0F6CBF]'
                                 : 'text-slate-500'
                             }`}
                           >
@@ -1438,13 +1476,13 @@ export default function App() {
                               }))
                             }
                             placeholder="Redacta aquí tu respuesta clara y completa para el profesor..."
-                            className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
+                            className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
                           />
                           {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
                           <button
                             type="submit"
                             disabled={!draft.trim()}
-                            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
                           >
                             <ClipboardList className="h-4 w-4" aria-hidden="true" />
                             <span>Enviar entrega al profesor</span>
@@ -1512,7 +1550,7 @@ export default function App() {
                       className="flex items-center justify-between gap-4 px-5 py-3.5 text-sm"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-[#1E3A8A]">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-[#0F6CBF]">
                           {p.nombre.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
@@ -1595,6 +1633,7 @@ export default function App() {
             user={user}
             courses={allCourses}
             submissions={submissions}
+            quizAttempts={quizAttempts}
             finalProjects={finalProjects}
             uploadConfig={uploadConfig}
             onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}
@@ -1608,6 +1647,7 @@ export default function App() {
             onAddAssignment={handleAddAssignment}
             onAddQuizQuestion={handleAddQuizQuestion}
             onGradeSubmission={handleGradeSubmission}
+            onModerateQuizAttempt={handleModerateQuizAttempt}
             onGradeFinalProject={handleGradeFinalProject}
             onSyncFromSheets={syncFromSheets}
           />
@@ -1635,7 +1675,7 @@ export default function App() {
             type="button"
             onClick={() => setMainView('inicio')}
             className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'inicio' ? 'text-[#1E3A8A] font-semibold' : 'text-slate-500'
+              mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
             }`}
           >
             <Home className="h-5 w-5" aria-hidden="true" />
@@ -1646,7 +1686,7 @@ export default function App() {
             type="button"
             onClick={() => setMainView('curso')}
             className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'curso' ? 'text-[#1E3A8A] font-semibold' : 'text-slate-500'
+              mainView === 'curso' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
             }`}
           >
             <GraduationCap className="h-5 w-5" aria-hidden="true" />
@@ -1657,7 +1697,7 @@ export default function App() {
             type="button"
             onClick={() => setMainView('foro')}
             className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'foro' ? 'text-[#1E3A8A] font-semibold' : 'text-slate-500'
+              mainView === 'foro' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
             }`}
           >
             <MessageSquare className="h-5 w-5" aria-hidden="true" />
@@ -1669,7 +1709,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('docente')}
               className={`flex h-full flex-col items-center justify-center gap-1 ${
-                mainView === 'docente' ? 'text-[#1E3A8A] font-semibold' : 'text-slate-500'
+                mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
               }`}
             >
               <Users className="h-5 w-5" aria-hidden="true" />
@@ -1680,7 +1720,7 @@ export default function App() {
               type="button"
               onClick={() => setMainView('notas')}
               className={`flex h-full flex-col items-center justify-center gap-1 ${
-                mainView === 'notas' ? 'text-[#1E3A8A] font-semibold' : 'text-slate-500'
+                mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
               }`}
             >
               <Award className="h-5 w-5" aria-hidden="true" />
@@ -1715,7 +1755,7 @@ const ForumSection: React.FC<ForumSectionProps> = ({
   onSubmit,
 }) => (
   <div className="space-y-5">
-    <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#1E3A8A] sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#0F6CBF] sm:flex-row sm:items-center sm:justify-between">
       <p>
         <strong>Debate compartido (12mo 1 – 12mo 4):</strong> Todos los estudiantes pueden leer, responder y debatir entre sí (hasta 1 000 caracteres por mensaje). Pulsa <strong>Actualizar debate</strong> para cargar respuestas nuevas.
       </p>
@@ -1723,7 +1763,7 @@ const ForumSection: React.FC<ForumSectionProps> = ({
         type="button"
         onClick={onRefresh}
         disabled={syncing}
-        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-50 self-start sm:self-center"
+        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50 self-start sm:self-center"
       >
         <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
         <span>Actualizar debate</span>
@@ -1755,7 +1795,7 @@ const ForumSection: React.FC<ForumSectionProps> = ({
                   }
                   document.getElementById('forum-reply')?.focus();
                 }}
-                className="font-semibold text-[#1E3A8A] hover:underline"
+                className="font-semibold text-[#0F6CBF] hover:underline"
               >
                 Responder
               </button>
@@ -1785,13 +1825,13 @@ const ForumSection: React.FC<ForumSectionProps> = ({
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
         placeholder="Comparte tu experiencia, debate con tus compañeros o plantea una duda al profesor..."
-        className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#1E3A8A] focus:outline-hidden"
+        className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
       />
       {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
       <button
         type="submit"
         disabled={!draft.trim()}
-        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
       >
         <Send className="h-4 w-4" aria-hidden="true" />
         <span>Publicar respuesta</span>
@@ -1836,10 +1876,16 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     }
     if (lesson.quiz && lesson.quiz.length > 0) {
       const att = quizAttempts[lesson.id];
-      const pct = att ? Math.round((att.score / att.total) * 100) : null;
+      const autoPct = att ? Math.round((att.score / att.total) * 100) : null;
+      const pct = att?.gradedByTeacher && att.teacherScore !== undefined ? att.teacherScore : autoPct;
       rows.push({
         actividad: `Cuestionario · ${lesson.titulo}`,
-        estado: att ? `Completado (${att.fecha})` : 'Pendiente',
+        estado: att
+          ? att.gradedByTeacher
+            ? `Revisado por docente (${att.fecha})`
+            : `Completado (${att.fecha})`
+          : 'Pendiente',
+        retro: att?.teacherFeedback,
         score: pct,
         max: 100,
       });
@@ -1901,7 +1947,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
         </div>
         <div className="text-right">
           <p className="text-xs text-slate-500">Promedio acumulado</p>
-          <p className="font-mono text-lg font-bold text-[#1E3A8A] tabular-nums">
+          <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
             {average !== null ? `${average} / 100` : 'Sin notas aún'}
           </p>
         </div>

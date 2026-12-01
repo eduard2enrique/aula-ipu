@@ -195,7 +195,7 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ onLabCompleted, labCom
                 value={testPassword}
                 onChange={(e) => setTestPassword(e.target.value)}
                 placeholder="Ej. Cafe!Caliente#IPU2026"
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 pr-12 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-hidden"
+                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-slate-50 pr-12 pl-9 text-sm text-slate-900 focus:border-[#0F6CBF] focus:bg-white focus:outline-hidden"
               />
               <button
                 type="button"

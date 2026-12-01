@@ -100,12 +100,18 @@ export interface Course {
   recursosPdf?: PdfResource[];
 }
 
+export type GradeLevelId = '10mo' | '11no' | '12mo';
+
 export interface QuizAttempt {
   lessonId: string;
   score: number;
   total: number;
   fecha: string;
   answers: Record<string, number>;
+  teacherScore?: number;
+  teacherFeedback?: string;
+  gradedByTeacher?: boolean;
+  questionScores?: Record<string, number>;
 }
 
 export type ProjectRubricBlock = 'teoria' | 'practica';
