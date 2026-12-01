@@ -16,6 +16,7 @@ import {
   CalendarClock,
   Camera,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
@@ -50,6 +51,7 @@ interface FinalProjectSectionProps {
   onChangeUploaderName?: (name: string) => void;
   onAddFinalProject: (project: FinalProjectSubmission) => void;
   onUpgradeSession: (session: UserSession) => void;
+  onRefreshUpload?: () => Promise<void>;
 }
 
 const TEAM_OPTIONS = [
@@ -65,6 +67,14 @@ const TEAM_OPTIONS = [
 
 function normText(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+function parseTeamMembers(raw: string): string[] {
+  if (!raw.trim()) return [];
+  return raw
+    .split(/[,;\n]+|\s+y\s+/i)
+    .map((part) => part.replace(/^\s*(?:\d+[.)-]|[-•*])\s*/, '').trim())
+    .filter((part) => part.length >= 2);
 }
 
 function formatDeadlineDisplay(isoOrLocal: string): string {
@@ -91,6 +101,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   onChangeUploaderName,
   onAddFinalProject,
   onUpgradeSession,
+  onRefreshUpload,
 }) => {
   const [subTab, setSubTab] = useState<'guia' | 'evidencia' | 'entrega'>('guia');
 
@@ -104,10 +115,12 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     onChangeTeam?.(nextTeam);
   };
   const [subidoPor, setSubidoPor] = useState(defaultUploaderName || '');
+  const [expectedTeamSize, setExpectedTeamSize] = useState<number>(5);
   const [integrantes, setIntegrantes] = useState('');
   const [comentario, setComentario] = useState('');
   const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [refreshingUpload, setRefreshingUpload] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStage, setUploadStage] = useState('');
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
@@ -142,6 +155,9 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   );
   const isStudentUnauthenticated = user.source !== 'sheets' || !user.token;
   const uploadsLocked = isClosedByTeacher || isGroupClosed || isPastDeadline || isGroupFull;
+  const detectedMembers = parseTeamMembers(integrantes);
+  const membersCount = detectedMembers.length;
+  const membersDiff = membersCount - expectedTeamSize;
 
   const preg4Score20 = calculatePregunta4Base20(evidence);
 
@@ -257,8 +273,21 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       );
       return;
     }
-    if (!integrantes.trim()) {
-      setUploadError('Escribe los nombres y apellidos de los integrantes del equipo.');
+    if (!integrantes.trim() || membersCount === 0) {
+      setUploadError('Escribe los nombres y apellidos de los integrantes del equipo separados por coma (,).');
+      return;
+    }
+    if (membersDiff < 0) {
+      const faltan = Math.abs(membersDiff);
+      setUploadError(
+        `Falta${faltan === 1 ? '' : 'n'} ${faltan} integrante${faltan === 1 ? '' : 's'} por escribir (${membersCount} de ${expectedTeamSize}). Agrégalo${faltan === 1 ? '' : 's'} separado${faltan === 1 ? '' : 's'} por coma, o si tu equipo tiene menos estudiantes, cambia "Cantidad real" arriba.`
+      );
+      return;
+    }
+    if (membersDiff > 0) {
+      setUploadError(
+        `Sobra${membersDiff === 1 ? '' : 'n'} ${membersDiff} integrante${membersDiff === 1 ? '' : 's'} en la lista (${membersCount} escritos para ${expectedTeamSize}). Revisa las comas o cambia "Cantidad real" arriba a ${membersCount} si es un equipo cargado.`
+      );
       return;
     }
     if (!selectedFile) {
@@ -269,6 +298,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     }
 
     const uploaderLabel = `${subidoPor.trim()} (${activeGroup})`;
+    const formattedMembers =
+      expectedTeamSize !== 5
+        ? `${detectedMembers.join(', ')} (${membersCount} integrantes)`
+        : detectedMembers.join(', ');
 
     setUploading(true);
     setUploadProgress(5);
@@ -280,7 +313,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           cursoId: 'ciberseguridad-ipu',
           grupo: activeGroup,
           equipo,
-          integrantes: integrantes.trim(),
+          integrantes: formattedMembers,
           subidoPor: uploaderLabel,
           comentario: comentario.trim(),
           archivoNombre: selectedFile.fileName,
@@ -303,7 +336,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           curso_id: 'ciberseguridad-ipu',
           grupo: activeGroup,
           equipo,
-          integrantes: integrantes.trim(),
+          integrantes: formattedMembers,
           subido_por: uploaderLabel,
           comentario: comentario.trim() || undefined,
           archivo_nombre: selectedFile.fileName,
@@ -324,6 +357,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         };
         onAddFinalProject(savedEntry);
         setSubidoPor('');
+        setExpectedTeamSize(5);
         setIntegrantes('');
         setComentario('');
         setSelectedFile(null);
@@ -339,14 +373,43 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
             'No se pudo completar la subida en el servidor. Verifica el estado de entrega o tu sesión.'
         );
       }
-    } catch {
+    } catch (err) {
       setUploadProgress(null);
       setUploadStage('');
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const errMsg =
+        err instanceof Error && err.message && !err.message.toLowerCase().includes('failed to fetch')
+          ? err.message
+          : '';
       setUploadError(
-        'Sin conexión con el servidor en este momento. Conéctate a internet para enviar el archivo al profesor.'
+        isOffline
+          ? 'Tu dispositivo aparece sin conexión a internet. Conéctate para enviar el archivo al profesor.'
+          : errMsg ||
+              'No se pudo completar la conexión con Google Drive/Sheets en este momento. Inténtalo de nuevo en unos segundos o prueba con un archivo PDF más ligero.'
       );
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleRefreshUploadState = async () => {
+    setRefreshingUpload(true);
+    setUploadError(null);
+    setUploadProgress(null);
+    setUploadStage('');
+    try {
+      if (onRefreshUpload) {
+        await onRefreshUpload();
+      }
+      setUploadStatus(
+        'Subida refrescada con el servidor. Si tu archivo ya aparece abajo no hace falta reenviarlo; si no, pulsa Enviar.'
+      );
+    } catch {
+      setUploadError(
+        'No se pudo refrescar la conexión todavía. Espera unos segundos de mejor señal y vuelve a pulsar Refrescar subida.'
+      );
+    } finally {
+      setRefreshingUpload(false);
     }
   };
 
@@ -885,18 +948,78 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Todos los integrantes del equipo (hasta 5 estudiantes)
-                </label>
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                  <div className="flex-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Todos los integrantes del equipo (separados por coma)
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label
+                      htmlFor="expected-team-size"
+                      className="text-[11px] font-semibold text-slate-600 whitespace-nowrap"
+                    >
+                      Cantidad real:
+                    </label>
+                    <select
+                      id="expected-team-size"
+                      disabled={uploadsLocked || isStudentUnauthenticated}
+                      value={expectedTeamSize}
+                      onChange={(e) => setExpectedTeamSize(Number(e.target.value) || 5)}
+                      className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 disabled:bg-slate-100"
+                    >
+                      <option value={1}>1 integrante</option>
+                      <option value={2}>2 integrantes</option>
+                      <option value={3}>3 integrantes</option>
+                      <option value={4}>4 integrantes</option>
+                      <option value={5}>5 integrantes (estándar)</option>
+                      <option value={6}>6 integrantes (cargado)</option>
+                      <option value={7}>7 integrantes (cargado)</option>
+                      <option value={8}>8 integrantes (cargado)</option>
+                    </select>
+                  </div>
+                </div>
+
                 <input
                   type="text"
                   disabled={uploadsLocked || isStudentUnauthenticated}
                   value={integrantes}
                   onChange={(e) => setIntegrantes(e.target.value)}
                   placeholder="Ej. Laura Martínez, Carlos Pérez, Ana Gómez, Luis Díaz, Sofía Ruiz"
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
                 />
+
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                    membersCount === 0
+                      ? 'border-slate-200 bg-slate-50 text-slate-600'
+                      : membersDiff === 0
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  <span className="font-medium">
+                    {membersCount === 0
+                      ? `Escribe los nombres completos separados por coma (previsto: ${expectedTeamSize}).`
+                      : membersDiff < 0
+                      ? `Falta${Math.abs(membersDiff) === 1 ? '' : 'n'} ${Math.abs(membersDiff)} integrante${
+                          Math.abs(membersDiff) === 1 ? '' : 's'
+                        } (${membersCount} de ${expectedTeamSize}). Si el equipo es menor, cambia "Cantidad real".`
+                      : membersDiff > 0
+                      ? `Sobra${membersDiff === 1 ? '' : 'n'} ${membersDiff} integrante${
+                          membersDiff === 1 ? '' : 's'
+                        } (${membersCount} de ${expectedTeamSize}). Si es un equipo cargado, cambia "Cantidad real" a ${membersCount}.`
+                      : expectedTeamSize === 5
+                      ? 'Equipo completo: 5 de 5 integrantes registrados.'
+                      : expectedTeamSize < 5
+                      ? `Equipo reducido confirmado: ${membersCount} de ${expectedTeamSize} integrantes.`
+                      : `Equipo cargado confirmado: ${membersCount} de ${expectedTeamSize} integrantes.`}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums shrink-0">
+                    {membersCount}/{expectedTeamSize}
+                  </span>
+                </div>
               </div>
 
               <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
@@ -1060,11 +1183,12 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 </div>
               )}
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-2.5">
                 <button
                   type="submit"
                   disabled={
                     uploading ||
+                    refreshingUpload ||
                     !selectedFile ||
                     uploadsLocked ||
                     isStudentUnauthenticated ||
@@ -1088,6 +1212,19 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                       <span>Enviar Proyecto Final ({equipo})</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={uploading || refreshingUpload}
+                  onClick={() => void handleRefreshUploadState()}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${refreshingUpload ? 'animate-spin text-[#0F6CBF]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{refreshingUpload ? 'Refrescando...' : 'Refrescar subida'}</span>
                 </button>
               </div>
             </form>

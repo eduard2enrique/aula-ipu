@@ -1668,6 +1668,7 @@ export default function App() {
                 onChangeUploaderName={setStudentMemberName}
                 onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
                 onUpgradeSession={(upgraded) => setUser(upgraded)}
+                onRefreshUpload={syncFromSheets}
               />
             )}
 

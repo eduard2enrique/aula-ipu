@@ -258,77 +258,64 @@ async function callAppsScriptPost<T>(payload: Record<string, unknown>, timeoutMs
 async function callAppsScriptPostWithProgress<T>(
   payload: Record<string, unknown>,
   onProgress?: (pct: number, stage: string) => void,
-  timeoutMs = 45000
+  timeoutMs = 90000
 ): Promise<T> {
   const baseUrl = getAppsScriptUrl();
-  return new Promise<T>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    let settled = false;
-    let processTimer: number | null = null;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
-    const cleanup = () => {
-      if (processTimer !== null) {
-        window.clearInterval(processTimer);
-        processTimer = null;
-      }
-    };
+  let currentPct = 12;
+  onProgress?.(currentPct, 'Preparando envío cifrado por HTTPS...');
 
-    xhr.open('POST', baseUrl, true);
-    xhr.timeout = timeoutMs;
-    xhr.setRequestHeader('Content-Type', 'text/plain;charset=utf-8');
+  const progressTimer = window.setInterval(() => {
+    if (currentPct < 45) {
+      currentPct = Math.min(45, currentPct + 7);
+      onProgress?.(currentPct, 'Subiendo archivo de forma segura...');
+    } else if (currentPct < 82) {
+      currentPct = Math.min(82, currentPct + 4);
+      onProgress?.(currentPct, 'Guardando en tu carpeta privada de Google Drive...');
+    } else if (currentPct < 94) {
+      currentPct = Math.min(94, currentPct + 1);
+      onProgress?.(currentPct, 'Registrando entrega en Google Sheets...');
+    }
+  }, 550);
 
-    onProgress?.(8, 'Preparando envío cifrado por HTTPS...');
+  try {
+    const res = await fetch(baseUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
 
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        const ratio = ev.loaded / ev.total;
-        const pct = Math.min(82, Math.max(10, Math.round(10 + ratio * 72)));
-        onProgress?.(pct, 'Subiendo archivo de forma segura...');
-      }
-    };
+    if (!res.ok) {
+      throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
+    }
 
-    xhr.upload.onload = () => {
-      let current = 84;
-      onProgress?.(current, 'Guardando en tu carpeta privada de Google Drive...');
-      processTimer = window.setInterval(() => {
-        current = Math.min(95, current + 2);
-        onProgress?.(current, 'Registrando entrega en Google Sheets...');
-      }, 450);
-    };
+    const text = await res.text();
+    let data: T;
+    try {
+      data = JSON.parse(text) as T;
+    } catch {
+      throw new Error(
+        'El servidor no devolvió una respuesta JSON válida. Verifica que el script de Apps Script esté actualizado e implementado.'
+      );
+    }
 
-    xhr.onload = () => {
-      cleanup();
-      if (settled) return;
-      settled = true;
-      if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error(`HTTP ${xhr.status}`));
-        return;
-      }
-      try {
-        const data = JSON.parse(xhr.responseText) as T;
-        onProgress?.(100, '¡Entrega verificada y guardada!');
-        resolve(data);
-      } catch {
-        reject(new Error('Respuesta inválida del servidor.'));
-      }
-    };
-
-    xhr.onerror = () => {
-      cleanup();
-      if (settled) return;
-      settled = true;
-      reject(new Error('Error de red al subir el archivo.'));
-    };
-
-    xhr.ontimeout = () => {
-      cleanup();
-      if (settled) return;
-      settled = true;
-      reject(new Error('La subida tardó demasiado. Verifica tu conexión e inténtalo otra vez.'));
-    };
-
-    xhr.send(JSON.stringify(payload));
-  });
+    onProgress?.(100, '¡Entrega verificada y guardada!');
+    return data;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'La subida tardó demasiado en responder. Si el archivo pesa mucho, comprímelo un poco e inténtalo nuevamente.'
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    window.clearInterval(progressTimer);
+  }
 }
 
 export class ServerClosedError extends Error {
