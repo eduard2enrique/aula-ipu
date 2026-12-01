@@ -1,4 +1,8 @@
-import { DEFAULT_APPS_SCRIPT_URL, FINAL_PROJECT_CLAVE_BASE } from '../data/cybersecurityCourse';
+import {
+  DEFAULT_APPS_SCRIPT_URL,
+  FINAL_PROJECT_CLAVE_BASE,
+  GROUP_DEFAULT_PASSWORDS,
+} from '../data/cybersecurityCourse';
 import type {
   Assignment,
   Course,
@@ -16,6 +20,7 @@ import type {
 const SCRIPT_URL_KEY = 'aula_ipu_apps_script_url';
 const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
 const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
+const GROUP_PASS_HASHES_KEY = 'aula_ipu_group_pass_hashes_v1';
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
 
 async function sha256Hex(value: string): Promise<string> {
@@ -59,6 +64,41 @@ export async function verifyLocalProfessorPassword(claveIngresada: string): Prom
   } catch {
     return claveIngresada.trim() === '1234';
   }
+}
+
+function normalizeGroupKey(grupo: string): string {
+  return grupo.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+export async function setLocalGroupPassword(grupo: string, nuevaClave: string): Promise<void> {
+  try {
+    const raw = localStorage.getItem(GROUP_PASS_HASHES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    const hash = await sha256Hex(nuevaClave.trim());
+    parsed[normalizeGroupKey(grupo)] = hash;
+    localStorage.setItem(GROUP_PASS_HASHES_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function verifyLocalGroupPassword(
+  grupo: string,
+  claveIngresada: string
+): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(GROUP_PASS_HASHES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    const savedHash = parsed[normalizeGroupKey(grupo)];
+    if (savedHash) {
+      const candidateHash = await sha256Hex(claveIngresada.trim());
+      return candidateHash === savedHash;
+    }
+  } catch {
+    // Fallback to default check
+  }
+  const expected = GROUP_DEFAULT_PASSWORDS[grupo];
+  return Boolean(expected && claveIngresada.trim().toLowerCase() === expected);
 }
 
 export function isSafeHttpUrl(rawUrl: string): boolean {
@@ -925,4 +965,61 @@ export async function setServerActiveState(params: {
   });
 }
 
+export interface RemoteUserAccount {
+  id: string;
+  nombre: string;
+  usuario: string;
+  rol: UserRole | string;
+}
 
+export async function fetchUsersFromSheets(token?: string): Promise<{
+  ok: boolean;
+  usuarios?: RemoteUserAccount[];
+  unsupportedAction?: boolean;
+  error?: string;
+}> {
+  const res = await tryExtendedAction({
+    accion: 'getUsuarios',
+    rol: 'profesor',
+    token,
+  });
+  if (res.unsupportedAction) {
+    return { ok: false, unsupportedAction: true };
+  }
+  if (!res.synced || !res.data || !Array.isArray(res.data.usuarios)) {
+    return {
+      ok: false,
+      error: (res.data?.error as string) || 'No se pudo cargar la lista de usuarios.',
+    };
+  }
+  return {
+    ok: true,
+    usuarios: res.data.usuarios as RemoteUserAccount[],
+  };
+}
+
+export async function changeUserPasswordInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  usuarioObjetivo: string;
+  nuevaClave: string;
+}): Promise<{ ok: boolean; error?: string; unsupportedAction?: boolean }> {
+  try {
+    const res = await callAppsScriptPost<{ ok: boolean; error?: string }>({
+      accion: 'cambiarClaveUsuario',
+      rol: params.rol,
+      token: params.token,
+      usuarioObjetivo: params.usuarioObjetivo,
+      nuevaClave: params.nuevaClave,
+    });
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al cambiar contraseña.',
+    };
+  }
+}

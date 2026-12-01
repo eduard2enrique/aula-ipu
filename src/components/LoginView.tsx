@@ -12,7 +12,6 @@ import {
 import {
   APP_VERSION,
   GRADE_LEVELS,
-  GROUP_DEFAULT_PASSWORDS,
   INSTITUTION_NAME,
   PROFESSOR_NAME,
   STUDENT_GROUPS,
@@ -21,6 +20,7 @@ import {
   ServerClosedError,
   authenticateStudentGroupWithSheets,
   loginWithSheets,
+  verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
 } from '../services/appsScriptApi';
 import type { GradeLevelId, UserSession } from '../types/moodle';
@@ -162,6 +162,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     try {
       let serverReason =
         'No se pudo contactar con el servidor de Google Sheets en este momento.';
+      let serverRejectedCredentials = false;
       try {
         const session = await authenticateStudentGroupWithSheets(
           grupo,
@@ -181,7 +182,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase();
-        if (normalized.includes('incorrect') || normalized.includes('no existe')) {
+        if (normalized.includes('incorrect')) {
+          serverRejectedCredentials = true;
+        } else if (normalized.includes('no existe')) {
           serverReason =
             'El servidor respondió, pero este grupo aún no coincide en Google Sheets (ejecuta configurarDefinitivoIPU en Apps Script y publica una nueva versión, o revisa la contraseña).';
         } else if (msg) {
@@ -189,8 +192,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         }
       }
 
-      const expected = GROUP_DEFAULT_PASSWORDS[grupo];
-      if (clave.trim().toLowerCase() === expected) {
+      if (!serverRejectedCredentials && (await verifyLocalGroupPassword(grupo, clave))) {
         setFailedAttempts(0);
         onLoginSuccess({
           id: `grp-${grupo.replace(/\s+/g, '').toLowerCase()}`,
@@ -419,7 +421,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                             autoComplete="current-password"
                             value={clave}
                             onChange={(e) => setClave(e.target.value)}
-                            placeholder={`Ej. ${GROUP_DEFAULT_PASSWORDS[grupo]}`}
+                            placeholder="Clave asignada por el profesor"
                             className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                           />
                         </div>

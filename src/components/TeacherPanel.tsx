@@ -30,6 +30,7 @@ import {
   WifiOff,
   ShieldAlert,
   Sparkles,
+  UserCog,
 } from 'lucide-react';
 import {
   FINAL_PROJECT_CLAVE_BASE,
@@ -40,20 +41,24 @@ import {
   UPGRADED_APPS_SCRIPT_CODE,
 } from '../data/cybersecurityCourse';
 import {
+  changeUserPasswordInSheets,
   clearAllFinalProjectsInSheets,
   createCourseInSheets,
   deleteFinalProjectInSheets,
   fetchServerStatus,
+  fetchUsersFromSheets,
   getAppsScriptUrl,
   gradeFinalProjectInSheets,
   isSafeHttpUrl,
   isSafePdfReference,
   saveUploadConfigInSheets,
   setAppsScriptUrl,
+  setLocalGroupPassword,
   setLocalProfessorPassword,
   setServerActiveState,
   tryExtendedAction,
   validateAndReadPdfFile,
+  type RemoteUserAccount,
 } from '../services/appsScriptApi';
 import type {
   Assignment,
@@ -282,6 +287,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [togglingServer, setTogglingServer] = useState(false);
   const [confirmDisconnectServer, setConfirmDisconnectServer] = useState(false);
 
+  // User & group password management state
+  const [remoteUsers, setRemoteUsers] = useState<RemoteUserAccount[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersUnsupported, setUsersUnsupported] = useState(false);
+  const [targetUserLogin, setTargetUserLogin] = useState<string>(STUDENT_GROUPS[0]);
+  const [newUserPass, setNewUserPass] = useState('');
+  const [confirmUserPass, setConfirmUserPass] = useState('');
+  const [showUserPasswords, setShowUserPasswords] = useState(false);
+  const [savingUserPass, setSavingUserPass] = useState(false);
+
   const loadServerState = async () => {
     setLoadingServerState(true);
     const res = await fetchServerStatus();
@@ -296,11 +311,45 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     }
   };
 
+  const loadRemoteUsers = async () => {
+    setLoadingUsers(true);
+    const res = await fetchUsersFromSheets(user.token);
+    setLoadingUsers(false);
+    if (res.unsupportedAction) {
+      setUsersUnsupported(true);
+      return;
+    }
+    if (res.ok && res.usuarios) {
+      setUsersUnsupported(false);
+      setRemoteUsers(res.usuarios);
+    }
+  };
+
   useEffect(() => {
     if (section === 'servidor') {
       void loadServerState();
+      void loadRemoteUsers();
     }
   }, [section]);
+
+  const manageableAccounts = useMemo(() => {
+    const defaults: RemoteUserAccount[] = [
+      ...STUDENT_GROUPS.map((g, idx) => ({
+        id: `def-${idx + 2}`,
+        nombre: `Grupo ${g}`,
+        usuario: g,
+        rol: 'estudiante',
+      })),
+      { id: 'def-1', nombre: 'Prof. Eduardo Sanamé Durán', usuario: 'profesor', rol: 'profesor' },
+    ];
+    if (remoteUsers.length === 0) return defaults;
+    const seen = new Set(remoteUsers.map((u) => u.usuario.trim().toLowerCase()));
+    const merged = [...remoteUsers];
+    defaults.forEach((d) => {
+      if (!seen.has(d.usuario.trim().toLowerCase())) merged.push(d);
+    });
+    return merged;
+  }, [remoteUsers]);
 
   const hasCyberInSheets = courses.some(
     (c) => c.origen === 'sheets' && c.titulo.toLowerCase().includes('ciberseguridad')
@@ -325,8 +374,30 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     const avg = graded.length
       ? Math.round(graded.reduce((acc, s) => acc + (s.puntos || 0), 0) / graded.length)
       : null;
-    return { total: submissions.length, pending, gradedCount: graded.length, avg };
-  }, [submissions]);
+    const quizVals = Object.values(quizAttempts).map((att) =>
+      att.gradedByTeacher && att.teacherScore !== undefined
+        ? att.teacherScore
+        : att.total > 0
+        ? Math.round((att.score / att.total) * 100)
+        : 0
+    );
+    const quizzesAvg = quizVals.length
+      ? Math.round(quizVals.reduce((a, b) => a + b, 0) / quizVals.length)
+      : null;
+    const pregunta4Auto =
+      avg !== null && quizzesAvg !== null
+        ? Math.round((avg + quizzesAvg) / 2)
+        : avg ?? quizzesAvg;
+    return {
+      total: submissions.length,
+      pending,
+      gradedCount: graded.length,
+      avg,
+      quizzesCount: quizVals.length,
+      quizzesAvg,
+      pregunta4Auto,
+    };
+  }, [submissions, quizAttempts]);
 
   const visibleSubmissions = useMemo(() => {
     if (gradeFilter === 'pendientes') {
@@ -1276,6 +1347,29 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </button>
           </div>
 
+          {/* Nota Pregunta 4: Interacción con Tareas y Quizzes */}
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-bold text-[#0F6CBF]">
+                Pregunta 4 del Proyecto Final · Interacción evaluada en Tareas y Quizzes
+              </p>
+              <p className="mt-0.5 text-xs text-[#1D2125]">
+                El sistema consolida estas notas como respaldo de la pregunta 4 (junto a las capturas pegadas en su proyecto), y puedes <strong>recalificar</strong> cualquier tarea o cuestionario aquí.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+              <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
+                Tareas: <strong>{gradingStats.avg !== null ? `${gradingStats.avg}/100` : '—'}</strong>
+              </span>
+              <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
+                Quizzes: <strong>{gradingStats.quizzesAvg !== null ? `${gradingStats.quizzesAvg}/100` : '—'}</strong>
+              </span>
+              <span className="rounded-md bg-[#0F6CBF] px-2.5 py-1 font-bold text-white">
+                Preg. 4: {gradingStats.pregunta4Auto !== null ? `${gradingStats.pregunta4Auto}/100` : '—'}
+              </span>
+            </div>
+          </div>
+
           {entregasSubTab === 'tareas' && (
             <>
               {/* Quick Metrics Strip */}
@@ -1626,7 +1720,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           }}
                           className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
                         >
-                          Guardar nota ({current.puntos || 0}/100)
+                          {sub.estado === 'Calificado'
+                            ? `Recalificar (${current.puntos || 0}/100)`
+                            : `Guardar nota (${current.puntos || 0}/100)`}
                         </button>
                       </div>
                     </div>
@@ -2819,11 +2915,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         </div>
                       </div>
 
-                      {/* Parte B: La Clave Oral + Simulador (60 pts) + Detalle editable */}
+                      {/* Parte B: La Clave Oral el día de la discusión (60 pts del profesor) */}
                       <div className="space-y-3">
                         <p className="text-xs font-bold text-[#1D2125]">
-                          Parte B · Exposición oral, debate e interacción en el simulador (60 pts ·
-                          toques rápidos y casillas de la clave)
+                          Parte B · Exposición oral el día de la discusión (60 pts del profesor · toques rápidos y casillas de apoyo)
                         </p>
                         {editState.clave
                           .filter((c) => c.bloque === 'practica')
@@ -3038,7 +3133,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               } else {
                                 setErrorMsg(
                                   res.error ||
-                                    'Guardado localmente. Actualiza Code.gs v1.8 en Apps Script para sincronizar la entrega.'
+                                    'Guardado localmente. Actualiza Code.gs v1.9 en Apps Script para sincronizar la entrega.'
                                 );
                               }
                             } catch {
@@ -3054,7 +3149,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           {savingProjectId === proj.id && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           )}
-                          <span>Entregar nota ({sumTotal}/100)</span>
+                          <span>
+                            {proj.estado === 'Calificado'
+                              ? `Recalificar y entregar (${sumTotal}/100)`
+                              : `Entregar nota (${sumTotal}/100)`}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -3324,6 +3423,192 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </form>
           </div>
 
+          {/* Change Student / Group / User Passwords Card */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                <UserCog className="h-5 w-5 shrink-0 text-[#0F6CBF] mt-0.5" aria-hidden="true" />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Cambiar contraseña de los usuarios (Grupos y Estudiantes)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Actualiza la contraseña de acceso de cualquier grupo (`12mo 1` a `12mo 4`) o usuario registrado en tu hoja de Google Sheets. Al cambiarla, la clave anterior deja de funcionar.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loadingUsers}
+                onClick={() => void loadRemoteUsers()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 self-start shrink-0"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingUsers ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Actualizar usuarios</span>
+              </button>
+            </div>
+
+            {usersUnsupported && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                <span>
+                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v1.9</strong> que está abajo.
+                </span>
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                clearFeedback();
+                const isProfTarget = targetUserLogin.trim().toLowerCase() === 'profesor';
+                const minLen = isProfTarget ? 8 : 6;
+                if (newUserPass.trim().length < minLen) {
+                  setErrorMsg(
+                    `La contraseña para ${targetUserLogin} debe tener al menos ${minLen} caracteres.`
+                  );
+                  return;
+                }
+                if (newUserPass !== confirmUserPass) {
+                  setErrorMsg('Las contraseñas del usuario no coinciden.');
+                  return;
+                }
+
+                setSavingUserPass(true);
+                if (isProfTarget) {
+                  await setLocalProfessorPassword(newUserPass.trim());
+                } else {
+                  await setLocalGroupPassword(targetUserLogin, newUserPass.trim());
+                }
+
+                const res = await changeUserPasswordInSheets({
+                  rol: user.rol,
+                  token: user.token,
+                  usuarioObjetivo: targetUserLogin,
+                  nuevaClave: newUserPass.trim(),
+                });
+                setSavingUserPass(false);
+
+                if (res.ok) {
+                  setNewUserPass('');
+                  setConfirmUserPass('');
+                  setStatusMsg(
+                    `Contraseña actualizada en Google Sheets para "${targetUserLogin}". Comparte la nueva clave únicamente con ese grupo.`
+                  );
+                } else if (res.unsupportedAction) {
+                  setUsersUnsupported(true);
+                  setNewUserPass('');
+                  setConfirmUserPass('');
+                  setStatusMsg(
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v1.9 en Apps Script para aplicarla en el servidor.`
+                  );
+                } else {
+                  setErrorMsg(
+                    res.error ||
+                      `No se pudo cambiar la clave en el servidor para "${targetUserLogin}".`
+                  );
+                }
+              }}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+            >
+              <div>
+                <label
+                  htmlFor="target-user-select"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Usuario o grupo ({manageableAccounts.length})
+                </label>
+                <select
+                  id="target-user-select"
+                  value={targetUserLogin}
+                  onChange={(e) => setTargetUserLogin(e.target.value)}
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                >
+                  {manageableAccounts.map((acc) => (
+                    <option key={acc.usuario} value={acc.usuario}>
+                      {acc.usuario} — {acc.nombre} ({acc.rol === 'profesor' ? 'Docente' : 'Estudiante'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="user-new-pass"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Nueva contraseña (mín. {targetUserLogin.toLowerCase() === 'profesor' ? 8 : 6} car.)
+                </label>
+                <input
+                  id="user-new-pass"
+                  type={showUserPasswords ? 'text' : 'password'}
+                  value={newUserPass}
+                  onChange={(e) => setNewUserPass(e.target.value)}
+                  placeholder="Ej. IPU121#2026"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="user-confirm-pass"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Confirmar contraseña
+                </label>
+                <input
+                  id="user-confirm-pass"
+                  type={showUserPasswords ? 'text' : 'password'}
+                  value={confirmUserPass}
+                  onChange={(e) => setConfirmUserPass(e.target.value)}
+                  placeholder="Repite la nueva clave"
+                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 select-none">
+                    <input
+                      type="checkbox"
+                      checked={showUserPasswords}
+                      onChange={(e) => setShowUserPasswords(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#0F6CBF]"
+                    />
+                    <span>Ver contraseña</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cleanTag = targetUserLogin.replace(/\s+/g, '').toUpperCase().slice(0, 6);
+                      const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+                      const generated = `IPU-${cleanTag}#${suffix}`;
+                      setNewUserPass(generated);
+                      setConfirmUserPass(generated);
+                      setShowUserPasswords(true);
+                    }}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                    <span>Sugerir clave segura</span>
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingUserPass || !newUserPass || !confirmUserPass}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+                >
+                  {savingUserPass && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Cambiar contraseña de "{targetUserLogin}"</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Database className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
@@ -3365,10 +3650,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v1.8)
+                  Código Apps Script blindado (Code.gs v1.9)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye Interruptor Maestro para desconectar la app al cerrar el curso, tokens duraderos, visor directo de archivos en Drive y protección de entregas. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye gestión de contraseñas de usuarios y grupos, Interruptor Maestro para desconectar la app, tokens duraderos y visor directo de archivos en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button

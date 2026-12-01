@@ -110,8 +110,8 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
   },
   {
     id: 'preg4_anexos',
-    label: '6. Pregunta 4, Anexos (capturas) y Bibliografía',
-    detail: 'Evidencia práctica en rol estudiante, capturas reales en anexos y fuentes.',
+    label: '6. Pregunta 4 (Tareas/Quizzes + Capturas) y Bibliografía',
+    detail: 'Interacción en tareas y quizzes del simulador, capturas pegadas en anexos y fuentes.',
     maxPuntos: 25,
   },
 ];
@@ -712,7 +712,9 @@ function responderParametros(p) {
         case 'calificarEntrega':         r = calificarEntrega(p); break;
         case 'publicarForo':             r = publicarForo(p); break;
         case 'crearEstudiante':          r = crearEstudiante(p); break;
+        case 'getUsuarios':              r = getUsuarios(p); break;
         case 'cambiarClave':             r = cambiarClave(p); break;
+        case 'cambiarClaveUsuario':      r = cambiarClaveUsuario(p); break;
         case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
         case 'getProyectosFinales':      r = getProyectosFinales(p); break;
         case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
@@ -838,8 +840,53 @@ function limpiarTexto(val, maxLen) {
   return sanitizarCelda(String(val || '').trim().slice(0, maxLen || 1500));
 }
 
+function getUsuarios(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede consultar usuarios.' };
+  }
+  const lista = tabla('usuarios').map(u => ({
+    id: String(u.id),
+    nombre: String(u.nombre || ''),
+    usuario: String(u.usuario || ''),
+    rol: String(u.rol || 'estudiante')
+  }));
+  return { ok: true, usuarios: lista };
+}
+
+function cambiarClaveUsuario(p) {
+  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Sesión docente no autorizada' };
+  const objetivo = String(p.usuarioObjetivo || '').trim();
+  if (!objetivo) return { ok: false, error: 'Indica el usuario o grupo a actualizar.' };
+  const nueva = String(p.nuevaClave || '').trim();
+  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const minLen = norm(objetivo) === 'profesor' ? 8 : 6;
+  if (nueva.length < minLen) {
+    return {
+      ok: false,
+      error: 'La contraseña para ' + objetivo + ' debe tener al menos ' + minLen + ' caracteres.'
+    };
+  }
+  const h = ss().getSheetByName('usuarios');
+  if (!h) return { ok: false, error: 'No existe la pestana: usuarios' };
+  const valores = h.getDataRange().getValues();
+  const cab = valores[0];
+  const idxId = cab.indexOf('id');
+  const idxUsuario = cab.indexOf('usuario');
+  const idxClave = cab.indexOf('clave');
+  for (let i = 1; i < valores.length; i++) {
+    const rowUsuario = idxUsuario >= 0 ? String(valores[i][idxUsuario]) : '';
+    const rowId = idxId >= 0 ? String(valores[i][idxId]) : '';
+    if (norm(rowUsuario) === norm(objetivo) || (rowId && rowId === objetivo)) {
+      h.getRange(i + 1, idxClave + 1).setValue(sanitizarCelda(nueva));
+      return { ok: true, usuario: rowUsuario };
+    }
+  }
+  return { ok: false, error: 'Usuario no encontrado en la hoja usuarios: ' + objetivo };
+}
+
 function cambiarClave(p) {
   if (!esProfesorAutorizado(p)) return { ok: false, error: 'Sesión docente no autorizada' };
+  if (p.usuarioObjetivo) return cambiarClaveUsuario(p);
   const nueva = String(p.nuevaClave || '').trim();
   if (nueva.length < 8) return { ok: false, error: 'La contraseña debe tener al menos 8 caracteres' };
   const h = ss().getSheetByName('usuarios');
