@@ -214,8 +214,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [quizExplanation, setQuizExplanation] = useState('');
   const [savingQuiz, setSavingQuiz] = useState(false);
 
-  // Grading state (LMS tap-to-evaluate for Tasks & Quizzes)
-  const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes'>('tareas');
+  // Grading state (LMS tap-to-evaluate for Teams, Tasks & Quizzes)
+  const [entregasSubTab, setEntregasSubTab] = useState<'equipos' | 'tareas' | 'quizzes'>('equipos');
+  const [entregasGroupFilter, setEntregasGroupFilter] = useState<string>('todos');
   const [gradeFilter, setGradeFilter] = useState<'pendientes' | 'calificadas' | 'todas'>(
     'pendientes'
   );
@@ -380,19 +381,227 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     return map;
   }, [courses]);
 
+  const taskSubmissions = useMemo(
+    () => submissions.filter((s) => !String(s.tarea_id).startsWith('quiz-')),
+    [submissions]
+  );
+
+  const remoteQuizSubmissions = useMemo(() => {
+    const raw = submissions.filter((s) => String(s.tarea_id).startsWith('quiz-'));
+    const byKey = new Map<
+      string,
+      {
+        key: string;
+        submissionId: string;
+        studentLabel: string;
+        lessonId: string;
+        attempt: QuizAttempt;
+        estado: Submission['estado'];
+        responsable?: string;
+      }
+    >();
+
+    raw.forEach((s) => {
+      const lessonId = String(s.tarea_id).replace(/^quiz-/, '');
+      let parsed: {
+        score?: number;
+        total?: number;
+        pct?: number;
+        fecha?: string;
+        answers?: Record<string, number>;
+        responsable?: string;
+      } = {};
+      if (s.texto.startsWith('QUIZ_V1:')) {
+        try {
+          parsed = JSON.parse(s.texto.slice('QUIZ_V1:'.length));
+        } catch {
+          parsed = {};
+        }
+      }
+      const key = `${s.estudiante_nombre.trim().toLowerCase()}::${lessonId}`;
+      const attempt: QuizAttempt = {
+        lessonId,
+        score: parsed.score ?? 0,
+        total: parsed.total ?? 1,
+        fecha: parsed.fecha || s.fecha,
+        answers: parsed.answers || {},
+        ...(s.estado === 'Calificado' && s.puntos !== undefined
+          ? {
+              teacherScore: Number(s.puntos),
+              teacherFeedback: s.retroalimentacion || '',
+              gradedByTeacher: true,
+            }
+          : {}),
+      };
+      byKey.set(key, {
+        key,
+        submissionId: s.id,
+        studentLabel: s.estudiante_nombre,
+        lessonId,
+        attempt,
+        estado: s.estado,
+        responsable: parsed.responsable,
+      });
+    });
+
+    return Array.from(byKey.values());
+  }, [submissions]);
+
+  const teamScoreboard = useMemo(() => {
+    const parseGroupTeam = (label: string): { grupo: string; equipo: string } => {
+      const groupMatch = label.match(/12mo\s*[1-4]/i);
+      const teamMatch = label.match(/Equipo\s*[1-8]/i);
+      const grupo = groupMatch
+        ? `12mo ${groupMatch[0].replace(/[^1-4]/g, '')}`
+        : 'Sin grupo';
+      const equipo = teamMatch
+        ? `Equipo ${teamMatch[0].replace(/[^1-8]/g, '')}`
+        : 'Sin equipo';
+      return { grupo, equipo };
+    };
+
+    interface TeamEntry {
+      key: string;
+      grupo: string;
+      equipo: string;
+      responsable?: string;
+      tasksMap: Map<string, Submission>;
+      quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
+      project?: FinalProjectSubmission;
+    }
+
+    const map = new Map<string, TeamEntry>();
+    const ensureEntry = (grupo: string, equipo: string): TeamEntry => {
+      const key = `${grupo.toLowerCase()}::${equipo.toLowerCase()}`;
+      let cur = map.get(key);
+      if (!cur) {
+        cur = {
+          key,
+          grupo,
+          equipo,
+          tasksMap: new Map(),
+          quizzesMap: new Map(),
+        };
+        map.set(key, cur);
+      }
+      return cur;
+    };
+
+    taskSubmissions.forEach((s) => {
+      const { grupo, equipo } = parseGroupTeam(s.estudiante_nombre);
+      if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
+      const entry = ensureEntry(grupo, equipo);
+      entry.tasksMap.set(String(s.tarea_id), s);
+      const respMatch = s.texto.match(/^\[Responsable:\s*([^\]]+)\]/i);
+      if (respMatch && respMatch[1] && !entry.responsable) {
+        entry.responsable = respMatch[1].trim();
+      }
+    });
+
+    remoteQuizSubmissions.forEach((q) => {
+      const { grupo, equipo } = parseGroupTeam(q.studentLabel);
+      if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
+      const entry = ensureEntry(grupo, equipo);
+      entry.quizzesMap.set(q.lessonId, q);
+      if (q.responsable && !entry.responsable) {
+        entry.responsable = q.responsable;
+      }
+    });
+
+    finalProjects.forEach((fp) => {
+      const { grupo, equipo } = parseGroupTeam(`${fp.grupo} · ${fp.equipo}`);
+      const entry = ensureEntry(
+        grupo === 'Sin grupo' ? fp.grupo : grupo,
+        equipo === 'Sin equipo' ? fp.equipo : equipo
+      );
+      entry.project = fp;
+      if (fp.subido_por && !entry.responsable) {
+        entry.responsable = fp.subido_por;
+      }
+    });
+
+    return Array.from(map.values())
+      .map((entry) => {
+        const tasksArr = Array.from(entry.tasksMap.values());
+        const gradedTasks = tasksArr
+          .map((t) => t.puntos)
+          .filter((p): p is number => typeof p === 'number' && !Number.isNaN(p));
+        const tareasAvg = gradedTasks.length
+          ? Math.round(gradedTasks.reduce((a, b) => a + b, 0) / gradedTasks.length)
+          : null;
+
+        const quizzesArr = Array.from(entry.quizzesMap.values());
+        const quizScores = quizzesArr.map((q) =>
+          q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
+            ? q.attempt.teacherScore
+            : q.attempt.total > 0
+            ? Math.round((q.attempt.score / q.attempt.total) * 100)
+            : 0
+        );
+        const quizzesAvg = quizScores.length
+          ? Math.round(quizScores.reduce((a, b) => a + b, 0) / quizScores.length)
+          : null;
+
+        const livePreg4 = calculatePregunta4Base20({
+          clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
+          totalClases: entry.project?.evidencia_moodle.totalClases ?? 4,
+          cuestionariosHechos: Math.max(
+            quizzesArr.length,
+            entry.project?.evidencia_moodle.cuestionariosHechos ?? 0
+          ),
+          promedioCuestionarios:
+            quizzesAvg ?? entry.project?.evidencia_moodle.promedioCuestionarios ?? null,
+          laboratorioPhishing: entry.project?.evidencia_moodle.laboratorioPhishing ?? false,
+          mensajesForo: entry.project?.evidencia_moodle.mensajesForo ?? 0,
+          tareasEntregadas: Math.max(
+            tasksArr.length,
+            entry.project?.evidencia_moodle.tareasEntregadas ?? 0
+          ),
+          promedioTareas: tareasAvg ?? entry.project?.evidencia_moodle.promedioTareas ?? null,
+        });
+
+        return {
+          ...entry,
+          tasksCount: tasksArr.length,
+          tareasAvg,
+          quizzesCount: quizzesArr.length,
+          quizzesAvg,
+          preg4Base20: livePreg4,
+        };
+      })
+      .filter(
+        (t) =>
+          entregasGroupFilter === 'todos' ||
+          t.grupo.replace(/\s+/g, '').toLowerCase() ===
+            entregasGroupFilter.replace(/\s+/g, '').toLowerCase()
+      )
+      .sort((a, b) => {
+        const gCmp = a.grupo.localeCompare(b.grupo);
+        return gCmp !== 0 ? gCmp : a.equipo.localeCompare(b.equipo);
+      });
+  }, [taskSubmissions, remoteQuizSubmissions, finalProjects, entregasGroupFilter]);
+
   const gradingStats = useMemo(() => {
-    const pending = submissions.filter((s) => s.estado !== 'Calificado').length;
-    const graded = submissions.filter((s) => s.estado === 'Calificado');
+    const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
+    const graded = taskSubmissions.filter((s) => s.estado === 'Calificado');
     const avg = graded.length
       ? Math.round(graded.reduce((acc, s) => acc + (s.puntos || 0), 0) / graded.length)
       : null;
-    const quizVals = Object.values(quizAttempts).map((att) =>
+    const remoteVals = remoteQuizSubmissions.map((q) =>
+      q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
+        ? q.attempt.teacherScore
+        : q.attempt.total > 0
+        ? Math.round((q.attempt.score / q.attempt.total) * 100)
+        : 0
+    );
+    const localVals = Object.values(quizAttempts).map((att) =>
       att.gradedByTeacher && att.teacherScore !== undefined
         ? att.teacherScore
         : att.total > 0
         ? Math.round((att.score / att.total) * 100)
         : 0
     );
+    const quizVals = remoteVals.length > 0 ? remoteVals : localVals;
     const quizzesAvg = quizVals.length
       ? Math.round(quizVals.reduce((a, b) => a + b, 0) / quizVals.length)
       : null;
@@ -401,7 +610,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         ? Math.round((avg + quizzesAvg) / 2)
         : avg ?? quizzesAvg;
     return {
-      total: submissions.length,
+      total: taskSubmissions.length,
       pending,
       gradedCount: graded.length,
       avg,
@@ -409,17 +618,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       quizzesAvg,
       pregunta4Auto,
     };
-  }, [submissions, quizAttempts]);
+  }, [taskSubmissions, remoteQuizSubmissions, quizAttempts]);
 
   const visibleSubmissions = useMemo(() => {
+    const byGroup =
+      entregasGroupFilter === 'todos'
+        ? taskSubmissions
+        : taskSubmissions.filter((s) =>
+            s.estudiante_nombre
+              .replace(/\s+/g, '')
+              .toLowerCase()
+              .includes(entregasGroupFilter.replace(/\s+/g, '').toLowerCase())
+          );
     if (gradeFilter === 'pendientes') {
-      return submissions.filter((s) => s.estado !== 'Calificado');
+      return byGroup.filter((s) => s.estado !== 'Calificado');
     }
     if (gradeFilter === 'calificadas') {
-      return submissions.filter((s) => s.estado === 'Calificado');
+      return byGroup.filter((s) => s.estado === 'Calificado');
     }
-    return submissions;
-  }, [submissions, gradeFilter]);
+    return byGroup;
+  }, [taskSubmissions, gradeFilter, entregasGroupFilter]);
 
   const projectStats = useMemo(() => {
     const pending = finalProjects.filter((p) => p.estado !== 'Calificado').length;
@@ -1324,44 +1542,70 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       {/* TAB 3: CALIFICAR TAREAS Y QUIZZES (SISTEMA LMS POR TOQUES + EDICIÓN DOCENTE) */}
       {section === 'entregas' && (
         <div className="space-y-5">
-          {/* Sub-tabs: Tareas vs Quizzes */}
+          {/* Sub-tabs: Equipos vs Tareas vs Quizzes */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-xl border border-[#DEE2E6] bg-white p-1">
+            <div className="inline-flex flex-wrap rounded-xl border border-[#DEE2E6] bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setEntregasSubTab('equipos')}
+                className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  entregasSubTab === 'equipos'
+                    ? 'bg-[#0F6CBF] text-white'
+                    : 'text-[#1D2125] hover:bg-slate-100'
+                }`}
+              >
+                Notas por Grupo y Equipo ({teamScoreboard.length})
+              </button>
               <button
                 type="button"
                 onClick={() => setEntregasSubTab('tareas')}
-                className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+                className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   entregasSubTab === 'tareas'
                     ? 'bg-[#0F6CBF] text-white'
                     : 'text-[#1D2125] hover:bg-slate-100'
                 }`}
               >
-                Tareas entregadas ({submissions.length})
+                Tareas entregadas ({taskSubmissions.length})
               </button>
               <button
                 type="button"
                 onClick={() => setEntregasSubTab('quizzes')}
-                className={`min-h-[38px] rounded-lg px-4 py-1.5 text-xs font-bold transition ${
+                className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   entregasSubTab === 'quizzes'
                     ? 'bg-[#0F6CBF] text-white'
                     : 'text-[#1D2125] hover:bg-slate-100'
                 }`}
               >
-                Quizzes evaluados ({Object.keys(quizAttempts).length})
+                Quizzes evaluados ({remoteQuizSubmissions.length + Object.keys(quizAttempts).length})
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={async () => {
-                await onSyncFromSheets();
-                setStatusMsg('Lista de entregas actualizada desde Google Sheets.');
-              }}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Actualizar entregas</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={entregasGroupFilter}
+                onChange={(e) => setEntregasGroupFilter(e.target.value)}
+                aria-label="Filtrar entregas por grupo"
+                className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700"
+              >
+                <option value="todos">Todos los grupos</option>
+                {STUDENT_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSyncFromSheets();
+                  setStatusMsg('Notas de equipos, tareas y quizzes actualizadas desde Google Sheets.');
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Actualizar todo</span>
+              </button>
+            </div>
           </div>
 
           {/* Nota Pregunta 4: Interacción con Tareas y Quizzes */}
@@ -1371,7 +1615,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 Pregunta 4 del Proyecto Final · Interacción evaluada en Tareas y Quizzes
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                El sistema consolida estas notas como respaldo de la pregunta 4 (junto a las capturas pegadas en su proyecto), y puedes <strong>recalificar</strong> cualquier tarea o cuestionario aquí.
+                Cada equipo aparece agrupado por su grupo y número de equipo con sus quizzes, tareas, nota de Pregunta 4 (/20) y Proyecto Final.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
@@ -1386,6 +1630,95 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               </span>
             </div>
           </div>
+
+          {entregasSubTab === 'equipos' && (
+            <div className="space-y-4">
+              {teamScoreboard.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo resuelva un quiz, envíe una tarea o suba su proyecto desde su teléfono, aparecerá aquí agrupado por grupo.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {teamScoreboard.map((team) => (
+                    <div
+                      key={team.key}
+                      className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                            <h3 className="text-sm font-bold text-slate-900">
+                              {team.grupo} · {team.equipo}
+                            </h3>
+                          </div>
+                          {team.responsable && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              Responsable / Integrantes: {team.responsable}
+                            </p>
+                          )}
+                        </div>
+                        <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                          Preg. 4: {team.preg4Base20}/20
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <p className="text-[11px] text-slate-500">Quizzes</p>
+                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                            {team.quizzesCount}/4{' '}
+                            <span className="text-[11px] font-normal text-slate-600">
+                              {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <p className="text-[11px] text-slate-500">Tareas</p>
+                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                            {team.tasksCount}/5{' '}
+                            <span className="text-[11px] font-normal text-slate-600">
+                              {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <p className="text-[11px] text-slate-500">Proyecto Final</p>
+                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                            {team.project
+                              ? team.project.estado === 'Calificado'
+                                ? `${team.project.nota_total ?? 0}/100`
+                                : 'Subido'
+                              : 'Pendiente'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {team.project && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
+                          <span className="truncate text-slate-700">
+                            {team.project.estado === 'Calificado'
+                              ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
+                              : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProjectGroupFilter(team.grupo);
+                              setSection('proyectos');
+                            }}
+                            className="font-bold text-[#0F6CBF] hover:underline shrink-0"
+                          >
+                            Ir al proyecto →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {entregasSubTab === 'tareas' && (
             <>
@@ -1752,222 +2085,290 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           {entregasSubTab === 'quizzes' && (
             <div className="space-y-4">
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1D2125]">
-                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios:</strong> El sistema
-                califica automáticamente cada pregunta, pero aquí puedes revisar respuesta por respuesta con
-                un toque (Correcta 100%, Parcial 50% o 0%) o ajustar la nota final según tu criterio docente.
+                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios por Equipo:</strong> Aquí aparecen todos los cuestionarios resueltos por cada equipo desde sus teléfonos (y los de prueba local). Puedes moderar respuesta por respuesta o ajustar la nota y guardarla en Google Sheets.
               </div>
 
-              {Object.keys(quizAttempts).length === 0 ? (
-                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                  Aún no hay cuestionarios completados en esta sesión. Cuando un grupo o tú prueben un quiz
-                  de las clases, aparecerá aquí para revisión por toques.
-                </div>
-              ) : (
-                Object.entries(quizAttempts).map(([lessonId, attempt]) => {
-                  const matchedLesson = courses
-                    .flatMap((c) => c.clases)
-                    .find((l) => l.id === lessonId);
-                  const questions = matchedLesson?.quiz || [];
-                  const savedEdit = quizGradeEdits[lessonId];
+              {(() => {
+                const filteredRemoteQuizzes = remoteQuizSubmissions.filter(
+                  (q) =>
+                    entregasGroupFilter === 'todos' ||
+                    q.studentLabel
+                      .replace(/\s+/g, '')
+                      .toLowerCase()
+                      .includes(entregasGroupFilter.replace(/\s+/g, '').toLowerCase())
+                );
+                const combinedQuizEntries: Array<{
+                  editKey: string;
+                  lessonId: string;
+                  attempt: QuizAttempt;
+                  studentLabel?: string;
+                  submissionId?: string;
+                  responsable?: string;
+                }> = [
+                  ...filteredRemoteQuizzes.map((rq) => ({
+                    editKey: rq.key,
+                    lessonId: rq.lessonId,
+                    attempt: rq.attempt,
+                    studentLabel: rq.studentLabel,
+                    submissionId: rq.submissionId,
+                    responsable: rq.responsable,
+                  })),
+                  ...Object.entries(quizAttempts).map(([lessonId, attempt]) => ({
+                    editKey: `local::${lessonId}`,
+                    lessonId,
+                    attempt,
+                  })),
+                ];
 
-                  const initialScores: Record<string, number> = {};
-                  questions.forEach((q) => {
-                    if (attempt.questionScores?.[q.id] !== undefined) {
-                      initialScores[q.id] = attempt.questionScores[q.id];
-                    } else {
-                      initialScores[q.id] = attempt.answers[q.id] === q.correcta ? 100 : 0;
-                    }
-                  });
-
-                  const autoPct =
-                    attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
-                  const currentScores = savedEdit?.questionScores || initialScores;
-                  const currentTotalStr =
-                    savedEdit?.totalOverride ??
-                    String(attempt.teacherScore !== undefined ? attempt.teacherScore : autoPct);
-                  const currentFeedback =
-                    savedEdit?.feedback ?? (attempt.teacherFeedback || '');
-
-                  const tapQuestionScore = (qId: string, val: number) => {
-                    const updatedScores = { ...currentScores, [qId]: val };
-                    const total = questions.length
-                      ? Math.round(
-                          questions.reduce((acc, q) => acc + (updatedScores[q.id] ?? 0), 0) /
-                            questions.length
-                        )
-                      : autoPct;
-                    setQuizGradeEdits((prev) => ({
-                      ...prev,
-                      [lessonId]: {
-                        questionScores: updatedScores,
-                        totalOverride: String(total),
-                        feedback: currentFeedback,
-                      },
-                    }));
-                  };
-
+                if (combinedQuizEntries.length === 0) {
                   return (
-                    <div
-                      key={lessonId}
-                      className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div>
-                          <h3 className="text-sm font-bold text-[#1D2125]">
-                            {matchedLesson?.titulo || `Cuestionario (${lessonId})`}
-                          </h3>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Propuesta automática del sistema: <strong>{autoPct}/100</strong> (
-                            {attempt.score}/{attempt.total} correctas) · {attempt.fecha}
-                          </p>
-                        </div>
-                        <span
-                          className={`rounded-md px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
-                            attempt.gradedByTeacher
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-blue-50 text-[#0F6CBF] border border-blue-200'
-                          }`}
-                        >
-                          {attempt.gradedByTeacher
-                            ? `Moderado por docente: ${attempt.teacherScore ?? autoPct}/100`
-                            : `Nota sistema: ${autoPct}/100`}
-                        </span>
-                      </div>
-
-                      {questions.length > 0 && (
-                        <div className="space-y-2.5">
-                          {questions.map((q, idx) => {
-                            const chosenIdx = attempt.answers[q.id];
-                            const qPts = currentScores[q.id] ?? (chosenIdx === q.correcta ? 100 : 0);
-                            const isAutoRight = chosenIdx === q.correcta;
-                            return (
-                              <div
-                                key={q.id}
-                                className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2"
-                              >
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <p className="text-xs font-semibold text-[#1D2125]">
-                                    {idx + 1}. {q.pregunta}
-                                  </p>
-                                  <span
-                                    className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
-                                      qPts >= 100
-                                        ? 'text-emerald-700'
-                                        : qPts >= 50
-                                        ? 'text-[#F98012]'
-                                        : 'text-red-700'
-                                    }`}
-                                  >
-                                    {qPts}%
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-600">
-                                  Respuesta marcada:{' '}
-                                  <strong
-                                    className={isAutoRight ? 'text-emerald-700' : 'text-red-700'}
-                                  >
-                                    {chosenIdx !== undefined
-                                      ? q.opciones[chosenIdx]
-                                      : 'Sin responder'}
-                                  </strong>
-                                  {!isAutoRight && (
-                                    <>
-                                      {' '}
-                                      · Clave correcta:{' '}
-                                      <strong className="text-emerald-700">
-                                        {q.opciones[q.correcta]}
-                                      </strong>
-                                    </>
-                                  )}
-                                </p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {[
-                                    { label: 'Correcta (100%)', val: 100 },
-                                    { label: 'Parcial (50%)', val: 50 },
-                                    { label: 'Incorrecta (0%)', val: 0 },
-                                  ].map((opt) => (
-                                    <button
-                                      key={opt.val}
-                                      type="button"
-                                      onClick={() => tapQuestionScore(q.id, opt.val)}
-                                      className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
-                                        qPts === opt.val
-                                          ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
-                                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                                      }`}
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={currentTotalStr}
-                          onChange={(e) =>
-                            setQuizGradeEdits((prev) => ({
-                              ...prev,
-                              [lessonId]: {
-                                questionScores: currentScores,
-                                totalOverride: e.target.value,
-                                feedback: currentFeedback,
-                              },
-                            }))
-                          }
-                          aria-label="Nota final del cuestionario (0 a 100)"
-                          className="w-24 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-sm font-bold tabular-nums"
-                        />
-                        <input
-                          type="text"
-                          value={currentFeedback}
-                          onChange={(e) =>
-                            setQuizGradeEdits((prev) => ({
-                              ...prev,
-                              [lessonId]: {
-                                questionScores: currentScores,
-                                totalOverride: currentTotalStr,
-                                feedback: e.target.value,
-                              },
-                            }))
-                          }
-                          placeholder="Observación del profesor para este cuestionario..."
-                          className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            clearFeedback();
-                            const finalScore = Math.max(
-                              0,
-                              Math.min(100, Math.round(Number(currentTotalStr) || 0))
-                            );
-                            onModerateQuizAttempt(
-                              lessonId,
-                              finalScore,
-                              currentFeedback,
-                              currentScores
-                            );
-                            setStatusMsg(
-                              `Nota del cuestionario actualizada a ${finalScore}/100.`
-                            );
-                          }}
-                          className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
-                        >
-                          Aplicar nota ({currentTotalStr || 0}/100)
-                        </button>
-                      </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                      Aún no hay cuestionarios completados en este filtro. Cuando un equipo resuelva un quiz desde su teléfono, aparecerá aquí al instante.
                     </div>
                   );
-                })
-              )}
+                }
+
+                return combinedQuizEntries.map(
+                  ({ editKey, lessonId, attempt, studentLabel, submissionId, responsable }) => {
+                    const matchedLesson = courses
+                      .flatMap((c) => c.clases)
+                      .find((l) => l.id === lessonId);
+                    const questions = matchedLesson?.quiz || [];
+                    const savedEdit = quizGradeEdits[editKey];
+
+                    const initialScores: Record<string, number> = {};
+                    questions.forEach((q) => {
+                      if (attempt.questionScores?.[q.id] !== undefined) {
+                        initialScores[q.id] = attempt.questionScores[q.id];
+                      } else {
+                        initialScores[q.id] = attempt.answers[q.id] === q.correcta ? 100 : 0;
+                      }
+                    });
+
+                    const autoPct =
+                      attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
+                    const currentScores = savedEdit?.questionScores || initialScores;
+                    const currentTotalStr =
+                      savedEdit?.totalOverride ??
+                      String(attempt.teacherScore !== undefined ? attempt.teacherScore : autoPct);
+                    const currentFeedback =
+                      savedEdit?.feedback ?? (attempt.teacherFeedback || '');
+
+                    const tapQuestionScore = (qId: string, val: number) => {
+                      const updatedScores = { ...currentScores, [qId]: val };
+                      const total = questions.length
+                        ? Math.round(
+                            questions.reduce((acc, q) => acc + (updatedScores[q.id] ?? 0), 0) /
+                              questions.length
+                          )
+                        : autoPct;
+                      setQuizGradeEdits((prev) => ({
+                        ...prev,
+                        [editKey]: {
+                          questionScores: updatedScores,
+                          totalOverride: String(total),
+                          feedback: currentFeedback,
+                        },
+                      }));
+                    };
+
+                    return (
+                      <div
+                        key={editKey}
+                        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {studentLabel ? (
+                                <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-bold text-[#0F6CBF]">
+                                  {studentLabel}
+                                </span>
+                              ) : (
+                                <span className="rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                  Prueba local en este dispositivo
+                                </span>
+                              )}
+                              {responsable && (
+                                <span className="text-[11px] text-slate-500">
+                                  ({responsable})
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="mt-1 text-sm font-bold text-[#1D2125]">
+                              {matchedLesson?.titulo || `Cuestionario (${lessonId})`}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              Propuesta automática del sistema: <strong>{autoPct}/100</strong> (
+                              {attempt.score}/{attempt.total} correctas) · {attempt.fecha}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-md px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
+                              attempt.gradedByTeacher
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-blue-50 text-[#0F6CBF] border border-blue-200'
+                            }`}
+                          >
+                            {attempt.gradedByTeacher
+                              ? `Moderado por docente: ${attempt.teacherScore ?? autoPct}/100`
+                              : `Nota sistema: ${autoPct}/100`}
+                          </span>
+                        </div>
+
+                        {questions.length > 0 && (
+                          <div className="space-y-2.5">
+                            {questions.map((q, idx) => {
+                              const chosenIdx = attempt.answers[q.id];
+                              const qPts =
+                                currentScores[q.id] ?? (chosenIdx === q.correcta ? 100 : 0);
+                              const isAutoRight = chosenIdx === q.correcta;
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2"
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <p className="text-xs font-semibold text-[#1D2125]">
+                                      {idx + 1}. {q.pregunta}
+                                    </p>
+                                    <span
+                                      className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                                        qPts >= 100
+                                          ? 'text-emerald-700'
+                                          : qPts >= 50
+                                          ? 'text-[#F98012]'
+                                          : 'text-red-700'
+                                      }`}
+                                    >
+                                      {qPts}%
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-600">
+                                    Respuesta marcada:{' '}
+                                    <strong
+                                      className={isAutoRight ? 'text-emerald-700' : 'text-red-700'}
+                                    >
+                                      {chosenIdx !== undefined
+                                        ? q.opciones[chosenIdx]
+                                        : 'Sin responder'}
+                                    </strong>
+                                    {!isAutoRight && (
+                                      <>
+                                        {' '}
+                                        · Clave correcta:{' '}
+                                        <strong className="text-emerald-700">
+                                          {q.opciones[q.correcta]}
+                                        </strong>
+                                      </>
+                                    )}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {[
+                                      { label: 'Correcta (100%)', val: 100 },
+                                      { label: 'Parcial (50%)', val: 50 },
+                                      { label: 'Incorrecta (0%)', val: 0 },
+                                    ].map((opt) => (
+                                      <button
+                                        key={opt.val}
+                                        type="button"
+                                        onClick={() => tapQuestionScore(q.id, opt.val)}
+                                        className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                          qPts === opt.val
+                                            ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
+                                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={currentTotalStr}
+                            onChange={(e) =>
+                              setQuizGradeEdits((prev) => ({
+                                ...prev,
+                                [editKey]: {
+                                  questionScores: currentScores,
+                                  totalOverride: e.target.value,
+                                  feedback: currentFeedback,
+                                },
+                              }))
+                            }
+                            aria-label="Nota final del cuestionario (0 a 100)"
+                            className="w-24 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-sm font-bold tabular-nums"
+                          />
+                          <input
+                            type="text"
+                            value={currentFeedback}
+                            onChange={(e) =>
+                              setQuizGradeEdits((prev) => ({
+                                ...prev,
+                                [editKey]: {
+                                  questionScores: currentScores,
+                                  totalOverride: currentTotalStr,
+                                  feedback: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="Observación del profesor para este cuestionario..."
+                            className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              clearFeedback();
+                              const finalScore = Math.max(
+                                0,
+                                Math.min(100, Math.round(Number(currentTotalStr) || 0))
+                              );
+                              if (submissionId) {
+                                onGradeSubmission(submissionId, finalScore, currentFeedback);
+                                const sync = await tryExtendedAction({
+                                  accion: 'calificarEntrega',
+                                  rol: user.rol,
+                                  token: user.token,
+                                  entregaId: submissionId,
+                                  puntos: finalScore,
+                                  retroalimentacion: currentFeedback,
+                                });
+                                setStatusMsg(
+                                  sync.synced
+                                    ? `Nota del cuestionario (${finalScore}/100) guardada en Google Sheets para ${studentLabel}.`
+                                    : `Nota del cuestionario (${finalScore}/100) guardada localmente.`
+                                );
+                              } else {
+                                onModerateQuizAttempt(
+                                  lessonId,
+                                  finalScore,
+                                  currentFeedback,
+                                  currentScores
+                                );
+                                setStatusMsg(
+                                  `Nota del cuestionario actualizada a ${finalScore}/100.`
+                                );
+                              }
+                            }}
+                            className="min-h-[42px] rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
+                          >
+                            Aplicar nota ({currentTotalStr || 0}/100)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                );
+              })()}
             </div>
           )}
         </div>

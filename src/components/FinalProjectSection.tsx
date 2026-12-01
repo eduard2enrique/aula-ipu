@@ -44,6 +44,10 @@ interface FinalProjectSectionProps {
   evidence: MoodleEvidenceSnapshot;
   finalProjects: FinalProjectSubmission[];
   uploadConfig: UploadControlConfig;
+  selectedTeam?: string;
+  onChangeTeam?: (team: string) => void;
+  defaultUploaderName?: string;
+  onChangeUploaderName?: (name: string) => void;
   onAddFinalProject: (project: FinalProjectSubmission) => void;
   onUpgradeSession: (session: UserSession) => void;
 }
@@ -81,6 +85,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   evidence,
   finalProjects,
   uploadConfig,
+  selectedTeam,
+  onChangeTeam,
+  defaultUploaderName,
+  onChangeUploaderName,
   onAddFinalProject,
   onUpgradeSession,
 }) => {
@@ -89,8 +97,13 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   // Upload form state
   const lockedStudentGroup = user.rol === 'estudiante' && user.grupo ? user.grupo : '';
   const [grupo, setGrupo] = useState<string>(lockedStudentGroup || STUDENT_GROUPS[0]);
-  const [equipo, setEquipo] = useState<string>(TEAM_OPTIONS[0]);
-  const [subidoPor, setSubidoPor] = useState('');
+  const [localEquipo, setLocalEquipo] = useState<string>(selectedTeam || TEAM_OPTIONS[0]);
+  const equipo = selectedTeam || localEquipo;
+  const setEquipo = (nextTeam: string) => {
+    setLocalEquipo(nextTeam);
+    onChangeTeam?.(nextTeam);
+  };
+  const [subidoPor, setSubidoPor] = useState(defaultUploaderName || '');
   const [integrantes, setIntegrantes] = useState('');
   const [comentario, setComentario] = useState('');
   const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
@@ -863,7 +876,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                   type="text"
                   disabled={uploadsLocked || isStudentUnauthenticated}
                   value={subidoPor}
-                  onChange={(e) => setSubidoPor(e.target.value)}
+                  onChange={(e) => {
+                    setSubidoPor(e.target.value);
+                    onChangeUploaderName?.(e.target.value);
+                  }}
                   placeholder="Ej. Laura Martínez Pérez (Jefa de equipo)"
                   className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
                 />
