@@ -784,6 +784,19 @@ export default function App() {
     return Math.round((completedSteps / totalSteps) * 100);
   }, [cyberCourse, completedLessons, getQuizAttempt, submissions, user, studentSubmitterName]);
 
+  const visibleForumPosts = useMemo(() => {
+    const deletedSet = new Set(deletedForumIds);
+    return forumPosts
+      .filter((p) => !deletedSet.has(p.id))
+      .map((p) => {
+        if (p.parentId) return p;
+        const decoded = decodeForumReplyMessage(p.mensaje);
+        return decoded.parentId
+          ? { ...p, parentId: decoded.parentId, mensaje: decoded.mensaje }
+          : p;
+      });
+  }, [forumPosts, deletedForumIds]);
+
   if (!user) {
     return (
       <>
@@ -1262,18 +1275,6 @@ export default function App() {
       ? a.teacherScore
       : Math.round(((a.effectiveScore ?? a.score) / a.total) * 100)
   );
-  const visibleForumPosts = useMemo(() => {
-    const deletedSet = new Set(deletedForumIds);
-    return forumPosts
-      .filter((p) => !deletedSet.has(p.id))
-      .map((p) => {
-        if (p.parentId) return p;
-        const decoded = decodeForumReplyMessage(p.mensaje);
-        return decoded.parentId
-          ? { ...p, parentId: decoded.parentId, mensaje: decoded.mensaje }
-          : p;
-      });
-  }, [forumPosts, deletedForumIds]);
 
   const myForumCount = visibleForumPosts.filter((p) => {
     const authLower = p.autor.trim().toLowerCase();
