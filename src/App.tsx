@@ -20,6 +20,8 @@ import {
   ExternalLink,
   Eye,
   X,
+  Trash2,
+  CornerDownRight,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -30,9 +32,13 @@ import {
   INITIAL_PARTICIPANTS,
   INITIAL_SUBMISSIONS,
   INSTITUTION_NAME,
+  PREGUNTA4_FORUM_MAX_PTS,
+  PREGUNTA4_QUIZ_TOTAL,
+  PREGUNTA4_TASK_TOTAL,
   PROFESSOR_NAME,
 } from './data/cybersecurityCourse';
 import {
+  deleteForumPostFromSheets,
   fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
   fetchFinalProjectsFromSheets,
@@ -91,6 +97,7 @@ const STORAGE_KEYS = {
   labDone: 'aula_ipu_lab_done_v1',
   submissions: 'aula_ipu_submissions_v1',
   forum: 'aula_ipu_forum_v1',
+  deletedForum: 'aula_ipu_deleted_forum_v1',
   extraCourses: 'aula_ipu_extra_courses_v1',
   customPdfs: 'aula_ipu_custom_pdfs_v1',
   customTasks: 'aula_ipu_custom_tasks_v1',
@@ -109,6 +116,22 @@ function readStorage<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function encodeForumReplyMessage(text: string, parentId?: string): string {
+  const clean = text.trim();
+  return parentId ? `[[reply:${parentId}]] ${clean}` : clean;
+}
+
+function decodeForumReplyMessage(raw: string): { parentId?: string; mensaje: string } {
+  const match = raw.match(/^\[\[reply:([^\]]+)\]\]\s*([\s\S]*)$/);
+  if (match && match[1]) {
+    return {
+      parentId: match[1].trim(),
+      mensaje: match[2].trim(),
+    };
+  }
+  return { mensaje: raw };
 }
 
 function toEmbeddablePdfUrl(url: string): string {
@@ -168,6 +191,11 @@ export default function App() {
   const [forumPosts, setForumPosts] = useState<ForumPost[]>(() =>
     readStorage<ForumPost[]>(STORAGE_KEYS.forum, INITIAL_FORUM_POSTS)
   );
+  const [deletedForumIds, setDeletedForumIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.deletedForum, [])
+  );
+  const deletedForumRef = useRef<string[]>(deletedForumIds);
+  deletedForumRef.current = deletedForumIds;
   const [finalProjects, setFinalProjects] = useState<FinalProjectSubmission[]>(() =>
     readStorage<FinalProjectSubmission[]>(STORAGE_KEYS.finalProjects, [])
   );
@@ -254,6 +282,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.labDone, JSON.stringify(labCompleted));
       localStorage.setItem(STORAGE_KEYS.submissions, JSON.stringify(submissions));
       localStorage.setItem(STORAGE_KEYS.forum, JSON.stringify(forumPosts));
+      localStorage.setItem(STORAGE_KEYS.deletedForum, JSON.stringify(deletedForumIds));
       localStorage.setItem(STORAGE_KEYS.extraCourses, JSON.stringify(extraCourses));
       localStorage.setItem(STORAGE_KEYS.customPdfs, JSON.stringify(customPdfs));
       localStorage.setItem(STORAGE_KEYS.customTasks, JSON.stringify(customTasks));
@@ -272,6 +301,7 @@ export default function App() {
     labCompleted,
     submissions,
     forumPosts,
+    deletedForumIds,
     extraCourses,
     customPdfs,
     customTasks,
@@ -518,14 +548,21 @@ export default function App() {
       const details = await fetchCourseDetailsFromSheets('ciberseguridad-ipu');
       if (details) {
         if (details.foro.length > 0) {
-          const remoteForoPosts = details.foro.map((f) => ({
-            id: `remote-${f.id}`,
-            curso_id: f.curso_id,
-            autor: f.autor,
-            rol: f.rol,
-            fecha: f.fecha,
-            mensaje: f.mensaje,
-          }));
+          const deletedSet = new Set(deletedForumRef.current);
+          const remoteForoPosts: ForumPost[] = details.foro
+            .map((f) => {
+              const decoded = decodeForumReplyMessage(String(f.mensaje || ''));
+              return {
+                id: `remote-${f.id}`,
+                curso_id: f.curso_id,
+                autor: f.autor,
+                rol: f.rol,
+                fecha: f.fecha,
+                mensaje: decoded.mensaje,
+                ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
+              };
+            })
+            .filter((rp) => !deletedSet.has(rp.id));
           setForumPosts((prevLocal) => {
             const pendingForumMsgs = new Set(
               pendingSyncRef.current
@@ -533,14 +570,16 @@ export default function App() {
                   (item) =>
                     item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
                 )
-                .map((item) => String(item.payload.mensaje || ''))
+                .map((item) => decodeForumReplyMessage(String(item.payload.mensaje || '')).mensaje)
             );
             const unsyncedForum = prevLocal.filter(
               (lp) =>
+                !deletedSet.has(lp.id) &&
                 pendingForumMsgs.has(lp.mensaje) &&
                 !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
             );
-            return [...INITIAL_FORUM_POSTS, ...remoteForoPosts, ...unsyncedForum];
+            const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id));
+            return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
           });
         }
         setRemotePdfs(details.pdfs);
@@ -582,6 +621,18 @@ export default function App() {
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [user, syncFromSheets]);
+
+  useEffect(() => {
+    const viewingForum =
+      Boolean(user) && (mainView === 'foro' || (mainView === 'curso' && courseTab === 'foro'));
+    if (!viewingForum) return;
+    const timer = window.setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void syncFromSheets();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [user, mainView, courseTab, syncFromSheets]);
 
   const allCourses = useMemo(() => {
     const mergeCourseExtras = (course: Course): Course => {
@@ -911,9 +962,14 @@ export default function App() {
     }));
   };
 
-  const handlePostForum = async (e: React.FormEvent) => {
+  const handlePostForum = async (
+    e: React.FormEvent,
+    parentId?: string,
+    overrideText?: string
+  ) => {
     e.preventDefault();
-    if (!forumDraft.trim()) return;
+    const text = (overrideText !== undefined ? overrideText : forumDraft).trim();
+    if (!text) return;
     setForumNotice(null);
 
     const forumAuthor =
@@ -929,11 +985,14 @@ export default function App() {
       autor: forumAuthor,
       rol: user.rol,
       fecha: 'Ahora mismo',
-      mensaje: forumDraft.trim(),
+      mensaje: text,
+      ...(parentId ? { parentId } : {}),
     };
 
     setForumPosts((prev) => [...prev, post]);
-    setForumDraft('');
+    if (overrideText === undefined) {
+      setForumDraft('');
+    }
 
     const foroPayload = {
       accion: 'publicarForo',
@@ -941,7 +1000,7 @@ export default function App() {
       autor: forumAuthor,
       rol: user.rol,
       token: user.token,
-      mensaje: post.mensaje,
+      mensaje: encodeForumReplyMessage(post.mensaje, parentId),
     };
 
     const syncRes = await tryExtendedAction(foroPayload);
@@ -955,9 +1014,39 @@ export default function App() {
     }
     setForumNotice(
       syncRes.synced
-        ? 'Tu comentario ya es visible para todos los estudiantes y el profesor.'
+        ? 'Tu comentario ya es visible para todos y suma en la Pregunta 4.'
         : 'Guardado localmente sin conexión; se publicará automáticamente al reconectarse.'
     );
+  };
+
+  const handleDeleteForumPost = async (postId: string) => {
+    if (user.rol !== 'profesor') return;
+    setForumNotice(null);
+    setDeletedForumIds((prev) => (prev.includes(postId) ? prev : [...prev, postId]));
+    setForumPosts((prev) => prev.filter((p) => p.id !== postId && p.parentId !== postId));
+
+    if (postId.startsWith('remote-')) {
+      const ok = await deleteForumPostFromSheets(postId, user.token);
+      if (!ok && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        enqueuePendingSync({
+          id: `del-foro:${postId}`,
+          kind: 'extendedAction',
+          payload: {
+            accion: 'eliminarForo',
+            postId: postId.slice(7),
+            token: user.token,
+          },
+          createdAt: Date.now(),
+        });
+      }
+      setForumNotice(
+        ok
+          ? 'Mensaje eliminado del foro compartido.'
+          : 'Eliminado en esta vista; si usas la versión anterior de Code.gs, actualiza tu script para borrarlo también en Sheets.'
+      );
+    } else {
+      setForumNotice('Mensaje eliminado del foro.');
+    }
   };
 
   const handleAddLesson = (
@@ -1173,7 +1262,20 @@ export default function App() {
       ? a.teacherScore
       : Math.round(((a.effectiveScore ?? a.score) / a.total) * 100)
   );
-  const myForumCount = forumPosts.filter((p) => {
+  const visibleForumPosts = useMemo(() => {
+    const deletedSet = new Set(deletedForumIds);
+    return forumPosts
+      .filter((p) => !deletedSet.has(p.id))
+      .map((p) => {
+        if (p.parentId) return p;
+        const decoded = decodeForumReplyMessage(p.mensaje);
+        return decoded.parentId
+          ? { ...p, parentId: decoded.parentId, mensaje: decoded.mensaje }
+          : p;
+      });
+  }, [forumPosts, deletedForumIds]);
+
+  const myForumCount = visibleForumPosts.filter((p) => {
     const authLower = p.autor.trim().toLowerCase();
     const teamTagLower = studentSubmitterName.trim().toLowerCase();
     const userLower = user.nombre.trim().toLowerCase();
@@ -1604,7 +1706,7 @@ export default function App() {
                     { id: 'contenido', label: 'Curso' },
                     { id: 'tareas', label: `Tareas (${activeCourse.tareas.length})` },
                     { id: 'proyecto', label: 'Proyecto Final (100 pts)' },
-                    { id: 'foro', label: `Foro (${forumPosts.length})` },
+                    { id: 'foro', label: `Foro (${visibleForumPosts.length})` },
                     { id: 'calificaciones', label: 'Calificaciones' },
                     { id: 'participantes', label: 'Participantes' },
                   ] as const
@@ -2080,13 +2182,16 @@ export default function App() {
             {/* Course Tab: Foro */}
             {courseTab === 'foro' && (
               <ForumSection
-                posts={forumPosts}
+                posts={visibleForumPosts}
                 draft={forumDraft}
                 notice={forumNotice}
                 syncing={syncing}
+                isProfessor={user.rol === 'profesor'}
+                myForumCount={myForumCount}
                 onDraftChange={setForumDraft}
                 onRefresh={() => void syncFromSheets()}
                 onSubmit={handlePostForum}
+                onDeletePost={handleDeleteForumPost}
               />
             )}
 
@@ -2100,6 +2205,7 @@ export default function App() {
                 labCompleted={labCompleted}
                 submissions={submissions}
                 groupFinalProjects={myGroupFinalProjects}
+                moodleEvidence={moodleEvidence}
                 syncing={syncing}
                 onRefresh={() => void syncFromSheets()}
               />
@@ -2156,13 +2262,16 @@ export default function App() {
               </p>
             </div>
             <ForumSection
-              posts={forumPosts}
+              posts={visibleForumPosts}
               draft={forumDraft}
               notice={forumNotice}
               syncing={syncing}
+              isProfessor={user.rol === 'profesor'}
+              myForumCount={myForumCount}
               onDraftChange={setForumDraft}
               onRefresh={() => void syncFromSheets()}
               onSubmit={handlePostForum}
+              onDeletePost={handleDeleteForumPost}
             />
           </div>
         )}
@@ -2197,6 +2306,7 @@ export default function App() {
               labCompleted={labCompleted}
               submissions={submissions}
               groupFinalProjects={myGroupFinalProjects}
+              moodleEvidence={moodleEvidence}
             />
           </div>
         )}
@@ -2208,7 +2318,7 @@ export default function App() {
             courses={allCourses}
             submissions={submissions}
             quizAttempts={activeTeamQuizAttempts}
-            forumPosts={forumPosts}
+            forumPosts={visibleForumPosts}
             finalProjects={finalProjects}
             teamRegistry={teamRegistry}
             uploadConfig={uploadConfig}
@@ -2317,9 +2427,12 @@ interface ForumSectionProps {
   draft: string;
   notice?: string | null;
   syncing?: boolean;
+  isProfessor?: boolean;
+  myForumCount: number;
   onDraftChange: (v: string) => void;
   onRefresh: () => void;
-  onSubmit: (e: React.FormEvent) => void;
+  onSubmit: (e: React.FormEvent, parentId?: string, overrideText?: string) => void;
+  onDeletePost?: (postId: string) => void;
 }
 
 const ForumSection: React.FC<ForumSectionProps> = ({
@@ -2327,95 +2440,283 @@ const ForumSection: React.FC<ForumSectionProps> = ({
   draft,
   notice,
   syncing,
+  isProfessor,
+  myForumCount,
   onDraftChange,
   onRefresh,
   onSubmit,
-}) => (
-  <div className="space-y-5">
-    <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#0F6CBF] sm:flex-row sm:items-center sm:justify-between">
-      <p>
-        <strong>Debate compartido (12mo 1 – 12mo 4):</strong> Todos los estudiantes pueden leer, responder y debatir entre sí (hasta 1 000 caracteres por mensaje). Pulsa <strong>Actualizar debate</strong> para cargar respuestas nuevas.
-      </p>
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={syncing}
-        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50 self-start sm:self-center"
-      >
-        <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-        <span>Actualizar debate</span>
-      </button>
-    </div>
+  onDeletePost,
+}) => {
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-    <div className="space-y-3">
-      {posts.map((post) => (
-        <article
-          key={post.id}
-          className={`rounded-xl border p-4 sm:p-5 ${
-            post.rol === 'profesor'
-              ? 'border-blue-200 bg-white'
-              : 'border-slate-200 bg-white'
-          }`}
+  const myForumPts =
+    myForumCount >= 2 ? PREGUNTA4_FORUM_MAX_PTS : myForumCount === 1 ? 2.5 : 0;
+
+  const postIds = new Set(posts.map((p) => p.id));
+  const rootPosts = posts.filter((p) => !p.parentId || !postIds.has(p.parentId));
+  const repliesByParent = new Map<string, ForumPost[]>();
+  posts.forEach((p) => {
+    if (p.parentId && postIds.has(p.parentId)) {
+      const list = repliesByParent.get(p.parentId) || [];
+      list.push(p);
+      repliesByParent.set(p.parentId, list);
+    }
+  });
+
+  const handleOpenThreadReply = (targetRootId: string, authorName: string) => {
+    setReplyingToId(targetRootId);
+    setReplyDraft(`@${authorName.split('(')[0].trim()}: `);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#0F6CBF] sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p>
+            <strong>Debate compartido (12mo 1 – 12mo 4):</strong> Todos los equipos leen y debaten en
+            hilos. Actualización automática cada 15 s mientras permaneces aquí.
+          </p>
+          {!isProfessor && (
+            <p className="font-semibold text-slate-800">
+              Puntos de tu equipo en Pregunta 4 (Foro):{' '}
+              <span className="font-mono text-[#0F6CBF] tabular-nums">
+                {myForumPts.toFixed(1)} / {PREGUNTA4_FORUM_MAX_PTS}.0 pts
+              </span>{' '}
+              <span className="font-normal text-slate-600">
+                ({myForumCount} aporte(s) · 1 aporte = 2.5 pts · 2+ aportes = 4.0 pts máximos)
+              </span>
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={syncing}
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50 self-start sm:self-center"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-            <span className="font-bold text-slate-900">
-              {post.autor} · {post.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
-            </span>
-            <div className="flex items-center gap-3">
-              <span>{post.fecha}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const mention = `@${post.autor}: `;
-                  if (!draft.startsWith(mention)) {
-                    onDraftChange(mention + draft);
-                  }
-                  document.getElementById('forum-reply')?.focus();
-                }}
-                className="font-semibold text-[#0F6CBF] hover:underline"
-              >
-                Responder
-              </button>
-            </div>
-          </div>
-          <p className="mt-2.5 text-sm leading-relaxed text-slate-700">{post.mensaje}</p>
-        </article>
-      ))}
-    </div>
-
-    <form
-      onSubmit={onSubmit}
-      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor="forum-reply" className="block text-xs font-semibold text-slate-700">
-          Responder en el foro ({posts.length} mensajes)
-        </label>
-        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-          {draft.length}/1000
-        </span>
+          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+          <span>Actualizar debate</span>
+        </button>
       </div>
-      <textarea
-        id="forum-reply"
-        rows={3}
-        maxLength={1000}
-        value={draft}
-        onChange={(e) => onDraftChange(e.target.value)}
-        placeholder="Comparte tu experiencia, debate con tus compañeros o plantea una duda al profesor..."
-        className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
-      />
-      {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
-      <button
-        type="submit"
-        disabled={!draft.trim()}
-        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+
+      <div className="space-y-3.5">
+        {rootPosts.map((post) => {
+          const replies = repliesByParent.get(post.id) || [];
+          const isInitialPrompt = post.id === 'foro-1' || post.id === 'foro-2';
+          return (
+            <div key={post.id} className="space-y-2.5">
+              <article
+                className={`rounded-xl border p-4 sm:p-5 ${
+                  post.rol === 'profesor'
+                    ? 'border-blue-200 bg-white'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="font-bold text-slate-900">
+                    {post.autor} · {post.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>{post.fecha}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenThreadReply(post.id, post.autor)}
+                      className="font-semibold text-[#0F6CBF] hover:underline"
+                    >
+                      Responder en hilo
+                    </button>
+                    {isProfessor && onDeletePost && !isInitialPrompt && (
+                      confirmDeleteId === post.id ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeletePost(post.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700"
+                          >
+                            Eliminar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600"
+                          >
+                            No
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(post.id)}
+                          className="inline-flex items-center gap-1 text-red-600 hover:underline font-medium"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Moderar</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+                <p className="mt-2.5 text-sm leading-relaxed text-slate-700">{post.mensaje}</p>
+              </article>
+
+              {/* Nested replies under this debate thread */}
+              {replies.length > 0 && (
+                <div className="ml-4 sm:ml-8 border-l-2 border-[#0F6CBF]/25 pl-3.5 sm:pl-4 space-y-2">
+                  {replies.map((reply) => (
+                    <article
+                      key={reply.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 sm:p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                          <CornerDownRight
+                            className="h-3.5 w-3.5 text-[#0F6CBF]"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {reply.autor} ·{' '}
+                            {reply.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
+                          </span>
+                        </span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span>{reply.fecha}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenThreadReply(post.id, reply.autor)}
+                            className="font-semibold text-[#0F6CBF] hover:underline"
+                          >
+                            Responder
+                          </button>
+                          {isProfessor && onDeletePost && (
+                            confirmDeleteId === reply.id ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeletePost(reply.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700"
+                                >
+                                  Eliminar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(reply.id)}
+                                className="inline-flex items-center gap-1 text-red-600 hover:underline font-medium"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Moderar</span>
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                      <p className="mt-2 text-sm leading-relaxed text-slate-700">{reply.mensaje}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {/* Inline threaded reply form */}
+              {replyingToId === post.id && (
+                <form
+                  onSubmit={(e) => {
+                    onSubmit(e, post.id, replyDraft);
+                    setReplyDraft('');
+                    setReplyingToId(null);
+                  }}
+                  className="ml-4 sm:ml-8 rounded-xl border border-[#0F6CBF]/30 bg-white p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0F6CBF]">
+                      Respondiendo en este hilo ({replyDraft.length}/1000)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingToId(null);
+                        setReplyDraft('');
+                      }}
+                      className="text-slate-500 hover:text-slate-800 font-medium"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    autoFocus
+                    value={replyDraft}
+                    onChange={(e) => setReplyDraft(e.target.value)}
+                    placeholder="Escribe tu respuesta directa en este hilo..."
+                    className="w-full rounded-lg border border-slate-300 p-2.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={!replyDraft.trim()}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Enviar respuesta</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <form
+        onSubmit={(e) => onSubmit(e)}
+        className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
       >
-        <Send className="h-4 w-4" aria-hidden="true" />
-        <span>Publicar respuesta</span>
-      </button>
-    </form>
-  </div>
-);
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="forum-reply" className="block text-xs font-semibold text-slate-700">
+            Iniciar nuevo aporte en el foro ({posts.length} mensajes totales)
+          </label>
+          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+            {draft.length}/1000
+          </span>
+        </div>
+        <textarea
+          id="forum-reply"
+          rows={3}
+          maxLength={1000}
+          value={draft}
+          onChange={(e) => onDraftChange(e.target.value)}
+          placeholder="Comparte tu experiencia, debate con tus compañeros o plantea una duda al profesor..."
+          className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
+        />
+        {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
+        <button
+          type="submit"
+          disabled={!draft.trim()}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+        >
+          <Send className="h-4 w-4" aria-hidden="true" />
+          <span>Publicar en el foro</span>
+        </button>
+      </form>
+    </div>
+  );
+};
 
 interface GradesSectionProps {
   user: UserSession;
@@ -2425,6 +2726,7 @@ interface GradesSectionProps {
   labCompleted: boolean;
   submissions: Submission[];
   groupFinalProjects: FinalProjectSubmission[];
+  moodleEvidence: MoodleEvidenceSnapshot;
   syncing?: boolean;
   onRefresh?: () => void;
 }
@@ -2437,6 +2739,7 @@ const GradesSection: React.FC<GradesSectionProps> = ({
   labCompleted,
   submissions,
   groupFinalProjects,
+  moodleEvidence,
   syncing,
   onRefresh,
 }) => {
@@ -2493,6 +2796,20 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     });
   });
 
+  const foroPts =
+    moodleEvidence.mensajesForo >= 2 ? 4 : moodleEvidence.mensajesForo === 1 ? 2.5 : 0;
+  rows.push({
+    actividad: 'Foro de Debate · Participación (Pregunta 4)',
+    estado:
+      moodleEvidence.mensajesForo >= 2
+        ? `${moodleEvidence.mensajesForo} aportes (Máximo alcanzado)`
+        : moodleEvidence.mensajesForo === 1
+        ? '1 aporte publicado (falta 1 para el máximo)'
+        : 'Sin aportes aún',
+    score: moodleEvidence.mensajesForo > 0 ? foroPts : null,
+    max: PREGUNTA4_FORUM_MAX_PTS,
+  });
+
   if (groupFinalProjects.length === 0) {
     rows.push({
       actividad: 'Proyecto Final (100→40 Archivo + Preg. 4 + 60 Exposición Oral)',
@@ -2517,71 +2834,125 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     });
   }
 
-  const validScores = rows.map((r) => r.score).filter((s): s is number => s !== null);
-  const average = validScores.length
-    ? Math.round(validScores.reduce((a, b) => a + b, 0) / validScores.length)
+  const pctRows = rows
+    .filter((r) => r.score !== null && r.max > 0)
+    .map((r) => Math.round(((r.score as number) / r.max) * 100));
+  const average = pctRows.length
+    ? Math.round(pctRows.reduce((a, b) => a + b, 0) / pctRows.length)
     : null;
 
+  const quizPts8 =
+    Math.round(
+      Math.min(1, moodleEvidence.cuestionariosHechos / PREGUNTA4_QUIZ_TOTAL) *
+        ((moodleEvidence.promedioCuestionarios ?? 0) / 100) *
+        8 *
+        10
+    ) / 10;
+  const taskPts8 =
+    Math.round(
+      Math.min(1, moodleEvidence.tareasEntregadas / PREGUNTA4_TASK_TOTAL) *
+        ((moodleEvidence.promedioTareas !== undefined && moodleEvidence.promedioTareas !== null
+          ? moodleEvidence.promedioTareas
+          : 50) /
+          100) *
+        8 *
+        10
+    ) / 10;
+  const preg4Total = calculatePregunta4Base20(moodleEvidence);
+
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <div>
-          <h3 className="text-base font-bold text-slate-900">
-            Resumen de calificaciones · {course.titulo}
-          </h3>
-          <p className="text-xs text-slate-500">
-            Estudiante / Equipo: {submitterName || user.nombre} · Solo lectura (evaluado por el profesor)
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={syncing}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              <span>Actualizar</span>
-            </button>
-          )}
-          <div className="text-right">
-            <p className="text-xs text-slate-500">Promedio acumulado</p>
-            <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
-              {average !== null ? `${average} / 100` : 'Sin notas aún'}
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-[#0F6CBF]">
+              Acumulado en Moodle para la Pregunta 4 del Proyecto Final
+            </h4>
+            <p className="text-xs text-slate-600">
+              Se suman automáticamente tus 6 quizzes (8 pts), 6 tareas (8 pts) y aportes en el foro
+              (4 pts) = <strong>20 puntos del proyecto escrito</strong>.
             </p>
+          </div>
+          <span className="rounded-lg bg-[#0F6CBF] px-3 py-1.5 font-mono text-sm font-bold text-white tabular-nums">
+            {preg4Total} / 20 pts
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
+            <span className="text-slate-500">Quizzes ({moodleEvidence.cuestionariosHechos}/6):</span>{' '}
+            <strong className="font-mono text-slate-900">{quizPts8} / 8.0 pts</strong>
+          </div>
+          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
+            <span className="text-slate-500">Tareas ({moodleEvidence.tareasEntregadas}/6):</span>{' '}
+            <strong className="font-mono text-slate-900">{taskPts8} / 8.0 pts</strong>
+          </div>
+          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
+            <span className="text-slate-500">Foro ({moodleEvidence.mensajesForo} aportes):</span>{' '}
+            <strong className="font-mono text-slate-900">{foroPts.toFixed(1)} / 4.0 pts</strong>
           </div>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-            <tr>
-              <th className="px-5 py-3">Actividad evaluable</th>
-              <th className="px-5 py-3">Estado</th>
-              <th className="px-5 py-3 text-right">Calificación</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {rows.map((r) => (
-              <tr key={r.actividad} className="hover:bg-slate-50">
-                <td className="px-5 py-3.5">
-                  <p className="font-medium text-slate-900">{r.actividad}</p>
-                  {r.retro && (
-                    <p className="mt-1 text-xs text-slate-600">
-                      <strong>Docente:</strong> {r.retro}
-                    </p>
-                  )}
-                </td>
-                <td className="px-5 py-3.5 text-xs text-slate-600">{r.estado}</td>
-                <td className="px-5 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                  {r.score !== null ? `${r.score} / ${r.max}` : '—'}
-                </td>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Resumen de calificaciones · {course.titulo}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Estudiante / Equipo: {submitterName || user.nombre} · Solo lectura (evaluado por el profesor)
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={syncing}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                <span>Actualizar</span>
+              </button>
+            )}
+            <div className="text-right">
+              <p className="text-xs text-slate-500">Promedio acumulado</p>
+              <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
+                {average !== null ? `${average} / 100` : 'Sin notas aún'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="px-5 py-3">Actividad evaluable</th>
+                <th className="px-5 py-3">Estado</th>
+                <th className="px-5 py-3 text-right">Calificación</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {rows.map((r) => (
+                <tr key={r.actividad} className="hover:bg-slate-50">
+                  <td className="px-5 py-3.5">
+                    <p className="font-medium text-slate-900">{r.actividad}</p>
+                    {r.retro && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        <strong>Docente:</strong> {r.retro}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-5 py-3.5 text-xs text-slate-600">{r.estado}</td>
+                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                    {r.score !== null ? `${r.score} / ${r.max}` : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

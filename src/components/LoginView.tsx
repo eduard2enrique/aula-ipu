@@ -368,11 +368,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-6 sm:px-6 lg:py-8">
-        {/* Modern Platform Hero Cover Header */}
+      <main className="flex flex-1 flex-col">
+        {/* Full-Width Modern Teleformación Campus Hero Cover */}
         <section
           aria-label="Portada institucional"
-          className="relative overflow-hidden rounded-2xl border border-[#DEE2E6] bg-[#0B1F3A] min-h-[220px] sm:min-h-[264px] lg:min-h-[296px] flex flex-col justify-end"
+          className="relative w-full overflow-hidden border-b border-[#DEE2E6] bg-[#08172C]"
         >
           {!coverImgError ? (
             <img
@@ -380,7 +380,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               alt={`Fachada real del ${INSTITUTION_NAME}`}
               referrerPolicy="no-referrer"
               onError={() => setCoverImgError(true)}
-              className="absolute inset-0 h-full w-full object-cover object-[center_28%]"
+              className="absolute inset-0 h-full w-full object-cover object-center sm:object-[center_30%]"
             />
           ) : (
             <div
@@ -389,89 +389,141 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             />
           )}
 
-          {/* Measured contrast scrim: strong behind left typography, lighter on right to highlight real school sign */}
+          {/* Measured directional scrim: strong contrast behind left copy, transparent enough on right for real IPU sign */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#08172C]/92 via-[#0B2242]/68 to-[#0B2242]/12"
+            className="absolute inset-0 bg-gradient-to-r from-[#071529]/95 via-[#0A203E]/78 to-[#0A203E]/15"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#061224]/88 via-transparent to-[#08172C]/15"
+            className="absolute inset-0 bg-gradient-to-t from-[#061224]/88 via-transparent to-[#071529]/25"
           />
 
-          <div className="relative z-10 p-5 sm:p-8 lg:px-10 lg:py-9 max-w-3xl">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#FFB870]">
-              Entorno Virtual de Aprendizaje · Moodle IPU
-            </p>
-            <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-[2.2rem] text-balance">
-              Aula Virtual del {INSTITUTION_NAME}
-            </h1>
-            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-100/95 sm:text-sm">
-              Plataforma educativa del <strong>{PROFESSOR_NAME}</strong> para la gestión de
-              clases, cuestionarios evaluativos y entrega de proyectos por equipo.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-200/90 sm:text-xs">
-              <span>12mo Grado · Ciberseguridad</span>
-              <span aria-hidden="true" className="text-[#F98012]">•</span>
-              <span>6 clases ampliadas y guías PDF</span>
-              <span aria-hidden="true" className="text-[#F98012]">•</span>
-              <span>Avance protegido con o sin conexión</span>
+          <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-11 lg:py-14">
+            <div className="max-w-2xl">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFB870]">
+                Plataforma de Teleformación · Moodle IPU
+              </p>
+              <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.5rem] lg:leading-[1.12] text-balance">
+                Aula Virtual del {INSTITUTION_NAME}
+              </h1>
+              <p className="mt-3 max-w-xl text-xs leading-relaxed text-slate-100/95 sm:text-sm">
+                Entorno digital de aprendizaje dirigido por el <strong>{PROFESSOR_NAME}</strong>.
+                Accede a clases interactivas, guías PDF, cuestionarios evaluativos y gestión de
+                proyectos por equipo.
+              </p>
+
+              {/* Quiet architectural teleformación metrics along top hairline rule */}
+              <div className="mt-6 grid grid-cols-3 gap-4 border-t border-white/15 pt-4 max-w-xl">
+                <div>
+                  <p className="font-display text-sm font-bold text-white sm:text-base">
+                    6 Clases
+                  </p>
+                  <p className="text-[11px] text-slate-300">Curso Ciberseguridad</p>
+                </div>
+                <div>
+                  <p className="font-display text-sm font-bold text-white sm:text-base">
+                    Evaluación Real
+                  </p>
+                  <p className="text-[11px] text-slate-300">Quizzes, Tareas y Foro</p>
+                </div>
+                <div>
+                  <p className="font-display text-sm font-bold text-white sm:text-base">
+                    Modo Offline
+                  </p>
+                  <p className="text-[11px] text-slate-300">Sincronización segura</p>
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
-        <div className="mt-6 grid w-full grid-cols-1 gap-6 lg:mt-8 lg:grid-cols-12 lg:items-start">
-          {/* Left Institutional Summary */}
-          <section className="order-2 lg:order-1 lg:col-span-6 space-y-4">
-            <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#1D2125]">
-                  Cómo ingresar con tu equipo
+        {/* Teleformación Workspace: Academic Overview + Access Card */}
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9">
+          <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            {/* Left Teleformación Hub */}
+            <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
+              <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                    Ecosistema Académico
+                  </p>
+                  <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                    Oferta formativa y dinámica del aula
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#495057]">
+                    Organización modular diseñada para trabajar en equipo desde cualquier teléfono o
+                    computadora dentro y fuera del centro.
+                  </p>
+                </div>
+
+                {/* Grade Offerings */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                      <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                      <span>12mo Grado Activo</span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
+                      Ciberseguridad · 6 clases ampliadas, guías PDF, quizzes evaluados y Proyecto
+                      Final.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                      <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
+                      <span>10mo y 11no Grado</span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
+                      Estructura preparada para sumar nuevas asignaturas y grupos en próximas etapas.
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3-Step Teleformación Workflow */}
+                <div className="border-t border-[#DEE2E6] pt-4 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#6A737B]">
+                    Cómo funciona la plataforma
+                  </h3>
+                  <ol className="space-y-2.5 text-xs text-[#495057]">
+                    <li className="flex items-start gap-3">
+                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">01</span>
+                      <span>
+                        <strong className="text-[#1D2125]">Identifica tu equipo:</strong> elige tu
+                        grado, grupo, equipo e integrantes con la clave entregada en clase.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-3">
+                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">02</span>
+                      <span>
+                        <strong className="text-[#1D2125]">Estudia y debate:</strong> consulta las
+                        clases y guías PDF, y participa en el foro compartido del curso.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-3">
+                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">03</span>
+                      <span>
+                        <strong className="text-[#1D2125]">Acumula tu evaluación:</strong> los
+                        quizzes, tareas y aportes al foro suman automáticamente hasta 20 puntos en
+                        la Pregunta 4 del Proyecto Final.
+                      </span>
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            {/* Right Login Card */}
+            <section className="order-1 lg:order-2 lg:col-span-6">
+              <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-7">
+                <h2 className="font-display text-xl font-bold text-[#1D2125]">
+                  {mode === 'estudiante' ? 'Acceso Estudiantil' : 'Acceso Administrativo'}
                 </h2>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#495057]">
-                  Elige tu <strong>grado escolar (10mo, 11no o 12mo)</strong> y registra tu{' '}
-                  <strong>grupo, equipo, jefe de equipo e integrantes</strong> para acceder al curso
-                  activo, responder cuestionarios evaluativos y entregar tareas desde el teléfono.
+                <p className="mt-1 text-xs text-[#6A737B]">
+                  {mode === 'estudiante'
+                    ? 'Identifica a tu grado, grupo y equipo de trabajo antes de iniciar'
+                    : 'Autenticación protegida con tu hoja de Google Sheets'}
                 </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                    <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                    <span>12mo Grado Activo</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                    Ciberseguridad · 6 clases ampliadas, guías PDF, quizzes con puntuación real y
-                    Proyecto Final.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                    <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
-                    <span>10mo y 11no Grado</span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                    Estructura lista para sumar nuevos cursos y grupos en próximas etapas.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Right Login Card */}
-          <section className="order-1 lg:order-2 lg:col-span-6">
-            <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-7">
-              <h2 className="font-display text-xl font-bold text-[#1D2125]">
-                {mode === 'estudiante'
-                  ? `Acceso Estudiantil (${gradeLevel})`
-                  : 'Acceso Administrativo'}
-              </h2>
-              <p className="mt-1 text-xs text-[#6A737B]">
-                {mode === 'estudiante'
-                  ? 'Identifica a tu grupo y equipo de trabajo antes de iniciar las actividades'
-                  : 'Autenticación protegida con tu hoja de Google Sheets'}
-              </p>
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {mode === 'estudiante' ? (
@@ -750,8 +802,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   </div>
                 )}
               </div>
-            </div>
-          </section>
+              </div>
+            </section>
+          </div>
         </div>
       </main>
 

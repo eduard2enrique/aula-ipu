@@ -1561,6 +1561,7 @@ function responderParametros(p) {
         case 'getEntregas':              r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
         case 'calificarEntrega':         r = calificarEntrega(p); break;
         case 'publicarForo':             r = publicarForo(p); break;
+        case 'eliminarForo':             r = eliminarForo(p); break;
         case 'crearEstudiante':          r = crearEstudiante(p); break;
         case 'getUsuarios':              r = getUsuarios(p); break;
         case 'cambiarClave':             r = cambiarClave(p); break;
@@ -1969,6 +1970,28 @@ function publicarForo(p) {
     mensaje: mensaje
   });
   return { ok: true, id: id };
+}
+
+function eliminarForo(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede moderar el foro.' };
+  }
+  const postId = String(p.postId || '').trim();
+  if (!postId) return { ok: false, error: 'Falta el id del mensaje a eliminar.' };
+  const h = ss().getSheetByName('foro');
+  if (!h) return { ok: true };
+  const valores = h.getDataRange().getValues();
+  if (valores.length <= 1) return { ok: true };
+  const cab = valores[0];
+  const idxId = cab.indexOf('id');
+  if (idxId < 0) return { ok: false, error: 'Columna id no encontrada en foro.' };
+  for (let i = valores.length - 1; i >= 1; i--) {
+    if (String(valores[i][idxId]) === postId) {
+      h.deleteRow(i + 1);
+      return { ok: true, postId: postId };
+    }
+  }
+  return { ok: true, postId: postId };
 }
 
 function crearEstudiante(p) {

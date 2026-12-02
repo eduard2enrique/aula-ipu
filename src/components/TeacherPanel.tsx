@@ -827,7 +827,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   10
               ) / 10
             : 0;
-        const foroPts4 = totalForumMsgs >= 2 ? 4 : totalForumMsgs === 1 ? 3 : 0;
+        const foroPts4 = totalForumMsgs >= 2 ? 4 : totalForumMsgs === 1 ? 2.5 : 0;
 
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,

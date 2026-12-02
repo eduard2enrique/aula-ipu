@@ -508,6 +508,19 @@ export async function fetchSubmissionsFromSheets(
   return res.data.entregas as RemoteSubmissionRow[];
 }
 
+export async function deleteForumPostFromSheets(
+  postId: string,
+  token?: string
+): Promise<boolean> {
+  const cleanId = postId.startsWith('remote-') ? postId.slice(7) : postId;
+  const res = await tryExtendedAction({
+    accion: 'eliminarForo',
+    postId: cleanId,
+    token,
+  });
+  return res.synced;
+}
+
 export interface RemoteForumRow {
   id: string | number;
   curso_id: string | number;

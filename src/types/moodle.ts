@@ -90,6 +90,7 @@ export interface ForumPost {
   rol: UserRole;
   fecha: string;
   mensaje: string;
+  parentId?: string;
 }
 
 export interface Participant {
