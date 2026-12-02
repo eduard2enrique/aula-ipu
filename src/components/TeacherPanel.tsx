@@ -34,6 +34,7 @@ import {
   FileSearch,
   BookOpen,
   AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
@@ -83,6 +84,7 @@ import type {
   QuizAttempt,
   QuizQuestion,
   Submission,
+  TeamSessionRecord,
   UploadControlConfig,
   UserSession,
 } from '../types/moodle';
@@ -94,6 +96,7 @@ interface TeacherPanelProps {
   quizAttempts: Record<string, QuizAttempt>;
   forumPosts: ForumPost[];
   finalProjects: FinalProjectSubmission[];
+  teamRegistry?: TeamSessionRecord[];
   uploadConfig: UploadControlConfig;
   onSaveUploadConfig: (config: UploadControlConfig) => void;
   onDeleteFinalProject: (proyectoId: string) => void;
@@ -119,6 +122,10 @@ interface TeacherPanelProps {
     teacherFeedback: string,
     questionScores?: Record<string, number>
   ) => void;
+  onResetTeamProgress?: (
+    grupo: string,
+    equipo: string
+  ) => Promise<{ ok: boolean; deletedSubmissions?: number; error?: string }>;
   onGradeFinalProject: (
     proyectoId: string,
     notaTeoria: number,
@@ -168,16 +175,16 @@ function syncTeoriaIntoClave(
   targetTeoria40: number
 ): ProjectRubricCriterion[] {
   const factor = Math.max(0, Math.min(1, targetTeoria40 / 40));
-  const estructuraVal = Math.round(10 * factor * 10) / 10;
-  const contenidoVal = Math.round(22 * factor * 10) / 10;
+  const estructuraVal = Math.round(12 * factor * 10) / 10;
+  const contenidoVal = Math.round(16 * factor * 10) / 10;
   const anexosVal = Math.max(
     0,
     Math.round((targetTeoria40 - estructuraVal - contenidoVal) * 10) / 10
   );
   return claveList.map((c) => {
-    if (c.id === 'estructura') return { ...c, maxPuntos: 10, obtenidos: estructuraVal };
-    if (c.id === 'contenido') return { ...c, maxPuntos: 22, obtenidos: contenidoVal };
-    if (c.id === 'anexos') return { ...c, maxPuntos: 8, obtenidos: anexosVal };
+    if (c.id === 'estructura') return { ...c, maxPuntos: 12, obtenidos: estructuraVal };
+    if (c.id === 'contenido') return { ...c, maxPuntos: 16, obtenidos: contenidoVal };
+    if (c.id === 'anexos') return { ...c, maxPuntos: 12, obtenidos: anexosVal };
     return c;
   });
 }
@@ -350,6 +357,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   quizAttempts,
   forumPosts,
   finalProjects,
+  teamRegistry = [],
   uploadConfig,
   onSaveUploadConfig,
   onDeleteFinalProject,
@@ -361,6 +369,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   onAddQuizQuestion,
   onGradeSubmission,
   onModerateQuizAttempt,
+  onResetTeamProgress,
   onGradeFinalProject,
   onSyncFromSheets,
 }) => {
@@ -413,6 +422,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   // Grading state (LMS tap-to-evaluate for Teams, Tasks & Quizzes)
   const [entregasSubTab, setEntregasSubTab] = useState<'equipos' | 'tareas' | 'quizzes'>('equipos');
   const [entregasGroupFilter, setEntregasGroupFilter] = useState<string>('todos');
+  const [confirmResetTeamKey, setConfirmResetTeamKey] = useState<string | null>(null);
+  const [resettingTeamKey, setResettingTeamKey] = useState<string | null>(null);
   const [gradeFilter, setGradeFilter] = useState<'pendientes' | 'calificadas' | 'todas'>(
     'pendientes'
   );
@@ -545,7 +556,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         usuario: g,
         rol: 'estudiante',
       })),
-      { id: 'def-1', nombre: 'Prof. Eduardo Sanamé Durán', usuario: 'profesor', rol: 'profesor' },
+      { id: 'def-1', nombre: 'Prof. Eduardo Sanamé Durán', usuario: 'enrique', rol: 'profesor' },
     ];
     if (remoteUsers.length === 0) return defaults;
     const seen = new Set(remoteUsers.map((u) => u.usuario.trim().toLowerCase()));
@@ -590,6 +601,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         attempt: QuizAttempt;
         estado: Submission['estado'];
         responsable?: string;
+        integrantes?: string;
       }
     >();
 
@@ -597,13 +609,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const lessonId = String(s.tarea_id).replace(/^quiz-/, '');
       let parsed: {
         score?: number;
+        effectiveScore?: number;
+        penalizedPoints?: number;
         total?: number;
+        attemptNumber?: number;
+        locked?: boolean;
         pct?: number;
         fecha?: string;
         answers?: Record<string, number>;
+        questionScores?: Record<string, number>;
+        firstAttemptWrongIds?: string[];
         responsable?: string;
+        integrantes?: string;
       } = {};
-      if (s.texto.startsWith('QUIZ_V1:')) {
+      if (s.texto.startsWith('QUIZ_V2:')) {
+        try {
+          parsed = JSON.parse(s.texto.slice('QUIZ_V2:'.length));
+        } catch {
+          parsed = {};
+        }
+      } else if (s.texto.startsWith('QUIZ_V1:')) {
         try {
           parsed = JSON.parse(s.texto.slice('QUIZ_V1:'.length));
         } catch {
@@ -615,9 +640,15 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const attempt: QuizAttempt = {
         lessonId,
         score: parsed.score ?? 0,
+        effectiveScore: parsed.effectiveScore ?? parsed.score ?? 0,
+        penalizedPoints: parsed.penalizedPoints ?? 0,
         total: parsed.total ?? 1,
+        attemptNumber: parsed.attemptNumber ?? 1,
+        locked: parsed.locked ?? false,
         fecha: parsed.fecha || s.fecha,
         answers: parsed.answers || {},
+        questionScores: parsed.questionScores,
+        firstAttemptWrongIds: parsed.firstAttemptWrongIds,
         ...(s.estado === 'Calificado' && s.puntos !== undefined
           ? {
               teacherScore: Number(s.puntos),
@@ -634,6 +665,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         attempt,
         estado: s.estado,
         responsable: parsed.responsable,
+        integrantes: parsed.integrantes,
       });
     });
 
@@ -658,6 +690,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       grupo: string;
       equipo: string;
       responsable?: string;
+      integrantes?: string;
       tasksMap: Map<string, Submission>;
       quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
       forumCount: number;
@@ -682,6 +715,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       return cur;
     };
 
+    teamRegistry.forEach((tr) => {
+      const { grupo, equipo } = parseGroupTeam(`${tr.grupo} · ${tr.equipo}`);
+      const entry = ensureEntry(
+        grupo === 'Sin grupo' ? tr.grupo : grupo,
+        equipo === 'Sin equipo' ? tr.equipo : equipo
+      );
+      if (tr.jefeEquipo) entry.responsable = tr.jefeEquipo;
+      if (tr.integrantes) entry.integrantes = tr.integrantes;
+    });
+
     taskSubmissions.forEach((s) => {
       const { grupo, equipo } = parseGroupTeam(s.estudiante_nombre);
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
@@ -704,6 +747,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (q.responsable && !entry.responsable) {
         entry.responsable = q.responsable;
       }
+      if (q.integrantes && !entry.integrantes) {
+        entry.integrantes = q.integrantes;
+      }
     });
 
     forumPosts.forEach((fp) => {
@@ -723,6 +769,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (fp.subido_por && !entry.responsable) {
         entry.responsable = fp.subido_por;
       }
+      if (fp.integrantes && !entry.integrantes) {
+        entry.integrantes = fp.integrantes;
+      }
     });
 
     return Array.from(map.values())
@@ -736,13 +785,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           : null;
 
         const quizzesArr = Array.from(entry.quizzesMap.values());
-        const quizScores = quizzesArr.map((q) =>
-          q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
+        const quizScores = quizzesArr.map((q) => {
+          const eff = q.attempt.effectiveScore ?? q.attempt.score;
+          return q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
             ? q.attempt.teacherScore
             : q.attempt.total > 0
-            ? Math.round((q.attempt.score / q.attempt.total) * 100)
-            : 0
-        );
+            ? Math.round((eff / q.attempt.total) * 100)
+            : 0;
+        });
         const quizzesAvg = quizScores.length
           ? Math.round(quizScores.reduce((a, b) => a + b, 0) / quizScores.length)
           : null;
@@ -752,31 +802,53 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           entry.project?.evidencia_moodle.mensajesForo ?? 0
         );
 
+        const quizzesCount = Math.max(
+          quizzesArr.length,
+          entry.project?.evidencia_moodle.cuestionariosHechos ?? 0
+        );
+        const tasksCount = Math.max(
+          tasksArr.length,
+          entry.project?.evidencia_moodle.tareasEntregadas ?? 0
+        );
+        const effQuizzesAvg = quizzesAvg ?? entry.project?.evidencia_moodle.promedioCuestionarios ?? null;
+        const effTareasAvg = tareasAvg ?? entry.project?.evidencia_moodle.promedioTareas ?? null;
+
+        const quizzesPts8 =
+          quizzesCount > 0 && effQuizzesAvg !== null
+            ? Math.round((Math.min(5, quizzesCount) / 5) * (effQuizzesAvg / 100) * 8 * 10) / 10
+            : 0;
+        const tareasPts8 =
+          tasksCount > 0
+            ? Math.round(
+                (Math.min(5, tasksCount) / 5) *
+                  ((effTareasAvg !== null ? effTareasAvg : 75) / 100) *
+                  8 *
+                  10
+              ) / 10
+            : 0;
+        const foroPts4 = totalForumMsgs >= 2 ? 4 : totalForumMsgs === 1 ? 3 : 0;
+
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
-          totalClases: entry.project?.evidencia_moodle.totalClases ?? 4,
-          cuestionariosHechos: Math.max(
-            quizzesArr.length,
-            entry.project?.evidencia_moodle.cuestionariosHechos ?? 0
-          ),
-          promedioCuestionarios:
-            quizzesAvg ?? entry.project?.evidencia_moodle.promedioCuestionarios ?? null,
+          totalClases: entry.project?.evidencia_moodle.totalClases ?? 5,
+          cuestionariosHechos: quizzesCount,
+          promedioCuestionarios: effQuizzesAvg,
           laboratorioPhishing: entry.project?.evidencia_moodle.laboratorioPhishing ?? false,
           mensajesForo: totalForumMsgs,
-          tareasEntregadas: Math.max(
-            tasksArr.length,
-            entry.project?.evidencia_moodle.tareasEntregadas ?? 0
-          ),
-          promedioTareas: tareasAvg ?? entry.project?.evidencia_moodle.promedioTareas ?? null,
+          tareasEntregadas: tasksCount,
+          promedioTareas: effTareasAvg,
         });
 
         return {
           ...entry,
           forumTotal: totalForumMsgs,
-          tasksCount: tasksArr.length,
+          tasksCount,
           tareasAvg,
-          quizzesCount: quizzesArr.length,
+          quizzesCount,
           quizzesAvg,
+          quizzesPts8,
+          tareasPts8,
+          foroPts4,
           preg4Base20: livePreg4,
         };
       })
@@ -790,7 +862,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         const gCmp = a.grupo.localeCompare(b.grupo);
         return gCmp !== 0 ? gCmp : a.equipo.localeCompare(b.equipo);
       });
-  }, [taskSubmissions, remoteQuizSubmissions, forumPosts, finalProjects, entregasGroupFilter]);
+  }, [
+    teamRegistry,
+    taskSubmissions,
+    remoteQuizSubmissions,
+    forumPosts,
+    finalProjects,
+    entregasGroupFilter,
+  ]);
 
   const gradingStats = useMemo(() => {
     const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
@@ -798,20 +877,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     const avg = graded.length
       ? Math.round(graded.reduce((acc, s) => acc + (s.puntos || 0), 0) / graded.length)
       : null;
-    const remoteVals = remoteQuizSubmissions.map((q) =>
-      q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
+    const remoteVals = remoteQuizSubmissions.map((q) => {
+      const eff = q.attempt.effectiveScore ?? q.attempt.score;
+      return q.attempt.gradedByTeacher && q.attempt.teacherScore !== undefined
         ? q.attempt.teacherScore
         : q.attempt.total > 0
-        ? Math.round((q.attempt.score / q.attempt.total) * 100)
-        : 0
-    );
-    const localVals = Object.values(quizAttempts).map((att) =>
-      att.gradedByTeacher && att.teacherScore !== undefined
+        ? Math.round((eff / q.attempt.total) * 100)
+        : 0;
+    });
+    const localVals = Object.values(quizAttempts).map((att) => {
+      const eff = att.effectiveScore ?? att.score;
+      return att.gradedByTeacher && att.teacherScore !== undefined
         ? att.teacherScore
         : att.total > 0
-        ? Math.round((att.score / att.total) * 100)
-        : 0
-    );
+        ? Math.round((eff / att.total) * 100)
+        : 0;
+    });
     const quizVals = remoteVals.length > 0 ? remoteVals : localVals;
     const quizzesAvg = quizVals.length
       ? Math.round(quizVals.reduce((a, b) => a + b, 0) / quizVals.length)
@@ -828,7 +909,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         ? Math.round(
             (calculatePregunta4Base20({
               clasesCompletadas: quizVals.length,
-              totalClases: 4,
+              totalClases: 5,
               cuestionariosHechos: quizVals.length,
               promedioCuestionarios: quizzesAvg,
               laboratorioPhishing: false,
@@ -926,7 +1007,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         setPatternErrors((prev) => ({
           ...prev,
           [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.1 en la pestaña Servidor (o usa "Comparar local" en la ficha).'
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.2 en la pestaña Servidor (o usa "Comparar local" en la ficha).'
             : remote.error || 'No se pudo leer el archivo desde Google Drive.',
         }));
         return;
@@ -983,7 +1064,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       } else {
         setErrorMsg(
           res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.1 en Apps Script para sincronizar la entrega.'
+            'Guardado localmente. Actualiza Code.gs v2.2 en Apps Script para sincronizar la entrega.'
         );
       }
     } catch {
@@ -1977,93 +2058,229 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="space-y-4">
               {teamScoreboard.length === 0 ? (
                 <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo resuelva un quiz, participe en el foro, envíe una tarea o suba su proyecto desde su teléfono, aparecerá aquí agrupado por grupo.
+                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo inicie sesión con su Jefe de Equipo e Integrantes, resuelva un quiz, participe en el foro, envíe una tarea o suba su proyecto, aparecerá aquí acumulado en vivo.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {teamScoreboard.map((team) => (
-                    <div
-                      key={team.key}
-                      className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                            <h3 className="text-sm font-bold text-slate-900">
-                              {team.grupo} · {team.equipo}
-                            </h3>
-                          </div>
-                          {team.responsable && (
-                            <p className="mt-0.5 text-[11px] text-slate-500">
-                              Responsable / Integrantes: {team.responsable}
-                            </p>
-                          )}
-                        </div>
-                        <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
-                          Preg. 4: {team.preg4Base20}/20
-                        </span>
+                <>
+                  {/* Tabla Acumulada en Vivo por Grupo y Equipo */}
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Tabla Acumulada en Vivo por Grupo y Equipo
+                        </h3>
+                        <p className="text-[11px] text-slate-600">
+                          Pregunta 4 (20 pts) = 5 Quizzes × 1.6 (8 pts) + 5 Tareas × 1.6 (8 pts) + Foro (4 pts). Solo tú puedes reiniciar el avance de un equipo.
+                        </p>
                       </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                          <p className="text-[11px] text-slate-500">Quizzes</p>
-                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                            {team.quizzesCount}/4{' '}
-                            <span className="text-[11px] font-normal text-slate-600">
-                              {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
-                            </span>
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                          <p className="text-[11px] text-slate-500">Tareas</p>
-                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                            {team.tasksCount}/5{' '}
-                            <span className="text-[11px] font-normal text-slate-600">
-                              {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
-                            </span>
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                          <p className="text-[11px] text-slate-500">Foro</p>
-                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                            {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                          <p className="text-[11px] text-slate-500">Proyecto</p>
-                          <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                            {team.project
-                              ? team.project.estado === 'Calificado'
-                                ? `${team.project.nota_total ?? 0}/100`
-                                : 'Subido'
-                              : 'Pendiente'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {team.project && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
-                          <span className="truncate text-slate-700">
-                            {team.project.estado === 'Calificado'
-                              ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
-                              : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProjectGroupFilter(team.grupo);
-                              setSection('proyectos');
-                            }}
-                            className="font-bold text-[#0F6CBF] hover:underline shrink-0"
-                          >
-                            Ir al proyecto →
-                          </button>
-                        </div>
-                      )}
+                      <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                        {teamScoreboard.length} equipo(s)
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
+                          <tr>
+                            <th className="px-3 py-2.5">Grupo · Equipo</th>
+                            <th className="px-3 py-2.5">Jefe de Equipo</th>
+                            <th className="px-3 py-2.5">Integrantes</th>
+                            <th className="px-3 py-2.5 tabular-nums">Quizzes (/8)</th>
+                            <th className="px-3 py-2.5 tabular-nums">Tareas (/8)</th>
+                            <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
+                            <th className="px-3 py-2.5 tabular-nums">Preg. 4 (/20)</th>
+                            <th className="px-3 py-2.5 tabular-nums">Proyecto (/100)</th>
+                            <th className="px-3 py-2.5 text-right">Acción docente</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {teamScoreboard.map((team) => {
+                            const isConfirmingReset = confirmResetTeamKey === team.key;
+                            const isResetting = resettingTeamKey === team.key;
+                            return (
+                              <tr key={`row-${team.key}`} className="hover:bg-slate-50/60">
+                                <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                                  {team.grupo} · {team.equipo}
+                                </td>
+                                <td className="px-3 py-2.5 text-slate-800">
+                                  {team.responsable || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 text-[11px] text-slate-600 max-w-[220px]">
+                                  {team.integrantes || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                  <strong>{team.quizzesPts8}</strong>/8{' '}
+                                  <span className="text-[10px] text-slate-500">
+                                    ({team.quizzesCount}/5)
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                  <strong>{team.tareasPts8}</strong>/8{' '}
+                                  <span className="text-[10px] text-slate-500">
+                                    ({team.tasksCount}/5)
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                  <strong>{team.foroPts4}</strong>/4
+                                </td>
+                                <td className="px-3 py-2.5 font-mono font-bold text-[#0F6CBF] tabular-nums whitespace-nowrap">
+                                  {team.preg4Base20}/20
+                                </td>
+                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                  {team.project
+                                    ? team.project.estado === 'Calificado'
+                                      ? `${team.project.nota_total ?? 0}/100`
+                                      : 'Subido'
+                                    : '—'}
+                                </td>
+                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                  {onResetTeamProgress &&
+                                    (isConfirmingReset ? (
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={isResetting}
+                                          onClick={async () => {
+                                            clearFeedback();
+                                            setResettingTeamKey(team.key);
+                                            const res = await onResetTeamProgress(
+                                              team.grupo,
+                                              team.equipo
+                                            );
+                                            setResettingTeamKey(null);
+                                            setConfirmResetTeamKey(null);
+                                            if (res.ok) {
+                                              setStatusMsg(
+                                                `Avance reiniciado para ${team.grupo} · ${team.equipo}. Ya pueden volver a realizar sus cuestionarios y tareas.`
+                                              );
+                                            } else {
+                                              setErrorMsg(
+                                                res.error ||
+                                                  'No se pudo reiniciar en el servidor (verifica Code.gs v2.2); avance local limpiado.'
+                                              );
+                                            }
+                                          }}
+                                          className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                                        >
+                                          {isResetting ? '...' : 'Confirmar'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmResetTeamKey(null)}
+                                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600"
+                                        >
+                                          No
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmResetTeamKey(team.key)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                      >
+                                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                        <span>Reiniciar avance</span>
+                                      </button>
+                                    ))}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Tarjetas detalladas por equipo */}
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {teamScoreboard.map((team) => (
+                      <div
+                        key={team.key}
+                        className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                              <h3 className="text-sm font-bold text-slate-900">
+                                {team.grupo} · {team.equipo}
+                              </h3>
+                            </div>
+                            {team.responsable && (
+                              <p className="mt-0.5 text-[11px] text-slate-600">
+                                <strong>Jefe:</strong> {team.responsable}
+                              </p>
+                            )}
+                            {team.integrantes && (
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                <strong>Integrantes:</strong> {team.integrantes}
+                              </p>
+                            )}
+                          </div>
+                          <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
+                            Preg. 4: {team.preg4Base20}/20
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                            <p className="text-[11px] text-slate-500">Quizzes (8 pts)</p>
+                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                              {team.quizzesCount}/5{' '}
+                              <span className="text-[11px] font-normal text-slate-600">
+                                {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                            <p className="text-[11px] text-slate-500">Tareas (8 pts)</p>
+                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                              {team.tasksCount}/5{' '}
+                              <span className="text-[11px] font-normal text-slate-600">
+                                {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                            <p className="text-[11px] text-slate-500">Foro (4 pts)</p>
+                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                              {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                            <p className="text-[11px] text-slate-500">Proyecto</p>
+                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                              {team.project
+                                ? team.project.estado === 'Calificado'
+                                  ? `${team.project.nota_total ?? 0}/100`
+                                  : 'Subido'
+                                : 'Pendiente'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {team.project && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
+                            <span className="truncate text-slate-700">
+                              {team.project.estado === 'Calificado'
+                                ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
+                                : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProjectGroupFilter(team.grupo);
+                                setSection('proyectos');
+                              }}
+                              className="font-bold text-[#0F6CBF] hover:underline shrink-0"
+                            >
+                              Ir al proyecto →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -2499,8 +2716,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       }
                     });
 
+                    const eff = attempt.effectiveScore ?? attempt.score;
                     const autoPct =
-                      attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
+                      attempt.total > 0 ? Math.round((eff / attempt.total) * 100) : 0;
                     const currentScores = savedEdit?.questionScores || initialScores;
                     const currentTotalStr =
                       savedEdit?.totalOverride ??
@@ -2553,8 +2771,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               {matchedLesson?.titulo || `Cuestionario (${lessonId})`}
                             </h3>
                             <p className="mt-0.5 text-xs text-slate-500">
-                              Propuesta automática del sistema: <strong>{autoPct}/100</strong> (
-                              {attempt.score}/{attempt.total} correctas) · {attempt.fecha}
+                              Nota sistema: <strong>{autoPct}/100</strong> ({eff}/{attempt.total} pts
+                              {attempt.penalizedPoints ? ` · penalización -${attempt.penalizedPoints} pts` : ''}) · Intento {attempt.attemptNumber ?? 1}/2 · {attempt.fecha}
                             </p>
                           </div>
                           <span
@@ -3386,12 +3604,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 const nextParams: Record<string, number> = {
                   portada: hasEquipoInfo ? (memberCount >= 2 ? 10 : 8) : 6,
                   introduccion: 9,
-                  preg1: 14,
-                  preg2: 14,
-                  preg3: 14,
+                  preg1: 12,
+                  preg2: 13,
+                  preg3: 12,
                   preg4: autoPreg4Base20,
                   conclusiones: (proj.comentario || '').trim() ? 10 : 9,
-                  anexos: autoPreg4Base20 >= 12 ? 5 : 4,
+                  anexos: autoPreg4Base20 >= 12 ? 9 : 7,
                 };
                 const nextBase100 =
                   Math.round(Object.values(nextParams).reduce((a, b) => a + b, 0) * 10) / 10;
@@ -4551,7 +4769,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           </div>
 
-          {/* Hide / Show "Soy Profesor" Button Card */}
+          {/* Camouflaged Admin Access Info Card */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-2.5">
@@ -4562,25 +4780,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 )}
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Ocultar botón «Soy Profesor» para estudiantes
+                    Acceso administrativo camuflajeado (2 toques)
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                    Si lo ocultas, en la pantalla inicial de tus estudiantes aparecerá{' '}
-                    <strong>únicamente Acceso Estudiantil</strong>. Para entrar tú como profesor en
-                    cualquier dispositivo, abre tu enlace privado (<code>?docente=1</code>) o toca{' '}
-                    <strong>5 veces seguidas el título «IPU Antonio López Fernández»</strong> arriba a la izquierda.
+                    En la pantalla inicial ya se ocultó la pestaña visible «Soy Profesor» y no se muestra usuario por defecto. Para entrar como administrador en cualquier teléfono, toca{' '}
+                    <strong>2 veces seguidas el ícono discreto en la esquina superior derecha</strong> o abre tu enlace privado (<code>?docente=1</code>).
                   </p>
                 </div>
               </div>
 
-              <span
-                className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${
-                  teacherBtnVisible
-                    ? 'bg-blue-50 text-[#0F6CBF] border border-blue-200'
-                    : 'bg-orange-50 text-[#C85A00] border border-orange-200'
-                }`}
-              >
-                {teacherBtnVisible ? 'Visible en inicio' : 'Oculto para estudiantes'}
+              <span className="inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap bg-orange-50 text-[#C85A00] border border-orange-200">
+                Camuflado (2 toques)
               </span>
             </div>
 
@@ -4601,40 +4811,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   if (res.ok) {
                     setTeacherBtnVisible(nextVisible);
                     setStatusMsg(
-                      nextVisible
-                        ? 'Botón «Soy Profesor» visible nuevamente en la pantalla de inicio.'
-                        : 'Botón «Soy Profesor» ocultado para estudiantes en el servidor. Usa 5 toques en el título o ?docente=1 para entrar.'
+                      'Preferencia guardada. El acceso administrativo permanece camuflado en la esquina superior derecha (2 toques).'
                     );
                   } else if (res.unsupportedAction) {
                     setTeacherBtnVisible(nextVisible);
-                    setStatusMsg(
-                      'Guardado en este dispositivo. Actualiza Code.gs v2.0 en Apps Script para ocultarlo en todos los teléfonos de tus estudiantes.'
-                    );
+                    setStatusMsg('Guardado en este dispositivo.');
                   } else {
                     setErrorMsg(
                       res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.0.'
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.2.'
                     );
                   }
                 }}
-                className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
-                  teacherBtnVisible
-                    ? 'bg-[#F98012] hover:bg-[#DC6D08]'
-                    : 'bg-[#0F6CBF] hover:bg-[#0B5699]'
-                }`}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
               >
                 {togglingTeacherBtn ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
-                ) : teacherBtnVisible ? (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>
-                  {teacherBtnVisible
-                    ? 'Ocultar «Soy Profesor» a estudiantes'
-                    : 'Volver a mostrar «Soy Profesor»'}
-                </span>
+                <span>Sincronizar preferencia en servidor</span>
               </button>
 
               <button
@@ -4803,7 +4999,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               onSubmit={async (e) => {
                 e.preventDefault();
                 clearFeedback();
-                const isProfTarget = targetUserLogin.trim().toLowerCase() === 'profesor';
+                const targetAccount = manageableAccounts.find(
+                  (a) => a.usuario.trim().toLowerCase() === targetUserLogin.trim().toLowerCase()
+                );
+                const isProfTarget =
+                  targetAccount?.rol === 'profesor' ||
+                  targetUserLogin.trim().toLowerCase() === 'enrique' ||
+                  targetUserLogin.trim().toLowerCase() === 'profesor';
                 const minLen = isProfTarget ? 8 : 6;
                 if (newUserPass.trim().length < minLen) {
                   setErrorMsg(
@@ -4842,7 +5044,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v1.9 en Apps Script para aplicarla en el servidor.`
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.2 en Apps Script para aplicarla en el servidor.`
                   );
                 } else {
                   setErrorMsg(
@@ -4879,7 +5081,15 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   htmlFor="user-new-pass"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  Nueva contraseña (mín. {targetUserLogin.toLowerCase() === 'profesor' ? 8 : 6} car.)
+                  Nueva contraseña (mín.{' '}
+                  {manageableAccounts.find(
+                    (a) => a.usuario.trim().toLowerCase() === targetUserLogin.trim().toLowerCase()
+                  )?.rol === 'profesor' ||
+                  targetUserLogin.toLowerCase() === 'enrique' ||
+                  targetUserLogin.toLowerCase() === 'profesor'
+                    ? 8
+                    : 6}{' '}
+                  car.)
                 </label>
                 <input
                   id="user-new-pass"
@@ -4989,10 +5199,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.1)
+                  Código Apps Script blindado (Code.gs v2.2)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye análisis comparativo de archivos en Drive contra el patrón, ocultar «Soy Profesor», gestión de usuarios/claves, Interruptor Maestro, tokens duraderos y subida segura. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye registro en vivo de equipos (<code>equipos_registro</code>), reinicio docente de avance, autocalificación de tareas, tokens dinámicos para tu usuario (ej. <code>enrique</code>), análisis en Drive contra el patrón e Interruptor Maestro. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button

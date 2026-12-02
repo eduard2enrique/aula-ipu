@@ -25,6 +25,7 @@ import {
   APP_VERSION,
   calculatePregunta4Base20,
   CYBERSECURITY_COURSE,
+  evaluateTaskAutoScore,
   INITIAL_FORUM_POSTS,
   INITIAL_PARTICIPANTS,
   INITIAL_SUBMISSIONS,
@@ -36,7 +37,10 @@ import {
   fetchCoursesFromSheets,
   fetchFinalProjectsFromSheets,
   fetchSubmissionsFromSheets,
+  fetchTeamRegistryFromSheets,
   isSafePdfReference,
+  registerTeamSessionInSheets,
+  resetTeamProgressInSheets,
   tryExtendedAction,
 } from './services/appsScriptApi';
 import type {
@@ -51,6 +55,7 @@ import type {
   QuizAttempt,
   QuizQuestion,
   Submission,
+  TeamSessionRecord,
   UploadControlConfig,
   UserSession,
 } from './types/moodle';
@@ -158,6 +163,7 @@ export default function App() {
   const [finalProjects, setFinalProjects] = useState<FinalProjectSubmission[]>(() =>
     readStorage<FinalProjectSubmission[]>(STORAGE_KEYS.finalProjects, [])
   );
+  const [teamRegistry, setTeamRegistry] = useState<TeamSessionRecord[]>([]);
   const [uploadConfig, setUploadConfig] = useState<UploadControlConfig>(() => {
     const saved = readStorage<Partial<UploadControlConfig>>(STORAGE_KEYS.uploadConfig, {});
     return {
@@ -230,6 +236,36 @@ export default function App() {
     return `${baseGroup} · ${studentTeam}`;
   }, [user, studentTeam]);
 
+  const teamQuizPrefix = useMemo(() => {
+    if (!user) return '';
+    if (user.rol === 'profesor') return 'profesor';
+    const baseGroup = (user.grupo || user.nombre || '').trim();
+    return `${baseGroup} · ${studentTeam}`;
+  }, [user, studentTeam]);
+
+  const getQuizAttempt = useCallback(
+    (lessonId: string): QuizAttempt | undefined => {
+      if (teamQuizPrefix && quizAttempts[`${teamQuizPrefix}::${lessonId}`]) {
+        return quizAttempts[`${teamQuizPrefix}::${lessonId}`];
+      }
+      return user?.rol === 'profesor' ? quizAttempts[lessonId] : undefined;
+    },
+    [quizAttempts, teamQuizPrefix, user]
+  );
+
+  const activeTeamQuizAttempts = useMemo(() => {
+    const out: Record<string, QuizAttempt> = {};
+    const prefix = teamQuizPrefix ? `${teamQuizPrefix}::` : '';
+    Object.entries(quizAttempts).forEach(([k, v]) => {
+      if (prefix && k.startsWith(prefix)) {
+        out[k.slice(prefix.length)] = v;
+      } else if (user?.rol === 'profesor' && !k.includes('::')) {
+        out[k] = v;
+      }
+    });
+    return out;
+  }, [quizAttempts, teamQuizPrefix, user]);
+
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
     setSyncing(true);
@@ -262,49 +298,74 @@ export default function App() {
 
         if (user.rol === 'estudiante') {
           const remoteQuizRows = mappedSubs.filter((r) => String(r.tarea_id).startsWith('quiz-'));
-          if (remoteQuizRows.length > 0) {
-            setQuizAttempts((prev) => {
-              const next = { ...prev };
-              remoteQuizRows.forEach((row) => {
-                const lessonId = String(row.tarea_id).replace(/^quiz-/, '');
-                let parsed: {
-                  score?: number;
-                  total?: number;
-                  fecha?: string;
-                  answers?: Record<string, number>;
-                } = {};
-                if (row.texto.startsWith('QUIZ_V1:')) {
-                  try {
-                    parsed = JSON.parse(row.texto.slice('QUIZ_V1:'.length));
-                  } catch {
-                    parsed = {};
-                  }
+          setQuizAttempts((prev) => {
+            const next = { ...prev };
+            remoteQuizRows.forEach((row) => {
+              const lessonId = String(row.tarea_id).replace(/^quiz-/, '');
+              const storageKey = `${teamQuizPrefix}::${lessonId}`;
+              let parsed: {
+                score?: number;
+                effectiveScore?: number;
+                penalizedPoints?: number;
+                total?: number;
+                attemptNumber?: number;
+                locked?: boolean;
+                fecha?: string;
+                answers?: Record<string, number>;
+                questionScores?: Record<string, number>;
+                firstAttemptWrongIds?: string[];
+              } = {};
+              if (row.texto.startsWith('QUIZ_V2:')) {
+                try {
+                  parsed = JSON.parse(row.texto.slice('QUIZ_V2:'.length));
+                } catch {
+                  parsed = {};
                 }
-                const prevAttempt = next[lessonId];
-                next[lessonId] = {
-                  lessonId,
-                  score: parsed.score ?? prevAttempt?.score ?? 0,
-                  total: parsed.total ?? prevAttempt?.total ?? 1,
-                  fecha: parsed.fecha || row.fecha,
-                  answers: parsed.answers || prevAttempt?.answers || {},
-                  ...(row.estado === 'Calificado' && row.puntos !== undefined
-                    ? {
-                        teacherScore: row.puntos,
-                        teacherFeedback: row.retroalimentacion || '',
-                        gradedByTeacher: true,
-                      }
-                    : prevAttempt?.gradedByTeacher
-                    ? {
-                        teacherScore: prevAttempt.teacherScore,
-                        teacherFeedback: prevAttempt.teacherFeedback,
-                        gradedByTeacher: true,
-                      }
-                    : {}),
-                };
-              });
-              return next;
+              } else if (row.texto.startsWith('QUIZ_V1:')) {
+                try {
+                  parsed = JSON.parse(row.texto.slice('QUIZ_V1:'.length));
+                } catch {
+                  parsed = {};
+                }
+              }
+              const prevAttempt = next[storageKey];
+              next[storageKey] = {
+                lessonId,
+                teamKey: teamQuizPrefix,
+                score: parsed.score ?? prevAttempt?.score ?? 0,
+                effectiveScore:
+                  parsed.effectiveScore ??
+                  prevAttempt?.effectiveScore ??
+                  parsed.score ??
+                  prevAttempt?.score ??
+                  0,
+                penalizedPoints:
+                  parsed.penalizedPoints ?? prevAttempt?.penalizedPoints ?? 0,
+                total: parsed.total ?? prevAttempt?.total ?? 1,
+                attemptNumber: parsed.attemptNumber ?? prevAttempt?.attemptNumber ?? 1,
+                locked: parsed.locked ?? prevAttempt?.locked ?? false,
+                fecha: parsed.fecha || row.fecha,
+                answers: parsed.answers || prevAttempt?.answers || {},
+                questionScores: parsed.questionScores || prevAttempt?.questionScores,
+                firstAttemptWrongIds:
+                  parsed.firstAttemptWrongIds || prevAttempt?.firstAttemptWrongIds,
+                ...(row.estado === 'Calificado' && row.puntos !== undefined
+                  ? {
+                      teacherScore: row.puntos,
+                      teacherFeedback: row.retroalimentacion || '',
+                      gradedByTeacher: true,
+                    }
+                  : prevAttempt?.gradedByTeacher
+                  ? {
+                      teacherScore: prevAttempt.teacherScore,
+                      teacherFeedback: prevAttempt.teacherFeedback,
+                      gradedByTeacher: true,
+                    }
+                  : {}),
+              };
             });
-          }
+            return next;
+          });
         }
       }
 
@@ -334,12 +395,19 @@ export default function App() {
         setFinalProjects(remoteProjectsRes.proyectos);
         setUploadConfig(remoteProjectsRes.configSubidas);
       }
+
+      if (user.rol === 'profesor') {
+        const regEquipos = await fetchTeamRegistryFromSheets(user.token);
+        if (regEquipos) {
+          setTeamRegistry(regEquipos);
+        }
+      }
     } catch {
       // Keep cached data silently when offline
     } finally {
       setSyncing(false);
     }
-  }, [user, studentSubmitterName]);
+  }, [user, studentSubmitterName, teamQuizPrefix]);
 
   useEffect(() => {
     if (user) {
@@ -481,22 +549,21 @@ export default function App() {
       completedLessons.includes(c.id)
     ).length;
     const quizLessons = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0);
-    const quizzesDone = quizLessons.filter((c) => quizAttempts[c.id]).length;
+    const quizzesDone = quizLessons.filter((c) => getQuizAttempt(c.id)).length;
     const tasksTotal = cyberCourse.tareas.length;
     const tasksDone = cyberCourse.tareas.filter((t) =>
       submissions.some(
         (s) =>
           user &&
           String(s.tarea_id) === String(t.id) &&
-          (String(s.estudiante_id) === String(user.id) ||
-            s.estudiante_nombre.trim().toLowerCase() === user.nombre.trim().toLowerCase())
+          s.estudiante_nombre.trim().toLowerCase() === studentSubmitterName.trim().toLowerCase()
       )
     ).length;
 
     const totalSteps = Math.max(1, lessonsTotal + quizLessons.length + tasksTotal);
     const completedSteps = doneLessons + quizzesDone + tasksDone;
     return Math.round((completedSteps / totalSteps) * 100);
-  }, [cyberCourse, completedLessons, quizAttempts, submissions, user]);
+  }, [cyberCourse, completedLessons, getQuizAttempt, submissions, user, studentSubmitterName]);
 
   if (!user) {
     return (
@@ -504,7 +571,24 @@ export default function App() {
         <LoginView
           onLoginSuccess={(loggedUser) => {
             setUser(loggedUser);
+            if (loggedUser.equipo) setStudentTeam(loggedUser.equipo);
+            if (loggedUser.jefeEquipo) setStudentMemberName(loggedUser.jefeEquipo);
             setMainView('inicio');
+            if (
+              loggedUser.rol === 'estudiante' &&
+              loggedUser.source === 'sheets' &&
+              loggedUser.grupo &&
+              loggedUser.equipo &&
+              loggedUser.jefeEquipo
+            ) {
+              void registerTeamSessionInSheets({
+                grupo: loggedUser.grupo,
+                equipo: loggedUser.equipo,
+                jefeEquipo: loggedUser.jefeEquipo,
+                integrantes: loggedUser.integrantes || loggedUser.jefeEquipo,
+                token: loggedUser.token,
+              });
+            }
           }}
         />
         <OfflineIndicator />
@@ -529,20 +613,34 @@ export default function App() {
   };
 
   const handleSaveQuizAttempt = async (attempt: QuizAttempt) => {
+    const storageKey = `${teamQuizPrefix}::${attempt.lessonId}`;
+    const storedAttempt: QuizAttempt = {
+      ...attempt,
+      teamKey: teamQuizPrefix,
+    };
+
     setQuizAttempts((prev) => ({
       ...prev,
-      [attempt.lessonId]: attempt,
+      [storageKey]: storedAttempt,
     }));
 
-    const pct = attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
-    const payloadText = `QUIZ_V1:${JSON.stringify({
+    const effective = attempt.effectiveScore ?? attempt.score;
+    const pct = attempt.total > 0 ? Math.round((effective / attempt.total) * 100) : 0;
+    const payloadText = `QUIZ_V2:${JSON.stringify({
       lessonId: attempt.lessonId,
       score: attempt.score,
+      effectiveScore: effective,
+      penalizedPoints: attempt.penalizedPoints ?? 0,
       total: attempt.total,
+      attemptNumber: attempt.attemptNumber ?? 1,
+      locked: attempt.locked ?? false,
       pct,
       fecha: attempt.fecha,
       answers: attempt.answers,
-      responsable: studentMemberName.trim() || undefined,
+      questionScores: attempt.questionScores,
+      firstAttemptWrongIds: attempt.firstAttemptWrongIds,
+      responsable: (studentMemberName || user.jefeEquipo || '').trim() || undefined,
+      integrantes: user.integrantes || undefined,
     })}`;
 
     await tryExtendedAction({
@@ -565,6 +663,8 @@ export default function App() {
       ? `[Responsable: ${studentMemberName.trim()}] ${draft}`
       : draft;
 
+    const autoEval = evaluateTaskAutoScore(tareaId, finalText);
+
     const newSub: Submission = {
       id: `sub-${Date.now()}`,
       tarea_id: tareaId,
@@ -578,7 +678,10 @@ export default function App() {
         hour: '2-digit',
         minute: '2-digit',
       }),
-      estado: 'Enviado para calificar',
+      estado: 'Calificado',
+      puntos: autoEval.puntos,
+      retroalimentacion: autoEval.retroalimentacion,
+      autoEvaluada: true,
     };
 
     setSubmissions((prev) => [newSub, ...prev]);
@@ -591,6 +694,8 @@ export default function App() {
       estudianteNombre: studentSubmitterName,
       grupo: user.grupo || '',
       texto: newSub.texto,
+      puntosAuto: autoEval.puntos,
+      retroAuto: autoEval.retroalimentacion,
     });
 
     if (syncRes.synced && syncRes.data?.id) {
@@ -603,8 +708,8 @@ export default function App() {
     setAssignmentNotices((prev) => ({
       ...prev,
       [key]: syncRes.synced
-        ? `Tarea entregada (${studentSubmitterName}) y guardada en Google Sheets.`
-        : `Tarea guardada localmente para ${studentSubmitterName}.`,
+        ? `Tarea entregada (${studentSubmitterName}) · Nota automática: ${autoEval.puntos}/100 (sujeta a recalificación docente).`
+        : `Tarea guardada localmente (${autoEval.puntos}/100) para ${studentSubmitterName}.`,
     }));
   };
 
@@ -763,8 +868,9 @@ export default function App() {
     teacherFeedback: string,
     questionScores?: Record<string, number>
   ) => {
+    const storageKey = teamQuizPrefix ? `${teamQuizPrefix}::${lessonId}` : lessonId;
     setQuizAttempts((prev) => {
-      const existing = prev[lessonId];
+      const existing = prev[storageKey] || prev[lessonId];
       const lesson = allCourses.flatMap((c) => c.clases).find((l) => l.id === lessonId);
       const totalQ = lesson?.quiz?.length || existing?.total || 1;
       const baseAttempt: QuizAttempt = existing || {
@@ -781,7 +887,7 @@ export default function App() {
       };
       return {
         ...prev,
-        [lessonId]: {
+        [storageKey]: {
           ...baseAttempt,
           teacherScore,
           teacherFeedback,
@@ -790,6 +896,33 @@ export default function App() {
         },
       };
     });
+  };
+
+  const handleResetTeamProgress = async (grupo: string, equipo: string) => {
+    const res = await resetTeamProgressInSheets({
+      rol: user.rol,
+      token: user.token,
+      grupo,
+      equipo,
+    });
+    const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
+    setSubmissions((prev) =>
+      prev.filter((s) => s.estudiante_nombre.trim().toLowerCase() !== teamLabelLower)
+    );
+    setQuizAttempts((prev) => {
+      const next: Record<string, QuizAttempt> = {};
+      const prefix = `${teamLabelLower}::`;
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.toLowerCase().startsWith(prefix)) {
+          next[k] = v;
+        }
+      });
+      return next;
+    });
+    if (res.ok) {
+      await syncFromSheets();
+    }
+    return res;
   };
 
   const getMySubmissionForTask = (tareaId: string | number) =>
@@ -805,7 +938,7 @@ export default function App() {
       : allCourses;
 
   const myQuizzesCompleted = cyberCourse.clases.filter(
-    (c) => c.quiz && c.quiz.length > 0 && quizAttempts[c.id]
+    (c) => c.quiz && c.quiz.length > 0 && getQuizAttempt(c.id)
   ).length;
   const totalQuizzes = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0).length;
   const myTaskSubmissions = cyberCourse.tareas
@@ -819,10 +952,10 @@ export default function App() {
     ? Math.round(myGradedTaskScores.reduce((a, b) => a + b, 0) / myGradedTaskScores.length)
     : null;
 
-  const quizPercentages = Object.values(quizAttempts).map((a) =>
+  const quizPercentages = Object.values(activeTeamQuizAttempts).map((a) =>
     a.gradedByTeacher && a.teacherScore !== undefined
       ? a.teacherScore
-      : Math.round((a.score / a.total) * 100)
+      : Math.round(((a.effectiveScore ?? a.score) / a.total) * 100)
   );
   const myForumCount = forumPosts.filter((p) => {
     const authLower = p.autor.trim().toLowerCase();
@@ -1167,43 +1300,50 @@ export default function App() {
                 <div className="mt-4 flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#0F6CBF]">
-                      Identificación de tu equipo en este teléfono ({user.grupo || user.nombre})
+                      Equipo autenticado: {studentSubmitterName} · Jefe: {studentMemberName || user.jefeEquipo || '—'}
                     </p>
                     <p className="text-[11px] text-slate-600">
-                      Elige tu equipo para que el profesor reciba tus Quizzes, Tareas y Proyecto a nombre de{' '}
-                      <strong>{studentSubmitterName}</strong>.
+                      {user.integrantes
+                        ? `Integrantes: ${user.integrantes}`
+                        : 'Las notas de quizzes, tareas, foro y proyecto se acumulan en esta sesión.'}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <select
-                      value={studentTeam}
-                      onChange={(e) => setStudentTeam(e.target.value)}
-                      aria-label="Seleccionar equipo de trabajo"
-                      className="min-h-[38px] rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
-                    >
-                      {[
-                        'Equipo 1',
-                        'Equipo 2',
-                        'Equipo 3',
-                        'Equipo 4',
-                        'Equipo 5',
-                        'Equipo 6',
-                        'Equipo 7',
-                        'Equipo 8',
-                      ].map((eq) => (
-                        <option key={eq} value={eq}>
-                          {eq}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={studentMemberName}
-                      onChange={(e) => setStudentMemberName(e.target.value)}
-                      placeholder="Nombre jefe/integrante (opc.)"
-                      className="w-44 min-h-[38px] rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-900"
-                    />
-                  </div>
+                  {user.equipo ? (
+                    <span className="inline-flex items-center rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0F6CBF] shrink-0">
+                      Equipo bloqueado en sesión (cierra sesión para cambiar)
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        value={studentTeam}
+                        onChange={(e) => setStudentTeam(e.target.value)}
+                        aria-label="Seleccionar equipo de trabajo"
+                        className="min-h-[38px] rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
+                      >
+                        {[
+                          'Equipo 1',
+                          'Equipo 2',
+                          'Equipo 3',
+                          'Equipo 4',
+                          'Equipo 5',
+                          'Equipo 6',
+                          'Equipo 7',
+                          'Equipo 8',
+                        ].map((eq) => (
+                          <option key={eq} value={eq}>
+                            {eq}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={studentMemberName}
+                        onChange={(e) => setStudentMemberName(e.target.value)}
+                        placeholder="Nombre jefe de equipo"
+                        className="w-44 min-h-[38px] rounded-lg border border-blue-200 bg-white px-2.5 text-xs text-slate-900"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1409,7 +1549,7 @@ export default function App() {
                       {activeCourse.clases.map((lesson) => {
                         const isDone = completedLessons.includes(lesson.id);
                         const isSelected = activeLesson?.id === lesson.id;
-                        const quizDone = !!quizAttempts[lesson.id];
+                        const quizDone = !!getQuizAttempt(lesson.id);
 
                         return (
                           <button
@@ -1551,11 +1691,11 @@ export default function App() {
                         {/* Lesson Quiz */}
                         {activeLesson.quiz && activeLesson.quiz.length > 0 && (
                           <QuizPlayer
-                            key={`${activeLesson.id}-${activeLesson.quiz.length}-${studentTeam}`}
+                            key={`${activeLesson.id}-${activeLesson.quiz.length}-${teamQuizPrefix}`}
                             lessonId={activeLesson.id}
                             lessonTitle={activeLesson.titulo}
                             questions={activeLesson.quiz}
-                            previousAttempt={quizAttempts[activeLesson.id]}
+                            previousAttempt={getQuizAttempt(activeLesson.id)}
                             onSaveAttempt={(attempt) => void handleSaveQuizAttempt(attempt)}
                           />
                         )}
@@ -1678,6 +1818,7 @@ export default function App() {
                 selectedTeam={studentTeam}
                 onChangeTeam={setStudentTeam}
                 defaultUploaderName={studentMemberName}
+                defaultMembers={user.integrantes || ''}
                 onChangeUploaderName={setStudentMemberName}
                 onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
                 onUpgradeSession={(upgraded) => setUser(upgraded)}
@@ -1704,7 +1845,7 @@ export default function App() {
                 user={user}
                 submitterName={studentSubmitterName}
                 course={activeCourse}
-                quizAttempts={quizAttempts}
+                quizAttempts={activeTeamQuizAttempts}
                 labCompleted={labCompleted}
                 submissions={submissions}
                 groupFinalProjects={myGroupFinalProjects}
@@ -1801,7 +1942,7 @@ export default function App() {
               user={user}
               submitterName={studentSubmitterName}
               course={activeCourse}
-              quizAttempts={quizAttempts}
+              quizAttempts={activeTeamQuizAttempts}
               labCompleted={labCompleted}
               submissions={submissions}
               groupFinalProjects={myGroupFinalProjects}
@@ -1815,9 +1956,10 @@ export default function App() {
             user={user}
             courses={allCourses}
             submissions={submissions}
-            quizAttempts={quizAttempts}
+            quizAttempts={activeTeamQuizAttempts}
             forumPosts={forumPosts}
             finalProjects={finalProjects}
+            teamRegistry={teamRegistry}
             uploadConfig={uploadConfig}
             onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}
             onDeleteFinalProject={(proyectoId) =>
@@ -1831,6 +1973,7 @@ export default function App() {
             onAddQuizQuestion={handleAddQuizQuestion}
             onGradeSubmission={handleGradeSubmission}
             onModerateQuizAttempt={handleModerateQuizAttempt}
+            onResetTeamProgress={handleResetTeamProgress}
             onGradeFinalProject={handleGradeFinalProject}
             onSyncFromSheets={syncFromSheets}
           />
@@ -2066,7 +2209,9 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     }
     if (lesson.quiz && lesson.quiz.length > 0) {
       const att = quizAttempts[lesson.id];
-      const autoPct = att ? Math.round((att.score / att.total) * 100) : null;
+      const autoPct = att
+        ? Math.round(((att.effectiveScore ?? att.score) / att.total) * 100)
+        : null;
       const pct = att?.gradedByTeacher && att.teacherScore !== undefined ? att.teacherScore : autoPct;
       rows.push({
         actividad: `Cuestionario · ${lesson.titulo}`,

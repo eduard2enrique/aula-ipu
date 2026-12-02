@@ -9,7 +9,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.11';
+export const APP_VERSION = 'v1.12';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -99,27 +99,27 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
     label: '3. Pregunta 1: Teleformación y Moodle (amplia y correcta)',
     detail:
       'Define plataforma de teleformación y explica qué es Moodle, su enfoque pedagógico y utilidad real (no solo una frase corta).',
-    maxPuntos: 15,
+    maxPuntos: 13,
   },
   {
     id: 'preg2',
     label: '4. Pregunta 2: Características y métodos interactivos (amplia)',
     detail:
       'Detalla características y explica cómo funciona cada método interactivo (foro, cuestionario, tareas, chat, glosario), no solo nombrarlos.',
-    maxPuntos: 15,
+    maxPuntos: 14,
   },
   {
     id: 'preg3',
     label: '5. Pregunta 3: Uso en Cuba y brecha digital',
     detail:
       'Argumenta su utilidad en escuelas cubanas, acceso y relación concreta con la reducción de la brecha digital.',
-    maxPuntos: 15,
+    maxPuntos: 13,
   },
   {
     id: 'preg4',
     label: '6. Pregunta 4: Interacción en Moodle (Quiz, Foro y Tarea)',
     detail:
-      'Vale 20 puntos automáticos exclusivos de Quizzes (8 pts), Tareas (8 pts) y Foro (4 pts) en el Aula Virtual (revaluable por el docente).',
+      'Vale 20 puntos automáticos exclusivos de 5 Quizzes (1.6 pts c/u = 8 pts), 5 Tareas (1.6 pts c/u = 8 pts) y Foro (4 pts) en el Aula Virtual (recalificable por el docente).',
     maxPuntos: 20,
   },
   {
@@ -133,8 +133,8 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
     id: 'anexos',
     label: '8. Anexos propuestos (capturas reales) y Bibliografía',
     detail:
-      'Incluye las capturas reales trabajando en el simulador Moodle y las fuentes consultadas.',
-    maxPuntos: 5,
+      'Igual peso estructural que Introducción y Conclusiones (10 pts): incluye las capturas reales trabajando en el simulador Moodle y las fuentes consultadas.',
+    maxPuntos: 10,
   },
 ];
 
@@ -176,8 +176,8 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
   {
     id: 'preg1',
-    titulo: '3. Pregunta 1: Teleformación y Moodle (15 pts)',
-    maxPuntos: 15,
+    titulo: '3. Pregunta 1: Teleformación y Moodle (13 pts)',
+    maxPuntos: 13,
     obligatorio: [
       'Concepto claro de plataforma de teleformación (LMS / entorno virtual)',
       'Qué es Moodle (código abierto, constructivismo social, gestión de cursos)',
@@ -192,8 +192,8 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
   {
     id: 'preg2',
-    titulo: '4. Pregunta 2: Características y métodos interactivos (15 pts)',
-    maxPuntos: 15,
+    titulo: '4. Pregunta 2: Características y métodos interactivos (14 pts)',
+    maxPuntos: 14,
     obligatorio: [
       'Características principales (modularidad, accesibilidad, seguimiento, roles, seguridad)',
       'Métodos interactivos explicados: foro, cuestionarios/quiz, tareas, chat, glosario o laboratorio',
@@ -208,8 +208,8 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
   {
     id: 'preg3',
-    titulo: '5. Pregunta 3: Uso en Cuba y brecha digital (15 pts)',
-    maxPuntos: 15,
+    titulo: '5. Pregunta 3: Uso en Cuba y brecha digital (13 pts)',
+    maxPuntos: 13,
     obligatorio: [
       'Situación e importancia del uso educativo en Cuba (universidades, preuniversitarios, redes nacionales)',
       'Concepto de brecha digital (acceso, conectividad, equipamiento, habilidades digitales)',
@@ -227,16 +227,16 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
     titulo: '6. Pregunta 4: Interacción real en Moodle — Quiz, Foro y Tarea (20 pts)',
     maxPuntos: 20,
     obligatorio: [
-      'Quizzes 1–4 completados y evaluados (hasta 8 pts)',
-      'Tareas 1–5 entregadas y evaluadas (hasta 8 pts)',
+      'Quizzes 1–5 completados (1.6 pts c/u = hasta 8 pts; fallar en intento 1 resta 1 pt y reintento recupera máx. 0.5 pt)',
+      'Tareas 1–5 entregadas y evaluadas (1.6 pts c/u = hasta 8 pts; autoevaluadas por la app y recalificables por el profesor)',
       'Participación activa del equipo en el Foro de debate (hasta 4 pts)',
     ],
     criterioCompleto:
-      'Los 20 puntos salen directamente de la interacción del equipo en Quiz (8), Tarea (8) y Foro (4), revaluable por el profesor.',
+      'Los 20 puntos salen directamente de la interacción del equipo en 5 Quizzes (8), 5 Tareas (8) y Foro (4), recalificable por el profesor.',
     alertaSuperficial:
       'Falta completar quizzes, entregar tareas o participar en el foro dentro del Aula Virtual.',
     ejemploModelo:
-      'Resume su experiencia participando en los quizzes, tareas y foro del curso, respaldada por la nota acumulada de 20 puntos en Moodle.',
+      'Resume su experiencia participando en los 5 quizzes, 5 tareas y foro del curso, respaldada por la nota acumulada de 20 puntos en Moodle.',
   },
   {
     id: 'conclusiones',
@@ -256,50 +256,176 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
   {
     id: 'anexos',
-    titulo: '8. Anexos propuestos y Bibliografía (5 pts)',
-    maxPuntos: 5,
+    titulo: '8. Anexos propuestos y Bibliografía (10 pts)',
+    maxPuntos: 10,
     obligatorio: [
-      'Capturas de pantalla reales del equipo dentro de la app (Área personal, Quiz, Foro, Tareas)',
+      'Capturas de pantalla reales del equipo dentro de la app (Quizzes con nota, Foro, Tareas evaluadas)',
+      'Organización con pies descriptivos en el apartado de Anexos',
       'Referencias bibliográficas o fuentes consultadas',
     ],
     criterioCompleto:
-      'Incluye los anexos visuales propuestos incrustados en el documento y cita las fuentes empleadas.',
+      'Vale 10 puntos igual que Introducción y Conclusiones: incluye múltiples capturas reales incrustadas y bibliografía bien citada.',
     alertaSuperficial:
-      'Sin imágenes de evidencia pegadas en Anexos o sin apartado de Bibliografía.',
+      'Sin imágenes de evidencia pegadas en Anexos, menos de 2 capturas o sin apartado de Bibliografía.',
     ejemploModelo:
-      'Anexo 1: Captura del Quiz completado · Anexo 2: Captura del Foro / Entrega de tarea · Bibliografía: Documentación oficial de Moodle, materiales del curso IPU.',
+      'Anexo 1: Captura de Quizzes completados · Anexo 2: Captura del Foro y Tareas evaluadas · Bibliografía: Documentación oficial de Moodle, materiales del curso IPU.',
   },
 ];
 
+export const PREGUNTA4_QUIZ_TOTAL = 5;
+export const PREGUNTA4_TASK_TOTAL = 5;
+export const PREGUNTA4_QUIZ_UNIT_PTS = 1.6; // 5 * 1.6 = 8.0 pts
+export const PREGUNTA4_TASK_UNIT_PTS = 1.6; // 5 * 1.6 = 8.0 pts
+export const PREGUNTA4_FORUM_MAX_PTS = 4; // 4.0 pts
+
 export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
   if (typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)) {
-    return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20)));
+    return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20 * 10) / 10));
   }
-  const totalQuizzesRef = Math.max(4, ev.totalClases || 4);
-  // 8 pts de Quizzes (3 por completar + 5 por nota), 8 pts de Tareas (3 por entregar + 5 por nota), 4 pts de Foro
-  const quizCompletion = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef) * 3;
-  const quizPerformance = ((ev.promedioCuestionarios ?? 0) / 100) * 5;
-  const tareasCompletion = Math.min(1, ev.tareasEntregadas / 5) * 3;
-  const tareasPerformance =
+  const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, ev.totalClases || PREGUNTA4_QUIZ_TOTAL);
+  const completedQuizzesRatio = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef);
+  const quizPerformance = (ev.promedioCuestionarios ?? 0) / 100;
+  // Cada quiz vale 1.6 pts (8 pts total con 5 quizzes al 100%)
+  const quizPts = completedQuizzesRatio * quizPerformance * 8;
+
+  const completedTasksRatio = Math.min(1, ev.tareasEntregadas / PREGUNTA4_TASK_TOTAL);
+  // Cada tarea vale 1.6 pts (8 pts total con 5 tareas al 100%)
+  const taskPts =
     ev.promedioTareas !== undefined && ev.promedioTareas !== null
-      ? (ev.promedioTareas / 100) * 5
-      : Math.min(4, (ev.tareasEntregadas / 5) * 4);
+      ? completedTasksRatio * (ev.promedioTareas / 100) * 8
+      : completedTasksRatio * 4;
+
   const foroPts = ev.mensajesForo >= 2 ? 4 : ev.mensajesForo >= 1 ? 2.5 : 0;
 
   return Math.max(
     0,
-    Math.min(
-      20,
-      Math.round(quizCompletion + quizPerformance + tareasCompletion + tareasPerformance + foroPts)
-    )
+    Math.min(20, Math.round((quizPts + taskPts + foroPts) * 10) / 10)
   );
+}
+
+const TASK_SPECIFIC_KEYWORDS: Record<string, string[]> = {
+  'tarea-cib-1': ['permiso', 'clave', 'contrase', '2fa', 'privacidad', 'apk', 'riesgo', 'bloqueo'],
+  'tarea-cib-2': ['phishing', 'urgencia', 'enlace', 'sms', 'whatsapp', 'correo', 'ingenieria social', 'estafa'],
+  'tarea-cib-3': ['https', 'tls', 'cifr', 'dns', 'ip', 'ssh', 'sftp', 'ftp', 'telnet'],
+  'tarea-cib-4': ['2fa', 'doble', 'codigo', 'frase', 'gestor', 'caracter', 'cuenta', 'clave'],
+  'tarea-cib-5': ['3-2-1', 'copia', 'respaldo', 'nube', 'desconect', 'incidente', 'sesion', 'cambiar'],
+};
+
+const GENERAL_TECH_KEYWORDS = [
+  'cifr',
+  'clave',
+  'contrase',
+  'https',
+  'tls',
+  'protocolo',
+  'phishing',
+  '2fa',
+  'dns',
+  'ssh',
+  'sftp',
+  'moodle',
+  'permiso',
+  'segur',
+  'privacidad',
+  'respaldo',
+  'riesgo',
+  'brecha',
+  'red',
+];
+
+export function evaluateTaskAutoScore(
+  tareaId: string | number,
+  rawText: string
+): {
+  puntos: number;
+  retroalimentacion: string;
+  criterios: Record<string, number>;
+} {
+  const cleanText = rawText.replace(/^\[Responsable:[^\]]+\]\s*/i, '').trim();
+  const normalized = cleanText
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const words = normalized.split(/\s+/).filter(Boolean);
+  const wordCount = words.length;
+  const uniqueWordCount = new Set(words).size;
+  const isGibberishOrTooShort = wordCount < 8 || uniqueWordCount < 6;
+
+  if (isGibberishOrTooShort) {
+    const pts = wordCount >= 4 && uniqueWordCount >= 4 ? 25 : 0;
+    return {
+      puntos: pts,
+      retroalimentacion:
+        'Evaluación automática de la app: Respuesta demasiado breve o sin desarrollo técnico suficiente (sujeta a recalificación del profesor).',
+      criterios: {
+        claridad: Math.round(pts * 0.25),
+        dominio: Math.round(pts * 0.3),
+        ejemplos: Math.round(pts * 0.25),
+        cumplimiento: Math.round(pts * 0.2),
+      },
+    };
+  }
+
+  const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
+  const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
+  const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
+  const hasStructure = /(?:1[.)]|2[.)]|3[.)]|•|-|\n|porque|ejemplo|medida)/i.test(cleanText);
+  const exampleSignals = /(?:ejemplo|ej\.|caso|whatsapp|correo|telefono|cuenta|sitio|app)/i.test(normalized);
+
+  const clarityPts = wordCount >= 45 ? 25 : wordCount >= 28 ? 22 : wordCount >= 16 ? 17 : 12;
+  const domainPts =
+    specificHits >= 4 || generalHits >= 5
+      ? 30
+      : specificHits >= 2 || generalHits >= 3
+      ? 24
+      : specificHits >= 1 || generalHits >= 1
+      ? 16
+      : 6;
+  const examplesPts =
+    hasStructure && exampleSignals && wordCount >= 26
+      ? 25
+      : (hasStructure || exampleSignals) && wordCount >= 18
+      ? 20
+      : wordCount >= 15
+      ? 14
+      : 8;
+  const compliancePts =
+    wordCount >= 35 && specificHits >= 2
+      ? 20
+      : wordCount >= 22 && (specificHits >= 1 || generalHits >= 2)
+      ? 16
+      : 10;
+
+  const total = Math.max(
+    0,
+    Math.min(100, clarityPts + domainPts + examplesPts + compliancePts)
+  );
+  const aportado = Math.round(((total / 100) * PREGUNTA4_TASK_UNIT_PTS) * 100) / 100;
+
+  const retro =
+    total >= 90
+      ? `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Excelente explicación técnica, medidas concretas y estructura clara.`
+      : total >= 70
+      ? `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Respuesta correcta; puedes profundizar un poco más en los conceptos técnicos y ejemplos.`
+      : `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Respuesta superficial o incompleta frente a la consigna; conviene ampliar argumentos técnicos (recalificable por el docente).`;
+
+  return {
+    puntos: total,
+    retroalimentacion: retro,
+    criterios: {
+      claridad: clarityPts,
+      dominio: domainPts,
+      ejemplos: examplesPts,
+      cumplimiento: compliancePts,
+    },
+  };
 }
 
 export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
   titulo: 'Ciberseguridad',
   descripcion:
-    'Curso práctico de seguridad informática para 12mo grado del IPU Antonio López Fernández. Aprende a proteger tus cuentas, detectar engaños digitales y actuar con criterio responsable en redes.',
+    'Curso teórico-práctico de seguridad informática y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 5 clases enriquecidas, casos reales, laboratorio de phishing, tareas autoevaluables y preparación para el Proyecto Final Moodle.',
   profesor: PROFESSOR_NAME,
   profesor_id: 1,
   codigo: 'CIB-101',
@@ -322,35 +448,36 @@ export const CYBERSECURITY_COURSE: Course = {
     {
       id: 'clase-1',
       numero: 1,
-      titulo: 'Clase 1: Fundamentos de Ciberseguridad y Amenazas Digitales',
+      titulo: 'Clase 1: Fundamentos de Ciberseguridad, Tríada CIA y Amenazas Reales',
       resumen:
-        'Comprende la Tríada CIA (Confidencialidad, Integridad y Disponibilidad), identifica software malicioso y evita trampas de ingeniería social.',
-      duracion: '30 min',
+        'Domina la Tríada CIA (Confidencialidad, Integridad y Disponibilidad), diferencia tipos de malware, evalúa permisos de aplicaciones y resuelve casos reales de ataque.',
+      duracion: '40 min',
       contenido: [
         {
           subtitulo: '1. La Tríada CIA: los 3 pilares de la seguridad',
           texto:
-            'Todo sistema informático —desde tu teléfono hasta un Aula Virtual— se protege cuidando tres propiedades básicas conocidas como la Tríada CIA.',
+            'Todo sistema informático —desde tu teléfono hasta un Aula Virtual como Moodle— se protege equilibrando tres propiedades fundamentales conocidas como la Tríada CIA. Cuando falla una sola, todo el sistema queda comprometido.',
           puntosClave: [
-            'Confidencialidad: Solo las personas autorizadas ven tus datos (ej. tu contraseña privada o tus respuestas de tarea).',
-            'Integridad: La información no puede ser alterada ni falsificada sin permiso (ej. tus calificaciones finales).',
-            'Disponibilidad: Los recursos y clases deben funcionar cuando estudiantes y docentes los necesitan.',
+            'Confidencialidad: Solo las personas autorizadas ven tus datos (ej. tu contraseña privada, mensajes o borradores de examen). Se protege con cifrado y control de acceso.',
+            'Integridad: La información no puede ser alterada ni falsificada sin permiso (ej. tus calificaciones finales o la fecha de entrega de un proyecto).',
+            'Disponibilidad: Los recursos, servidores y clases deben funcionar de forma estable cuando estudiantes y docentes los necesitan.',
           ],
         },
         {
           subtitulo: '2. Amenazas cotidianas en el móvil y en la escuela',
           texto:
-            'La gran mayoría de los robos de cuentas entre jóvenes ocurre al instalar archivos APK fuera de tiendas oficiales o responder mensajes urgentes falsos.',
+            'La mayoría de los incidentes entre estudiantes ocurren al instalar archivos APK descargados de grupos no oficiales o al caer en engaños emocionales que explotan la prisa o la curiosidad.',
           puntosClave: [
-            'Troyanos y Spyware: Apps aparentemente útiles (juegos modificados o supuestos bonos) que leen tus contactos o fotos en segundo plano.',
-            'Ransomware: Bloquea documentos o el equipo completo y exige dinero para devolver el acceso.',
-            'Ingeniería Social: Manipulación psicológica (miedo, prisa o premios) para que entregues tu clave por voluntad propia.',
+            'Troyanos y Spyware: Apps aparentemente útiles (juegos modificados o supuestos bonos) que leen tus contactos, micrófono o fotos en segundo plano.',
+            'Ransomware: Malware que cifra documentos o el equipo completo y exige dinero o favores para devolver el acceso.',
+            'Ingeniería Social: Manipulación psicológica (miedo, urgencia falsa o premios) para lograr que entregues tus credenciales voluntariamente.',
+            'Principio de Mínimo Privilegio: Cada usuario o app solo debe contar con los permisos estrictamente indispensables para realizar su tarea.',
           ],
         },
         {
-          subtitulo: '3. Protocolo mínimo de defensa en tu teléfono',
+          subtitulo: '3. Caso práctico de análisis en el IPU',
           texto:
-            'Antes de instalar o reenviar algo, aplica siempre la regla de los 3 filtros: verificar quién lo envía, comprobar si pide permisos innecesarios y nunca compartir códigos recibidos por SMS.',
+            'Imagina que en el grupo circula una app llamada "CalculadoraCientíficaPro.apk" que pesa 18 MB y al instalarla exige acceso a SMS, Contactos y Almacenamiento completo. Aunque funcione como calculadora, está violando el principio de mínimo privilegio y actúa como potencial spyware capaz de interceptar códigos 2FA enviados por SMS.',
         },
       ],
       quiz: [
@@ -420,6 +547,19 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'El principio de mínimo privilegio indica que cada app o usuario solo debe tener los permisos estrictamente necesarios para su función.',
         },
+        {
+          id: 'q1-8',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante instala una app pirata que intercepta sus SMS (integridad OK, servidor escolar disponible), logrando leer códigos bancarios enviados por mensaje. ¿Por qué el problema principal afecta primero a la Confidencialidad y luego puede habilitar fraude?',
+          opciones: [
+            'Porque acelera el procesador del móvil',
+            'Porque un tercero no autorizado accede a información secreta (códigos 2FA) diseñada solo para el titular, rompiendo la confidencialidad',
+            'Porque desactiva el brillo automático',
+            'Porque convierte los SMS en archivos PDF',
+          ],
+          correcta: 1,
+          explicacion:
+            'Leer códigos secretos sin autorización vulnera directamente la confidencialidad y compromete cuentas protegidas por 2FA vía SMS.',
+        },
       ],
     },
     {
@@ -427,28 +567,28 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 2,
       titulo: 'Clase 2: Contraseñas Seguras, Phishing y Protección en Redes',
       resumen:
-        'Construye claves resistentes, activa la verificación en dos pasos (2FA) y entrena con el simulador interactivo para detectar mensajes phishing.',
-      duracion: '35 min',
+        'Construye claves resistentes por entropía, activa 2FA, comprende los ataques Hombre en el Medio (MitM) y entrena con el detector interactivo de phishing.',
+      duracion: '45 min',
       tieneLaboratorio: true,
       contenido: [
         {
-          subtitulo: '1. Cómo crear contraseñas que no puedan adivinarse',
+          subtitulo: '1. Cómo crear contraseñas que resistan ataques reales',
           texto:
-            'Fechas de nacimiento, nombres propios o secuencias como "123456" se descifran en milisegundos con diccionarios automáticos. La longitud supera siempre a la complejidad corta.',
+            'Fechas de nacimiento, nombres propios o secuencias como "123456" se descifran en milisegundos con ataques de diccionario y tablas arcoíris. La longitud y falta de patrones previsibles determinan la resistencia real (entropía).',
           puntosClave: [
-            'Mínimo 12 caracteres combinando mayúsculas, minúsculas, números y símbolos.',
-            'Nunca reutilices la misma clave en el Aula Virtual, tu correo y tus redes sociales.',
-            'Usa frases clave personales fáciles de recordar para ti (ej. "Cafe!Caliente#IPU2026").',
+            'Usa mínimo 12–14 caracteres combinando mayúsculas, minúsculas, números y símbolos.',
+            'Jamás reutilices la misma clave entre el Aula Virtual, tu correo y mensajería: si filtran una base de datos, prueban esa clave en todas partes (Credential Stuffing).',
+            'Emplea frases clave personales mnemotécnicas (ej. "Cafe!Caliente#IPU2026") o gestores de contraseñas confiables.',
           ],
         },
         {
-          subtitulo: '2. Señales del Phishing en WhatsApp, SMS y correo',
+          subtitulo: '2. Phishing, Typosquatting y Redes Wi-Fi Abiertas',
           texto:
-            'El phishing imita cuentas oficiales (bancos, telefonía o profesores) con mensajes de falsa urgencia o premios para llevarte a una página falsa que captura tu clave.',
+            'El phishing combina dominio falso (typosquatting, ej. "m00dle-ipu.com" con ceros) y falsa urgencia ("tu cuenta cierra hoy") para capturar tus datos. En Wi-Fi públicas sin cifrado, además, un atacante en la misma red puede intentar interceptar sesiones (Hombre en el Medio / MitM).',
           puntosClave: [
-            'Revisa el dominio exacto del enlace antes de escribir cualquier dato.',
-            'Desconfía si te piden reenviar el mensaje a varios grupos o escribir tu PIN.',
-            'Activa la Verificación en Dos Pasos (2FA): aunque roben tu clave, necesitarán el segundo código.',
+            'Revisa letra por letra el dominio antes de escribir usuario y contraseña.',
+            'Desconfía de enlaces acortados enviados por supuestos premios o bloqueos urgentes.',
+            'Activa Verificación en Dos Pasos (2FA) preferiblemente con app autenticadora antes que SMS cuando sea posible.',
           ],
         },
       ],
@@ -526,6 +666,19 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'El certificado TLS garantiza que el canal entre tu navegador y el servidor está cifrado e identifica al dominio real.',
         },
+        {
+          id: 'q2-7',
+          pregunta: 'ANÁLISIS CRÍTICO: Un sitio falso tiene candado HTTPS válido pero la dirección dice "aulavirtua1-ipu.com" (con un número 1 en lugar de l). ¿Es seguro iniciar sesión ahí?',
+          opciones: [
+            'Sí, porque cualquier candado HTTPS garantiza que el sitio pertenece a mi escuela',
+            'No: HTTPS solo cifra el viaje del dato, pero el dominio imita el nombre real (typosquatting/phishing) para robar tu clave cifrada al servidor del atacante',
+            'Sí, si activo el modo avión antes de pulsar Enviar',
+            'Sí, porque los números en los enlaces aumentan la seguridad',
+          ],
+          correcta: 1,
+          explicacion:
+            'Un sitio fraudulento puede obtener un certificado HTTPS para su propio dominio falso; siempre se verifica tanto el candado como el dominio exacto.',
+        },
       ],
     },
     {
@@ -533,27 +686,27 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 3,
       titulo: 'Clase 3: Protocolos de Red Seguros y Defensa en Internet',
       resumen:
-        'Comprende cómo funcionan los protocolos TCP/IP, HTTP/HTTPS, DNS, SSH, SFTP y correo, y por qué el cifrado protege tus credenciales.',
-      duracion: '35 min',
+        'Comprende TCP/IP, HTTP/HTTPS, DNS, SSH, SFTP y correo (SMTP/IMAP/POP3), identifica ataques por texto claro y analiza cómo viajan las peticiones seguras.',
+      duracion: '45 min',
       contenido: [
         {
           subtitulo: '1. ¿Qué es un protocolo de red y qué riesgo tienen los protocolos sin cifrado?',
           texto:
-            'Un protocolo es el conjunto de reglas técnicas que permite a dos computadoras o teléfonos intercambiar información de forma ordenada. Cuando un protocolo envía datos en texto plano, cualquier equipo en el camino puede leer contraseñas y archivos.',
+            'Un protocolo es el conjunto de reglas técnicas que permite a dos computadoras o teléfonos intercambiar información de forma ordenada. Cuando un protocolo envía datos en texto plano, cualquier equipo intermedio en la ruta (router comprometido o sniffer) puede leer contraseñas y archivos tal cual.',
           puntosClave: [
             'HTTP (puerto 80) transmite páginas web sin cifrado; HTTPS (puerto 443) añade cifrado TLS para proteger contraseñas y sesiones.',
             'Telnet y FTP envían usuario y clave sin cifrar; sus equivalentes seguros son SSH y SFTP.',
-            'TCP/IP organiza el transporte en paquetes y direcciones IP para que los datos lleguen completos a destino.',
+            'TCP/IP organiza el transporte en paquetes verificados y direcciones IP para que los datos lleguen íntegros a destino.',
           ],
         },
         {
-          subtitulo: '2. Protocolos clave en el uso diario: DNS, Correo y Acceso Seguro',
+          subtitulo: '2. Protocolos clave en el uso diario: DNS, Correo y Tokens',
           texto:
-            'Cada vez que abres el Aula Virtual o envías un correo intervienen varios protocolos trabajando en equipo.',
+            'Cada vez que abres el Aula Virtual o envías un correo intervienen varios protocolos trabajando en capas coordinadas.',
           puntosClave: [
-            'DNS (Sistema de Nombres de Dominio): Traduce nombres fáciles (ej. aulavirtual.edu) a direcciones IP numéricas. Falsificar esta respuesta se conoce como DNS Spoofing.',
-            'SMTP, IMAP y POP3: SMTP se usa para enviar correos salientes, mientras IMAP/POP3 permiten recibir y sincronizar mensajes (con cifrado TLS/STARTTLS).',
-            'Defensa en nuestra Aula Virtual: Todas las peticiones hacia el servidor viajan cifradas mediante HTTPS con verificación de tokens temporales.',
+            'DNS (Sistema de Nombres de Dominio): Traduce nombres legibles a direcciones IP numéricas. Manipular esta respuesta hacia un servidor falso se llama DNS Spoofing.',
+            'SMTP, IMAP y POP3: SMTP envía correos salientes; IMAP/POP3 reciben y sincronizan mensajes (protegidos hoy con TLS/STARTTLS).',
+            'Tokens firmados (HMAC): Incluso sobre HTTPS, las plataformas modernas verifican la identidad mediante tokens temporales con firma criptográfica para impedir suplantaciones.',
           ],
         },
       ],
@@ -618,6 +771,27 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'Sin cifrado TLS o SFTP, cualquier interceptor en la red puede leer la información transmitida tal cual.',
         },
+        {
+          id: 'q3-6',
+          pregunta: 'Si un administrador quiere transferir archivos cifrados hacia un servidor Moodle, ¿qué reemplazo directo de FTP debe configurar?',
+          opciones: ['Telnet', 'SFTP (SSH File Transfer Protocol)', 'DNS plano', 'HTTP puerto 80'],
+          correcta: 1,
+          explicacion:
+            'SFTP encapsula la transferencia de archivos sobre una sesión SSH cifrada, protegiendo tanto las claves como los documentos.',
+        },
+        {
+          id: 'q3-7',
+          pregunta: 'ANÁLISIS CRÍTICO: Al abrir un aula web escribes el dominio correcto, pero un atacante envenena el DNS local (DNS Spoofing) devolviendo su propia IP sin certificado válido. ¿Qué protege al estudiante en ese instante?',
+          opciones: [
+            'Ignorar la alerta roja del navegador y continuar',
+            'El navegador detecta que el certificado TLS no corresponde al dominio real y bloquea/advierte antes de enviar la contraseña',
+            'Desactivar el Wi-Fi después de escribir la clave',
+            'Usar protocolo HTTP sin cifrado',
+          ],
+          correcta: 1,
+          explicacion:
+            'La validación del certificado TLS en HTTPS comprueba que el servidor realmente posee el dominio solicitado, frenando ataques de redirección DNS.',
+        },
       ],
     },
     {
@@ -625,27 +799,27 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 4,
       titulo: 'Clase 4: Respaldos 3-2-1, Privacidad Móvil y Respuesta ante Incidentes',
       resumen:
-        'Aplica la regla de respaldo 3-2-1, configura permisos mínimos en aplicaciones y conoce los pasos exactos si sospechas un robo de cuenta.',
-      duracion: '30 min',
+        'Aplica la estrategia 3-2-1, audita la privacidad del teléfono y ejecuta el protocolo correcto en los primeros 10 minutos ante un incidente de seguridad.',
+      duracion: '40 min',
       contenido: [
         {
           subtitulo: '1. La regla de copias de seguridad 3-2-1',
           texto:
-            'Ningún antivirus es infalible frente a fallos físicos, pérdidas del teléfono o ataques de ransomware. Un respaldo bien organizado garantiza la continuidad de tus estudios.',
+            'Ningún antivirus evita pérdidas físicas del teléfono, fallos de memoria o cifrados por ransomware nuevo. Solo una estrategia disciplinada de respaldo protege semanas de trabajo escolar y tu Proyecto Final.',
           puntosClave: [
-            '3 copias de tus archivos importantes (original + 2 respaldos).',
-            '2 soportes o medios distintos (ej. memoria del equipo + disco externo o nube educativa).',
-            '1 copia almacenada fuera del sitio o desconectada de internet para evitar cifrado remoto.',
+            '3 copias de tus archivos importantes (original + 2 respaldos independientes).',
+            '2 soportes o medios distintos (ej. almacenamiento interno del equipo + memoria USB / disco externo o nube educativa).',
+            '1 copia almacenada fuera del sitio físico o desconectada de internet para que ni un malware ni un robo destruyan todas a la vez.',
           ],
         },
         {
           subtitulo: '2. Qué hacer en los primeros 10 minutos ante un incidente',
           texto:
-            'Si sospechas que alguien entró a tu cuenta o abriste un enlace fraudulento, actuar rápido reduce drásticamente el daño.',
+            'Si sospechas que alguien entró a tu cuenta o abriste un enlace fraudulento, el tiempo de contención define si pierdes el control de tu identidad digital.',
           puntosClave: [
-            'Desconecta temporalmente los datos o Wi-Fi si instalaste un archivo sospechoso.',
-            'Cambia de inmediato la contraseña desde un dispositivo limpio y activa 2FA.',
-            'Cierra todas las sesiones activas y avisa al docente si afecta credenciales escolares.',
+            'Aísla el equipo desconectando datos o Wi-Fi si instalaste un archivo dudoso.',
+            'Cambia de inmediato la contraseña desde un dispositivo limpio (y cambia otras cuentas donde la hayas reutilizado).',
+            'Revoca/cierra todas las sesiones abiertas, activa 2FA y avisa al docente si involucra plataformas académicas.',
           ],
         },
       ],
@@ -715,6 +889,165 @@ export const CYBERSECURITY_COURSE: Course = {
           explicacion:
             'Las aplicaciones legítimas solo solicitan permisos coherentes con su función real.',
         },
+        {
+          id: 'q4-6',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante guarda 3 copias de su proyecto final en tres carpetas distintas dentro del MISMO teléfono ("Descargas", "Documentos" y "Respaldo"). ¿Cumple realmente la regla 3-2-1?',
+          opciones: [
+            'Sí, porque hay 3 copias distintas',
+            'No, porque aunque tenga 3 archivos, están en 1 solo soporte físico y 0 copias fuera del equipo: si el teléfono se rompe o entra ransomware, pierde los 3',
+            'Sí, siempre que cada carpeta tenga nombre distinto',
+            'Sí, si reinicia el teléfono cada noche',
+          ],
+          correcta: 1,
+          explicacion:
+            'La regla 3-2-1 exige diversidad de soportes (2 medios distintos) y al menos 1 copia fuera del dispositivo principal.',
+        },
+        {
+          id: 'q4-7',
+          pregunta: 'Si reutilizabas la misma contraseña en el correo y en una red social filtrada, al enterarte de la brecha debes:',
+          opciones: [
+            'Cambiar solo la de la red social',
+            'Cambiar las contraseñas de TODAS las cuentas donde usabas esa clave, poniéndoles claves únicas y 2FA',
+            'Borrar tu foto de perfil',
+            'Esperar un mes para comprobar si alguien entra',
+          ],
+          correcta: 1,
+          explicacion:
+            'Los atacantes prueban claves filtradas en todos los servicios populares (credential stuffing); cada cuenta crítica requiere clave única.',
+        },
+      ],
+    },
+    {
+      id: 'clase-5',
+      numero: 5,
+      titulo: 'Clase 5: Teleformación, Moodle y Brecha Digital en Cuba',
+      resumen:
+        'Analiza qué es un LMS de código abierto como Moodle, cómo funcionan sus métodos interactivos y su impacto en la reducción de la brecha digital en Cuba.',
+      duracion: '45 min',
+      contenido: [
+        {
+          subtitulo: '1. Plataformas de teleformación y arquitectura de Moodle',
+          texto:
+            'Una plataforma de teleformación (LMS, Learning Management System) es un entorno web diseñado para organizar contenidos educativos, gestionar evaluaciones, registrar calificaciones y facilitar la interacción entre docentes y estudiantes sin coincidir siempre en tiempo y espacio. Moodle destaca mundialmente como software libre basado en el constructivismo social.',
+          puntosClave: [
+            'Software libre y modular: Permite adaptar recursos y actividades a cada centro educativo sin pagar licencias comerciales costosas.',
+            'Roles diferenciados y trazabilidad: Separa los permisos de profesor (publicar, calificar, controlar accesos) y estudiante (estudiar, responder, debatir), cuidando la integridad evaluativa.',
+            'Accesibilidad multidispositivo: Permite trabajar tanto desde laboratorios de cómputo escolares como desde teléfonos con consumo reducido de datos.',
+          ],
+        },
+        {
+          subtitulo: '2. Métodos interactivos: mucho más que leer un PDF',
+          texto:
+            'El valor real de Moodle está en sus actividades interactivas, que transforman al alumno de espectador pasivo en protagonista del aprendizaje:',
+          puntosClave: [
+            'Foro de debate: Promueve la discusión asincrónica argumentada entre grupos y compañeros, quedando evidencia escrita del pensamiento crítico.',
+            'Cuestionarios (Quizzes): Evalúan de forma objetiva con retroalimentación inmediata, intentos limitados y penalizaciones reales ante errores.',
+            'Tareas y Talleres: Permiten enviar soluciones prácticas, recibir evaluación automatizada por rúbrica y ser recalificados con observaciones del profesor.',
+          ],
+        },
+        {
+          subtitulo: '3. Uso en Cuba y superación de la brecha digital',
+          texto:
+            'En Cuba —tanto en universidades como en preuniversitarios (IPU)— la brecha digital abarca no solo el acceso físico a internet o datos móviles, sino también el equipamiento y las competencias para usar la tecnología con sentido productivo y seguro. Implementar entornos ligeros tipo Moodle en red nacional o móviles democratiza el acceso al conocimiento.',
+          puntosClave: [
+            'Reduce costos de conectividad al funcionar con interfaces ligeras y guías PDF descargables para estudio sin conexión constante.',
+            'Fomenta el trabajo colaborativo por equipos aun cuando un solo teléfono sirve de punto de acceso grupal en el aula o comunidad.',
+            'Prepara a los estudiantes de 12mo grado para los Entornos Virtuales de Enseñanza-Aprendizaje (EVEA) universitarios.',
+          ],
+        },
+      ],
+      quiz: [
+        {
+          id: 'q5-1',
+          pregunta: '¿Qué define con mayor precisión a Moodle dentro del ámbito educativo?',
+          opciones: [
+            'Un editor de texto sin conexión como Bloc de notas',
+            'Un sistema de gestión del aprendizaje (LMS) de código abierto diseñado para crear aulas virtuales y cursos interactivos basados en el constructivismo social',
+            'Una red social de entretenimiento exclusivamente para subir videos',
+            'Un antivirus para teléfonos Android',
+          ],
+          correcta: 1,
+          explicacion:
+            'Moodle es un LMS libre y modular creado para gestionar cursos, interacción educativa, evaluaciones y seguimiento académico.',
+        },
+        {
+          id: 'q5-2',
+          pregunta: '¿Por qué es incompleto decir que los métodos interactivos de Moodle son "solo foro y quiz"?',
+          opciones: [
+            'Porque Moodle no permite hacer cuestionarios',
+            'Porque cada herramienta cumple una función pedagógica distinta: debate asincrónico (foro), comprobación controlada (quiz), entrega con rúbrica y recalificación (tareas) y retroalimentación colaborativa',
+            'Porque únicamente los profesores pueden escribir en la plataforma',
+            'Porque los métodos interactivos sirven solo para cambiar colores de pantalla',
+          ],
+          correcta: 1,
+          explicacion:
+            'En Moodle cada método interactivo impulsa procesos cognitivos específicos: debate, autoevaluación, producción de entregas y evaluación formativa.',
+        },
+        {
+          id: 'q5-3',
+          pregunta: '¿Qué abarca realmente el concepto de "brecha digital" en el contexto educativo?',
+          opciones: [
+            'Únicamente el tamaño de la pantalla del teléfono',
+            'Las desigualdades en acceso a conectividad/dispositivos y también en habilidades digitales para aprovechar las TIC de forma segura y formativa',
+            'El color de la portada de un documento de Word',
+            'La velocidad de escritura en teclado mecánico',
+          ],
+          correcta: 1,
+          explicacion:
+            'La brecha digital incluye tanto la infraestructura y conectividad como la capacitación tecnológica para transformar información en conocimiento.',
+        },
+        {
+          id: 'q5-4',
+          pregunta: '¿Por qué Moodle resulta estratégico para escuelas e institutos preuniversitarios en Cuba?',
+          opciones: [
+            'Porque exige obligatoriamente internet de fibra óptica de 1 Gbps en cada casa',
+            'Porque es software libre sin costo de licencia, adaptable a redes nacionales y teléfonos con bajo consumo de datos',
+            'Porque reemplaza por completo la presencia y guía del profesor',
+            'Porque impide descargar documentos para leer offline',
+          ],
+          correcta: 1,
+          explicacion:
+            'Su carácter libre, modular y ligero permite desplegar aulas virtuales accesibles desde redes educativas cubanas y dispositivos móviles.',
+        },
+        {
+          id: 'q5-5',
+          pregunta: '¿Qué principio de seguridad justifica que en un aula virtual solo el profesor pueda reiniciar intentos de un quiz o recalificar entregas?',
+          opciones: [
+            'Integridad evaluativa y separación de roles (control de acceso basado en rol)',
+            'Reducción del brillo de pantalla',
+            'Compresión ZIP automática',
+            'Publicidad dirigida',
+          ],
+          correcta: 0,
+          explicacion:
+            'Separar privilegios entre estudiante y docente protege la integridad de las calificaciones y evita manipulaciones en los intentos evaluativos.',
+        },
+        {
+          id: 'q5-6',
+          pregunta: 'ANÁLISIS CRÍTICO: En un grupo de 12mo grado, varios equipos tienen pocos datos móviles y comparten un teléfono por equipo. ¿Cuál combinación en Moodle ayuda más a reducir la brecha digital sin perder rigor?',
+          opciones: [
+            'Publicar únicamente videos 4K de 2 horas para ver en vivo',
+            'Combinar guías PDF descargables offline con trabajo colaborativo por equipos y envíos ligeros sincronizados',
+            'Eliminar todas las evaluaciones del curso',
+            'Pedir contraseñas de 4 números iguales para todos los grupos',
+          ],
+          correcta: 1,
+          explicacion:
+            'El estudio con materiales ligeros descargables unido al trabajo por equipo y entregas sincronizadas optimiza la conectividad limitada.',
+        },
+        {
+          id: 'q5-7',
+          pregunta: 'En el Proyecto Final de este curso, la Pregunta 4 vale 20 de los 100 puntos totales del documento. ¿De dónde provienen esos 20 puntos?',
+          opciones: [
+            'De copiar la portada de otro equipo',
+            'De la interacción real en Moodle: Quizzes (8 pts), Tareas (8 pts) y participación en el Foro (4 pts)',
+            'De instalar cualquier juego en el teléfono',
+            'Exclusivamente de la nota de Educación Física',
+          ],
+          correcta: 1,
+          explicacion:
+            'La Pregunta 4 mide el desempeño real dentro del simulador Moodle mediante los 5 quizzes, las 5 tareas y el foro de debate.',
+        },
       ],
     },
   ],
@@ -775,7 +1108,7 @@ export const INITIAL_FORUM_POSTS: ForumPost[] = [
     rol: 'profesor',
     fecha: 'Inicio del curso',
     mensaje:
-      '¡Bienvenidos al curso de Ciberseguridad del IPU Antonio López Fernández! Completen las Clases 1 y 2 y respondan aquí: ¿cuál ha sido el mensaje sospechoso o intento de estafa más común que han visto en su teléfono?',
+      '¡Bienvenidos al curso de Ciberseguridad del IPU Antonio López Fernández! Completen las Clases 1 a la 5 y respondan aquí: ¿cuál ha sido el mensaje sospechoso o intento de estafa más común que han visto en su teléfono, y cómo ayuda Moodle en nuestra escuela?',
   },
   {
     id: 'foro-2',
@@ -811,31 +1144,31 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 ];
 
 export const PREGUNTA_4_TEXTO =
-  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los cuestionarios (Quizzes 1–4 · 8 pts), entregando las 5 tareas (8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
+  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los 5 cuestionarios (1.6 pts c/u = 8 pts, con penalización real ante fallos), entregando las 5 tareas autoevaluables (1.6 pts c/u = 8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
 
 export const PROJECT_REQUIRED_SECTIONS = [
   {
-    titulo: '1. Portada completa y estética (-3 pts si es hoja blanca)',
+    titulo: '1. Portada completa y estética (10 pts · -3 pts si es hoja blanca)',
     detalle:
       'Obligatorio: Escuela (IPU Antonio López Fernández), título, grupo (12mo 1–4), equipo e integrantes, con diseño estético (no hoja blanca por defecto).',
   },
   {
-    titulo: '2. Introducción coherente',
+    titulo: '2. Introducción coherente (10 pts)',
     detalle: 'Presenta el tema de la teleformación, el objetivo del trabajo y lo que aborda el desarrollo.',
   },
   {
-    titulo: '3. Desarrollo amplio (Preguntas 1 a la 4)',
+    titulo: '3. Desarrollo amplio (Preguntas 1 a la 4 · 60 pts)',
     detalle:
-      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (sin definiciones sueltas) + Pregunta 4 (20/100 pts) obtenida desde Quiz, Foro y Tarea en este Moodle.',
+      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (40 pts) + Pregunta 4 (20/100 pts) obtenida desde los 5 Quizzes (8), 5 Tareas (8) y Foro (4) en este Moodle.',
   },
   {
-    titulo: '4. Conclusiones y Recomendaciones coherentes',
+    titulo: '4. Conclusiones y Recomendaciones coherentes (10 pts)',
     detalle:
       'Conclusiones derivadas del desarrollo y sugerencias concretas para aprovechar el Aula Virtual en el IPU Antonio López Fernández.',
   },
   {
-    titulo: '5. Anexos propuestos y Bibliografía',
-    detalle: 'Capturas de pantalla reales de su participación en esta app y fuentes consultadas.',
+    titulo: '5. Anexos propuestos y Bibliografía (10 pts)',
+    detalle: 'Igual valor estructural que Introducción y Conclusiones: capturas de pantalla reales de su participación en esta app y fuentes consultadas.',
   },
 ] as const;
 
@@ -844,27 +1177,31 @@ export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]>
     {
       id: 'portada',
       label: 'Portada completa (escuela, título, grupo, integrantes) y estética (no hoja blanca)',
-      puntos: 3,
-    },
-    {
-      id: 'secciones',
-      label: 'Introducción, Conclusiones y Recomendaciones coherentes y completas',
       puntos: 4,
     },
-    { id: 'estetica', label: 'Presentación visual, ortografía y Bibliografía citada', puntos: 3 },
+    {
+      id: 'introduccion',
+      label: 'Introducción coherente con objetivo y contextualización',
+      puntos: 4,
+    },
+    {
+      id: 'conclusiones',
+      label: 'Conclusiones y Recomendaciones coherentes y viables',
+      puntos: 4,
+    },
   ],
   contenido: [
-    { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 7 },
+    { id: 'preg1', label: 'Pregunta 1: Plataforma de teleformación y qué es Moodle', puntos: 5 },
     {
       id: 'preg2',
       label: 'Pregunta 2: Características de Moodle y métodos interactivos',
-      puntos: 8,
+      puntos: 6,
     },
-    { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 7 },
+    { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 5 },
   ],
   anexos: [
-    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Interacción en Quiz, Foro y Tarea', puntos: 5 },
-    { id: 'capturas', label: 'Capturas reales pegadas en Anexos del proyecto', puntos: 3 },
+    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Interacción en 5 Quizzes, 5 Tareas y Foro', puntos: 8 },
+    { id: 'capturas', label: 'Anexos propuestos (capturas reales en Moodle) y Bibliografía', puntos: 4 },
   ],
   exposicion: [
     { id: 'participan', label: 'Participan los integrantes con dominio de su guión expositivo', puntos: 14 },
@@ -886,30 +1223,30 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
   {
     id: 'estructura',
     bloque: 'teoria',
-    titulo: '1. Portada, estructura, anexos y bibliografía',
-    descripcion: 'Portada creativa, Desarrollo, Conclusiones, Recomendaciones, Bibliografía y capturas pegadas.',
-    maxPuntos: 10,
-    obtenidos: 10,
+    titulo: '1. Portada, Introducción, Conclusiones y Recomendaciones',
+    descripcion: 'Portada estética, Introducción coherente, Conclusiones y Recomendaciones.',
+    maxPuntos: 12,
+    obtenidos: 12,
     motivoDescuento: '',
-    checks: { portada: true, secciones: true, estetica: true },
+    checks: { portada: true, introduccion: true, conclusiones: true },
   },
   {
     id: 'contenido',
     bloque: 'teoria',
     titulo: '2. Preguntas 1, 2 y 3 (Contenido teórico)',
     descripcion: 'Respuestas fundamentadas sobre teleformación, Moodle, métodos interactivos y brecha digital en Cuba.',
-    maxPuntos: 22,
-    obtenidos: 22,
+    maxPuntos: 16,
+    obtenidos: 16,
     motivoDescuento: '',
     checks: { preg1: true, preg2: true, preg3: true },
   },
   {
     id: 'anexos',
     bloque: 'teoria',
-    titulo: '3. Pregunta 4 (20/100 → 8/40): Quiz, Foro y Tarea en Moodle',
-    descripcion: 'Nota automática obtenida de quizzes, foro y tareas en el Aula Virtual (revaluable por el docente).',
-    maxPuntos: 8,
-    obtenidos: 8,
+    titulo: '3. Pregunta 4 (8/40) + Anexos y Bibliografía (4/40)',
+    descripcion: 'Nota automática de 5 Quizzes, 5 Tareas y Foro (20/100 → 8/40) más Anexos reales y Bibliografía (10/100 → 4/40).',
+    maxPuntos: 12,
+    obtenidos: 12,
     motivoDescuento: '',
     checks: { preg4_lms: true, capturas: true },
   },
@@ -936,8 +1273,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.1)
- * Servidor blindado en Google Apps Script + Drive + Lectura comparativa
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.2)
+ * Servidor blindado en Google Apps Script + Drive + Equipos + Autoevaluación
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -1012,6 +1349,9 @@ function responderParametros(p) {
         case 'getUsuarios':              r = getUsuarios(p); break;
         case 'cambiarClave':             r = cambiarClave(p); break;
         case 'cambiarClaveUsuario':      r = cambiarClaveUsuario(p); break;
+        case 'registrarEquipoSesion':    r = registrarEquipoSesion(p); break;
+        case 'getEquiposRegistro':       r = getEquiposRegistro(p); break;
+        case 'reiniciarAvanceEquipo':    r = reiniciarAvanceEquipo(p); break;
         case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
         case 'getProyectosFinales':      r = getProyectosFinales(p); break;
         case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
@@ -1104,8 +1444,9 @@ function verificarTokenFirmado(token, tipoEsperado) {
   return { sujeto: partes[1], exp: exp };
 }
 
-function emitirTokenProfesor() {
-  const token = firmarToken('prof', 'profesor', 7);
+function emitirTokenProfesor(usuario) {
+  const sujeto = String(usuario || 'profesor').trim() || 'profesor';
+  const token = firmarToken('prof', sujeto, 7);
   PropertiesService.getScriptProperties().setProperty('PROF_TOKEN', token);
   return token;
 }
@@ -1176,7 +1517,8 @@ function cambiarClaveUsuario(p) {
   if (!objetivo) return { ok: false, error: 'Indica el usuario o grupo a actualizar.' };
   const nueva = String(p.nuevaClave || '').trim();
   const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
-  const minLen = norm(objetivo) === 'profesor' ? 8 : 6;
+  const esCuentaProf = norm(objetivo) === 'profesor' || tabla('usuarios').some(u => norm(u.usuario) === norm(objetivo) && String(u.rol) === 'profesor');
+  const minLen = esCuentaProf ? 8 : 6;
   if (nueva.length < minLen) {
     return {
       ok: false,
@@ -1230,7 +1572,7 @@ function login(usuario, clave) {
   if (!u) return { ok: false, error: 'Grupo/usuario o contraseña incorrectos' };
   const resp = { ok: true, usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
   if (u.rol === 'profesor') {
-    resp.token = emitirTokenProfesor();
+    resp.token = emitirTokenProfesor(u.usuario);
   } else {
     resp.token = emitirTokenEstudiante(u.usuario);
   }
@@ -1312,15 +1654,26 @@ function entregarTarea(p) {
   const etiqueta = limpiarTexto(p.estudianteNombre || ('Estudiante ' + (p.grupo || '')), 80);
   const texto = limpiarTexto(p.texto, 2500);
   if (!texto) return { ok: false, error: 'El texto de entrega está vacío' };
+  const esQuiz = String(p.tareaId || '').indexOf('quiz-') === 0;
+  const tieneAuto = !esQuiz && p.puntosAuto !== undefined && p.puntosAuto !== null && String(p.puntosAuto).trim() !== '';
   insertar('entregas', {
     id: id,
     tarea_id: p.tareaId || 'tarea-cib-1',
     estudiante_id: p.estudianteId || '',
     texto: '[' + etiqueta + '] ' + texto,
     fecha: new Date().toLocaleString('es-ES'),
-    estado: 'Enviado para calificar'
+    estado: tieneAuto ? 'Calificado' : 'Enviado para calificar'
   });
-  return { ok: true, id: id };
+  if (tieneAuto) {
+    const ptsAuto = Math.max(0, Math.min(100, Number(p.puntosAuto) || 0));
+    insertar('notas', {
+      id: nuevoId('notas'),
+      entrega_id: id,
+      puntos: ptsAuto,
+      retroalimentacion: limpiarTexto(p.retroAuto || 'Evaluación automática del Aula Virtual', 500)
+    });
+  }
+  return { ok: true, id: id, estado: tieneAuto ? 'Calificado' : 'Enviado para calificar' };
 }
 
 function getEntregas(cursoId, token, estudianteNombre) {
@@ -1416,6 +1769,146 @@ function crearEstudiante(p) {
     insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: id, curso_id: p.cursoId });
   }
   return { ok: true, id: id };
+}
+
+/* ---------- REGISTRO DE EQUIPOS, JEFES Y REINICIO DOCENTE ---------- */
+
+function asegurarPestanaEquipos() {
+  let h = ss().getSheetByName('equipos_registro');
+  if (!h) {
+    h = ss().insertSheet('equipos_registro');
+    h.appendRow(['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'reinicios']);
+  }
+  return h;
+}
+
+function registrarEquipoSesion(p) {
+  if (!esUsuarioAutenticado(p)) {
+    return { ok: false, error: 'Sesión no autenticada para registrar equipo.' };
+  }
+  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const grupo = limpiarTexto(p.grupo || obtenerGrupoDeToken(p), 30);
+  const equipo = limpiarTexto(p.equipo, 40);
+  const jefe = limpiarTexto(p.jefeEquipo, 120);
+  const integrantes = limpiarTexto(p.integrantes, 400);
+  if (!grupo || !equipo || !jefe) {
+    return { ok: false, error: 'Indica grupo, equipo y nombre del jefe de equipo.' };
+  }
+  const h = asegurarPestanaEquipos();
+  const valores = h.getDataRange().getValues();
+  const cab = valores[0];
+  const col = name => cab.indexOf(name);
+  const ahora = new Date().toLocaleString('es-ES');
+  for (let i = 1; i < valores.length; i++) {
+    const gRow = String(valores[i][col('grupo')] || '');
+    const eRow = String(valores[i][col('equipo')] || '');
+    if (norm(gRow) === norm(grupo) && norm(eRow) === norm(equipo)) {
+      const fila = i + 1;
+      h.getRange(fila, col('jefe_equipo') + 1).setValue(jefe);
+      if (integrantes) {
+        h.getRange(fila, col('integrantes') + 1).setValue(integrantes);
+      }
+      h.getRange(fila, col('ultimo_acceso') + 1).setValue(ahora);
+      return { ok: true, id: String(valores[i][col('id')]), actualizado: true };
+    }
+  }
+  const id = 'eq-' + Date.now();
+  insertar('equipos_registro', {
+    id: id,
+    grupo: grupo,
+    equipo: equipo,
+    jefe_equipo: jefe,
+    integrantes: integrantes,
+    ultimo_acceso: ahora,
+    reinicios: 0
+  });
+  return { ok: true, id: id, actualizado: false };
+}
+
+function getEquiposRegistro(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede consultar el registro de equipos.' };
+  }
+  asegurarPestanaEquipos();
+  const filas = tabla('equipos_registro').map(f => ({
+    id: String(f.id || ''),
+    grupo: String(f.grupo || ''),
+    equipo: String(f.equipo || ''),
+    jefeEquipo: String(f.jefe_equipo || ''),
+    integrantes: String(f.integrantes || ''),
+    ultimoAcceso: String(f.ultimo_acceso || ''),
+    reinicios: Number(f.reinicios) || 0
+  }));
+  return { ok: true, equipos: filas };
+}
+
+function reiniciarAvanceEquipo(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede reiniciar el avance de un equipo.' };
+  }
+  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const grupo = String(p.grupo || '').trim();
+  const equipo = String(p.equipo || '').trim();
+  if (!grupo || !equipo) {
+    return { ok: false, error: 'Indica grupo y equipo para reiniciar.' };
+  }
+  const etiquetaNorm = norm(grupo + '·' + equipo);
+  const etiquetaAltNorm = norm(grupo + equipo);
+
+  const hEnt = ss().getSheetByName('entregas');
+  const deletedEntregaIds = {};
+  let entregasEliminadas = 0;
+  if (hEnt) {
+    const valEnt = hEnt.getDataRange().getValues();
+    const cabEnt = valEnt[0] || [];
+    const idxId = cabEnt.indexOf('id');
+    const idxTexto = cabEnt.indexOf('texto');
+    for (let i = valEnt.length - 1; i >= 1; i--) {
+      const rawTxt = idxTexto >= 0 ? String(valEnt[i][idxTexto] || '') : '';
+      let tag = '';
+      if (rawTxt.indexOf('[') === 0) {
+        const cierre = rawTxt.indexOf(']');
+        if (cierre > 1) tag = rawTxt.substring(1, cierre);
+      }
+      const tagNorm = norm(tag);
+      if (tagNorm && (tagNorm === etiquetaNorm || tagNorm === etiquetaAltNorm || (tagNorm.indexOf(norm(grupo)) >= 0 && tagNorm.indexOf(norm(equipo)) >= 0))) {
+        const entId = idxId >= 0 ? String(valEnt[i][idxId]) : '';
+        if (entId) deletedEntregaIds[entId] = true;
+        hEnt.deleteRow(i + 1);
+        entregasEliminadas++;
+      }
+    }
+  }
+
+  const hNot = ss().getSheetByName('notas');
+  if (hNot && Object.keys(deletedEntregaIds).length > 0) {
+    const valNot = hNot.getDataRange().getValues();
+    const cabNot = valNot[0] || [];
+    const idxEntId = cabNot.indexOf('entrega_id');
+    for (let i = valNot.length - 1; i >= 1; i--) {
+      const eId = idxEntId >= 0 ? String(valNot[i][idxEntId] || '') : '';
+      if (deletedEntregaIds[eId]) {
+        hNot.deleteRow(i + 1);
+      }
+    }
+  }
+
+  const hEq = asegurarPestanaEquipos();
+  const valEq = hEq.getDataRange().getValues();
+  if (valEq.length > 1) {
+    const cabEq = valEq[0];
+    const idxG = cabEq.indexOf('grupo');
+    const idxE = cabEq.indexOf('equipo');
+    const idxR = cabEq.indexOf('reinicios');
+    for (let i = 1; i < valEq.length; i++) {
+      if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
+        const curR = Number(valEq[i][idxR]) || 0;
+        hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
+      }
+    }
+  }
+
+  return { ok: true, entregasEliminadas: entregasEliminadas };
 }
 
 /* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
@@ -1784,6 +2277,7 @@ function configurarDefinitivoIPU() {
     entregas:          ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
     notas:             ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
     foro:              ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje'],
+    equipos_registro:  ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'reinicios'],
     proyectos_finales: ['id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario', 'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano', 'evidencia_moodle', 'fecha', 'estado', 'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion']
   };
   obtenerOCrearCarpetaProyectos();
@@ -1793,9 +2287,11 @@ function configurarDefinitivoIPU() {
     if (h.getLastRow() === 0) h.appendRow(pestanas[nombre]);
   });
 
-  const existentes = tabla('usuarios').map(u => String(u.usuario).trim().toLowerCase());
-  if (!existentes.includes('profesor')) {
-    insertar('usuarios', { id: nuevoId('usuarios'), nombre: 'Eduardo Sanamé Durán', usuario: 'profesor', clave: '1234', rol: 'profesor' });
+  const tablaUsuarios = tabla('usuarios');
+  const tieneProf = tablaUsuarios.some(u => String(u.rol).trim().toLowerCase() === 'profesor');
+  const existentes = tablaUsuarios.map(u => String(u.usuario).trim().toLowerCase());
+  if (!tieneProf) {
+    insertar('usuarios', { id: nuevoId('usuarios'), nombre: 'Eduardo Sanamé Durán', usuario: 'enrique', clave: '1234', rol: 'profesor' });
   }
 
   let cursoCiber = tabla('cursos').find(c => String(c.titulo).toLowerCase().includes('ciberseguridad'));
@@ -1829,7 +2325,7 @@ function configurarDefinitivoIPU() {
       puntos: 100
     });
   }
-  return 'Configuracion definitiva IPU lista';
+  return 'Configuracion definitiva IPU lista (v2.2)';
 }
 
 function ss() { return SpreadsheetApp.openById(ID_HOJA); }

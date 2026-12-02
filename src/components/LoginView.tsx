@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Shield,
+  ShieldAlert,
   LogIn,
   Loader2,
   BookOpen,
@@ -8,6 +9,8 @@ import {
   AlertCircle,
   RefreshCw,
   GraduationCap,
+  SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -19,8 +22,6 @@ import {
 import {
   ServerClosedError,
   authenticateStudentGroupWithSheets,
-  fetchServerStatus,
-  getLocalTeacherButtonVisible,
   loginWithSheets,
   verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
@@ -33,12 +34,34 @@ interface LoginViewProps {
   onLoginSuccess: (user: UserSession) => void;
 }
 
+const TEAM_OPTIONS = [
+  'Equipo 1',
+  'Equipo 2',
+  'Equipo 3',
+  'Equipo 4',
+  'Equipo 5',
+  'Equipo 6',
+  'Equipo 7',
+  'Equipo 8',
+] as const;
+
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
-  const [mode, setMode] = useState<'estudiante' | 'profesor'>('estudiante');
+  const [mode, setMode] = useState<'estudiante' | 'profesor'>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('docente') === '1' || sp.get('modo') === 'docente'
+        ? 'profesor'
+        : 'estudiante';
+    } catch {
+      return 'estudiante';
+    }
+  });
   const [gradeLevel, setGradeLevel] = useState<GradeLevelId>('12mo');
-  const [nombreEstudiante, setNombreEstudiante] = useState('');
   const [grupo, setGrupo] = useState<string>(STUDENT_GROUPS[0]);
-  const [usuarioProf, setUsuarioProf] = useState('profesor');
+  const [equipo, setEquipo] = useState<string>(TEAM_OPTIONS[0]);
+  const [jefeEquipo, setJefeEquipo] = useState('');
+  const [integrantes, setIntegrantes] = useState('');
+  const [usuarioProf, setUsuarioProf] = useState('');
   const [clave, setClave] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -47,47 +70,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
-  const [teacherBtnVisible, setTeacherBtnVisible] = useState<boolean>(() =>
-    getLocalTeacherButtonVisible()
-  );
-  const [unlockedTeacherTab, setUnlockedTeacherTab] = useState<boolean>(() => {
-    try {
-      const sp = new URLSearchParams(window.location.search);
-      return sp.get('docente') === '1' || sp.get('modo') === 'docente';
-    } catch {
-      return false;
-    }
-  });
-  const [secretTapCount, setSecretTapCount] = useState(0);
-  const [secretHint, setSecretHint] = useState<string | null>(null);
+  const [adminTapCount, setAdminTapCount] = useState(0);
 
   useEffect(() => {
-    if (unlockedTeacherTab) {
-      setMode('profesor');
-    }
-  }, [unlockedTeacherTab]);
-
-  useEffect(() => {
-    let active = true;
-    void fetchServerStatus().then((res) => {
-      if (!active) return;
-      if (res.ok && res.botonProfesorVisible !== undefined) {
-        setTeacherBtnVisible(res.botonProfesorVisible);
-        if (!res.botonProfesorVisible && !unlockedTeacherTab) {
-          setMode('estudiante');
-        }
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [unlockedTeacherTab]);
-
-  useEffect(() => {
-    if (secretTapCount === 0) return;
-    const t = window.setTimeout(() => setSecretTapCount(0), 2200);
+    if (adminTapCount === 0) return;
+    const t = window.setTimeout(() => setAdminTapCount(0), 1500);
     return () => window.clearTimeout(t);
-  }, [secretTapCount]);
+  }, [adminTapCount]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -96,6 +85,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [cooldownSeconds]);
+
+  const handleCamouflagedAdminTap = () => {
+    const next = adminTapCount + 1;
+    if (next >= 2) {
+      setAdminTapCount(0);
+      setMode((prev) => (prev === 'estudiante' ? 'profesor' : 'estudiante'));
+      setClave('');
+      setError(null);
+    } else {
+      setAdminTapCount(next);
+    }
+  };
 
   const registerFailure = (message: string) => {
     const nextCount = failedAttempts + 1;
@@ -136,13 +137,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setError(null);
 
     if (mode === 'profesor') {
-      if (!usuarioProf.trim() || !clave.trim()) {
-        setError('Escribe tu usuario y contraseña docente.');
+      const loginUser = usuarioProf.trim();
+      if (!loginUser || !clave.trim()) {
+        setError('Escribe tu usuario y contraseña.');
         return;
       }
       setLoading(true);
       try {
-        const session = await loginWithSheets(usuarioProf, clave);
+        const session = await loginWithSheets(loginUser, clave);
         setFailedAttempts(0);
         onLoginSuccess(session);
       } catch (err) {
@@ -157,16 +159,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           normalized.includes('network') ||
           normalized.includes('aborted');
 
-        if (
-          sheetUninitialized &&
-          usuarioProf.trim().toLowerCase() === 'profesor' &&
-          (await verifyLocalProfessorPassword(clave))
-        ) {
+        if (sheetUninitialized && (await verifyLocalProfessorPassword(clave))) {
           setFailedAttempts(0);
           onLoginSuccess({
             id: 1,
-            nombre: 'Eduardo Sanamé Durán',
-            usuario: 'profesor',
+            nombre: PROFESSOR_NAME,
+            usuario: loginUser,
             rol: 'profesor',
             source: 'local',
           });
@@ -175,7 +173,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
         if (normalized.includes('no existe')) {
           registerFailure(
-            'Tu hoja de Google aún no tiene la pestaña "usuarios". Usa tu contraseña docente actual.'
+            'Tu hoja de Google aún no tiene la pestaña "usuarios". Usa tu contraseña actual.'
           );
         } else {
           registerFailure(msg);
@@ -186,7 +184,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Modo Estudiante: Grado (12mo activo; 10mo y 11no vacíos) + Grupo + Contraseña
+    // Modo Estudiante: Grado (12mo activo; 10mo y 11no vacíos) + Grupo + Equipo + Jefe + Integrantes
     if (gradeLevel !== '12mo') {
       setError(
         `Los cursos de ${gradeLevel} grado aún están vacíos para próximas etapas. Selecciona 12mo grado.`
@@ -199,7 +197,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    const displayName = nombreEstudiante.trim() || `Estudiante (${grupo})`;
+    const jefeClean = jefeEquipo.trim();
+    const integrantesClean = integrantes.trim();
+    if (jefeClean.length < 3) {
+      setError('Escribe el nombre completo del Jefe de Equipo para identificar tu equipo.');
+      return;
+    }
+    if (integrantesClean.length < 3) {
+      setError('Escribe los nombres de los integrantes del equipo separados por coma.');
+      return;
+    }
+
+    const displayName = `${jefeClean} (${grupo} · ${equipo})`;
     setLoading(true);
 
     try {
@@ -210,10 +219,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         const session = await authenticateStudentGroupWithSheets(
           grupo,
           clave,
-          nombreEstudiante
+          `${jefeClean} · ${equipo}`
         );
         setFailedAttempts(0);
-        onLoginSuccess(session);
+        onLoginSuccess({
+          ...session,
+          nombre: displayName,
+          grupo,
+          equipo,
+          jefeEquipo: jefeClean,
+          integrantes: integrantesClean,
+        });
         return;
       } catch (err) {
         if (err instanceof ServerClosedError) {
@@ -243,6 +259,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           usuario: grupo,
           rol: 'estudiante',
           grupo,
+          equipo,
+          jefeEquipo: jefeClean,
+          integrantes: integrantesClean,
           source: 'local',
           authNote: serverReason,
         });
@@ -266,21 +285,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       <div className="h-1.5 w-full bg-[#F98012]" />
       <header className="border-b border-[#DEE2E6] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div
-            onClick={() => {
-              const next = secretTapCount + 1;
-              if (next >= 5) {
-                setSecretTapCount(0);
-                setUnlockedTeacherTab(true);
-                setMode('profesor');
-                setSecretHint('Acceso docente habilitado en esta sesión.');
-                window.setTimeout(() => setSecretHint(null), 4000);
-              } else {
-                setSecretTapCount(next);
-              }
-            }}
-            className="flex items-center gap-3 min-w-0 select-none"
-          >
+          <div className="flex items-center gap-3 min-w-0 select-none">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white shadow-xs">
               <GraduationCap className="h-5 w-5" aria-hidden="true" />
             </div>
@@ -293,7 +298,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               </span>
             </div>
           </div>
-          <PWAInstallButton variant="primary" />
+
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="primary" />
+            <button
+              type="button"
+              aria-label="Opciones"
+              onClick={handleCamouflagedAdminTap}
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                mode === 'profesor'
+                  ? 'border-[#CED4DA] bg-[#F1F3F5] text-[#495057]'
+                  : 'border-transparent bg-transparent text-[#ADB5BD] hover:bg-[#F8F9FA] hover:text-[#6A737B]'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -310,9 +330,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               Aula Virtual del {INSTITUTION_NAME}
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-[#495057]">
-              Elige tu <strong>grado escolar (10mo, 11no o 12mo)</strong> y tu grupo para acceder
-              a los cursos del <strong>{PROFESSOR_NAME}</strong>, descargar guías PDF, responder
-              cuestionarios y entregar tus tareas o proyectos desde el teléfono.
+              Elige tu <strong>grado escolar (10mo, 11no o 12mo)</strong> y registra tu{' '}
+              <strong>grupo, equipo, jefe de equipo e integrantes</strong> para acceder a los cursos
+              del <strong>{PROFESSOR_NAME}</strong>, responder cuestionarios evaluativos y entregar
+              tus tareas o proyectos desde el teléfono.
             </p>
 
             <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 max-w-xl">
@@ -322,7 +343,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   <span>12mo Grado Activo</span>
                 </div>
                 <p className="mt-1 text-xs text-[#6A737B]">
-                  Ciberseguridad · Clases, guías PDF, cuestionarios, laboratorio y Proyecto Final
+                  Ciberseguridad · 5 clases ampliadas, guías PDF, quizzes con puntuación real y Proyecto Final
                 </p>
               </div>
               <div className="rounded-xl border border-[#DEE2E6] bg-white p-4">
@@ -340,56 +361,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           {/* Right Login Card */}
           <section className="lg:col-span-5">
             <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-8">
-              {/* Role Switcher (hidden for students when disabled by professor) */}
-              {(teacherBtnVisible || unlockedTeacherTab) && (
-                <div className="mb-5 grid grid-cols-2 rounded-lg bg-[#F1F3F5] p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('estudiante');
-                      setClave('');
-                      setError(null);
-                    }}
-                    className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
-                      mode === 'estudiante'
-                        ? 'bg-white text-[#0F6CBF] shadow-xs'
-                        : 'text-[#495057] hover:text-[#1D2125]'
-                    }`}
-                  >
-                    Soy Estudiante
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('profesor');
-                      setClave('');
-                      setError(null);
-                    }}
-                    className={`min-h-[40px] rounded-md text-xs font-semibold transition ${
-                      mode === 'profesor'
-                        ? 'bg-white text-[#0F6CBF] shadow-xs'
-                        : 'text-[#495057] hover:text-[#1D2125]'
-                    }`}
-                  >
-                    Soy Profesor
-                  </button>
-                </div>
-              )}
-
-              {secretHint && (
-                <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-[#0F6CBF]">
-                  {secretHint}
-                </div>
-              )}
-
               <h2 className="font-display text-xl font-bold text-[#1D2125]">
                 {mode === 'estudiante'
                   ? `Acceso Estudiantil (${gradeLevel})`
-                  : 'Acceso Docente'}
+                  : 'Acceso Administrativo'}
               </h2>
               <p className="mt-1 text-xs text-[#6A737B]">
                 {mode === 'estudiante'
-                  ? 'Selecciona tu grado escolar, grupo y contraseña de clase'
+                  ? 'Identifica a tu grupo y equipo de trabajo antes de iniciar las actividades'
                   : 'Autenticación protegida con tu hoja de Google Sheets'}
               </p>
 
@@ -461,7 +440,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                                   setGrupo(g);
                                   setError(null);
                                 }}
-                                className={`min-h-[42px] rounded-lg border px-2 py-2 text-xs font-semibold transition ${
+                                className={`min-h-[40px] rounded-lg border px-2 py-2 text-xs font-semibold transition ${
                                   grupo === g
                                     ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
                                     : 'border-[#CED4DA] bg-white text-[#495057] hover:bg-[#F8F9FA]'
@@ -473,39 +452,94 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                           </div>
                         </div>
 
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor="login-equipo"
+                              className="block text-xs font-semibold text-[#1D2125]"
+                            >
+                              Equipo
+                            </label>
+                            <select
+                              id="login-equipo"
+                              value={equipo}
+                              onChange={(e) => setEquipo(e.target.value)}
+                              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3 text-sm font-medium text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                            >
+                              {TEAM_OPTIONS.map((eq) => (
+                                <option key={eq} value={eq}>
+                                  {eq}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="login-clave"
+                              className="block text-xs font-semibold text-[#1D2125]"
+                            >
+                              Contraseña ({grupo})
+                            </label>
+                            <input
+                              id="login-clave"
+                              type={showPassword ? 'text' : 'password'}
+                              autoComplete="current-password"
+                              value={clave}
+                              onChange={(e) => setClave(e.target.value)}
+                              placeholder="Clave de clase"
+                              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                            />
+                          </div>
+                        </div>
+
                         <div>
                           <label
-                            htmlFor="login-clave"
+                            htmlFor="login-jefe"
                             className="block text-xs font-semibold text-[#1D2125]"
                           >
-                            Contraseña del grupo ({grupo})
+                            Nombre completo del Jefe de Equipo *
                           </label>
                           <input
-                            id="login-clave"
-                            type={showPassword ? 'text' : 'password'}
-                            autoComplete="current-password"
-                            value={clave}
-                            onChange={(e) => setClave(e.target.value)}
-                            placeholder="Clave asignada por el profesor"
+                            id="login-jefe"
+                            type="text"
+                            value={jefeEquipo}
+                            onChange={(e) => setJefeEquipo(e.target.value)}
+                            placeholder="Ej. Laura Martínez Pérez"
                             className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                           />
                         </div>
 
                         <div>
                           <label
-                            htmlFor="login-nombre"
-                            className="block text-xs font-semibold text-[#1D2125]"
+                            htmlFor="login-integrantes"
+                            className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
                           >
-                            Tu nombre y apellido (para tareas y foro)
+                            <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                            <span>Integrantes del equipo (separados por coma) *</span>
                           </label>
-                          <input
-                            id="login-nombre"
-                            type="text"
-                            value={nombreEstudiante}
-                            onChange={(e) => setNombreEstudiante(e.target.value)}
-                            placeholder="Ej. Laura Martínez"
-                            className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          <textarea
+                            id="login-integrantes"
+                            rows={2}
+                            value={integrantes}
+                            onChange={(e) => setIntegrantes(e.target.value)}
+                            placeholder="Ej. Laura Martínez, Carlos Pérez, Ana Gómez, Luis Díaz, Sofía Ruiz"
+                            className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                           />
+                        </div>
+
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
+                          <ShieldAlert
+                            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                            aria-hidden="true"
+                          />
+                          <p>
+                            <strong>Evaluación oficial activa (20 pts de Pregunta 4):</strong> no
+                            abras cuestionarios solo por curiosear. En el 1.er intento cada error
+                            pierde <strong>1 pt</strong> y solo existe <strong>1 reintento</strong>{' '}
+                            con penalización de <strong>-0.5 pts</strong>. Únicamente el profesor
+                            puede reiniciar el avance.
+                          </p>
                         </div>
                       </>
                     )}
@@ -517,7 +551,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         htmlFor="login-usuario"
                         className="block text-xs font-semibold text-[#1D2125]"
                       >
-                        Usuario docente
+                        Usuario
                       </label>
                       <input
                         id="login-usuario"
@@ -525,7 +559,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         autoComplete="username"
                         value={usuarioProf}
                         onChange={(e) => setUsuarioProf(e.target.value)}
-                        placeholder="profesor"
+                        placeholder="Usuario"
                         className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                       />
                     </div>
@@ -535,7 +569,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         htmlFor="login-clave-prof"
                         className="block text-xs font-semibold text-[#1D2125]"
                       >
-                        Contraseña docente
+                        Contraseña
                       </label>
                       <input
                         id="login-clave-prof"
@@ -543,7 +577,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         autoComplete="current-password"
                         value={clave}
                         onChange={(e) => setClave(e.target.value)}
-                        placeholder="Contraseña de tu Google Sheet"
+                        placeholder="Contraseña"
                         className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                       />
                     </div>
@@ -599,14 +633,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 {mode === 'estudiante' ? (
                   <p>
                     {selectedGradeInfo.active
-                      ? 'Solicita la clave de tu grupo (12mo 1 a 12mo 4) directamente al docente titular.'
+                      ? 'Solo un teléfono por equipo registra al Jefe de Equipo y sus integrantes. Solicita la clave de tu grupo al docente.'
                       : `Espacio reservado para ${gradeLevel} grado. El profesor publicará aquí las asignaturas futuras.`}
                   </p>
                 ) : (
-                  <p>
-                    Acceso exclusivo para el docente titular ({PROFESSOR_NAME}). Puedes cambiar tu
-                    contraseña dentro de <strong>Panel Docente</strong>.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>Acceso restringido ({PROFESSOR_NAME}).</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('estudiante');
+                        setClave('');
+                        setError(null);
+                      }}
+                      className="font-semibold text-[#0F6CBF] hover:underline"
+                    >
+                      ← Volver a acceso estudiantil
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -640,3 +684,4 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     </div>
   );
 };
+

@@ -691,7 +691,7 @@ export async function analyzeProjectAgainstPattern(
     introAlerts.push('No se encontró la sección "Introducción" en el documento.');
   }
 
-  // 3. PREGUNTA 1: TELEFORMACIÓN Y MOODLE (15 pts — penaliza respuestas cortas tipo "Moodle es esto y ya")
+  // 3. PREGUNTA 1: TELEFORMACIÓN Y MOODLE (13 pts — penaliza respuestas cortas tipo "Moodle es esto y ya")
   const preg1Slice = sliceSectionWindow(
     fullNorm,
     [
@@ -725,14 +725,14 @@ export async function analyzeProjectAgainstPattern(
   const p1Alerts: string[] = [];
   if (!bajoTextoExtraido) {
     if (p1Words >= 80 && p1Hits >= 6) {
-      preg1Pts = 15;
+      preg1Pts = 13;
       p1Findings.push(`Desarrollo amplio y fundamentado (~${p1Words} palabras, ${p1Hits} conceptos clave).`);
     } else if ((p1Words >= 40 || preg1Slice.foundHeading) && p1Hits >= 4) {
-      preg1Pts = 10;
+      preg1Pts = 9;
       p1Findings.push(`Respuesta correcta pero de amplitud media (~${p1Words} palabras).`);
       p1Alerts.push('Falta profundizar más en qué es teleformación y el enfoque pedagógico de Moodle.');
     } else if (p1Hits >= 3) {
-      preg1Pts = 5;
+      preg1Pts = 4;
       p1Alerts.push(
         'Respuesta superficial (solo define Moodle/teleformación brevemente sin desarrollar utilidad ni características).'
       );
@@ -745,7 +745,7 @@ export async function analyzeProjectAgainstPattern(
     p1Alerts.push('Texto insuficiente para evaluar la Pregunta 1.');
   }
 
-  // 4. PREGUNTA 2: CARACTERÍSTICAS E INTERACTIVIDAD (15 pts — penaliza solo listar "foro, quiz y ya")
+  // 4. PREGUNTA 2: CARACTERÍSTICAS E INTERACTIVIDAD (14 pts — penaliza solo listar "foro, quiz y ya")
   const preg2Slice = sliceSectionWindow(
     fullNorm,
     [
@@ -790,12 +790,12 @@ export async function analyzeProjectAgainstPattern(
   const p2Alerts: string[] = [];
   if (!bajoTextoExtraido) {
     if (p2Words >= 85 && p2ToolsHits >= 4 && p2FeatureHits >= 4) {
-      preg2Pts = 15;
+      preg2Pts = 14;
       p2Findings.push(
         `Explica características y métodos interactivos con amplitud (~${p2Words} palabras, ${p2ToolsHits} herramientas explicadas).`
       );
     } else if (p2Words >= 45 && p2ToolsHits >= 3 && p2FeatureHits >= 2) {
-      preg2Pts = 10;
+      preg2Pts = 9;
       p2Findings.push(`Menciona herramientas interactivas (~${p2Words} palabras).`);
       p2Alerts.push('Conviene explicar mejor para qué sirve cada método interactivo, no solo nombrarlos.');
     } else if (p2ToolsHits >= 2 && p2FeatureHits >= 2) {
@@ -812,7 +812,7 @@ export async function analyzeProjectAgainstPattern(
     p2Alerts.push('Texto insuficiente para evaluar la Pregunta 2.');
   }
 
-  // 5. PREGUNTA 3: USO EN CUBA Y BRECHA DIGITAL (15 pts)
+  // 5. PREGUNTA 3: USO EN CUBA Y BRECHA DIGITAL (13 pts)
   const preg3Slice = sliceSectionWindow(
     fullNorm,
     [/\bpregunta\s*3\b/, /3[.)]\s*[¿?]?por que su uso en cuba/, /\buso en cuba\b/, /\bbrecha digital\b/],
@@ -844,14 +844,14 @@ export async function analyzeProjectAgainstPattern(
   if (!bajoTextoExtraido) {
     const hasCubaAndBrecha = p3Seg.includes('cuba') && p3Seg.includes('brecha');
     if (p3Words >= 75 && hasCubaAndBrecha && p3Hits >= 5) {
-      preg3Pts = 15;
+      preg3Pts = 13;
       p3Findings.push(`Análisis contextualizado en Cuba y brecha digital (~${p3Words} palabras).`);
     } else if (hasCubaAndBrecha && p3Hits >= 3) {
-      preg3Pts = 11;
+      preg3Pts = 9;
       p3Findings.push(`Aborda Cuba y brecha digital (~${p3Words} palabras).`);
       p3Alerts.push('Se puede argumentar más el impacto práctico de la brecha digital y cómo mitigarla.');
     } else if (p3Hits >= 3) {
-      preg3Pts = 5;
+      preg3Pts = 4;
       p3Alerts.push('Falta desarrollar la relación explícita entre el uso en Cuba y la brecha digital.');
     } else {
       preg3Pts = 0;
@@ -915,30 +915,43 @@ export async function analyzeProjectAgainstPattern(
     conclAlerts.push('Texto insuficiente para evaluar Conclusiones y Recomendaciones.');
   }
 
-  // 8. ANEXOS (CAPTURAS REALES) Y BIBLIOGRAFÍA (5 pts)
+  // 8. ANEXOS (CAPTURAS REALES) Y BIBLIOGRAFÍA (10 pts = igual valor que Introducción y Conclusiones)
   const hasBiblioHeading = /\bbibliografia\b|\bfuentes consultadas\b|\breferencias\b/.test(fullNorm);
   const hasAnexosHeading = /\banexos\b|\banexo\b|\bcapturas\b/.test(fullNorm);
   let anexosPts = 0;
   const anexosFindings: string[] = [];
   const anexosAlerts: string[] = [];
-  if (extracted.imageCount >= 2) {
-    anexosPts += 3;
-    anexosFindings.push(`${extracted.imageCount} imagen(es) / captura(s) detectadas en el archivo.`);
-  } else if (extracted.imageCount === 1) {
-    anexosPts += 1.5;
-    anexosAlerts.push('Solo se detectó 1 imagen; se recomiendan varias capturas en Anexos.');
+  if (!bajoTextoExtraido) {
+    if (extracted.imageCount >= 3) {
+      anexosPts += 6;
+      anexosFindings.push(`${extracted.imageCount} capturas/imágenes detectadas en el archivo (+6 pts).`);
+    } else if (extracted.imageCount === 2) {
+      anexosPts += 4;
+      anexosFindings.push('2 capturas/imágenes detectadas en el archivo (+4 pts).');
+      anexosAlerts.push('Incluye al menos 3 capturas (aula, cuestionario/tarea y foro) para obtener el máximo en Anexos.');
+    } else if (extracted.imageCount === 1) {
+      anexosPts += 2;
+      anexosAlerts.push('Solo se detectó 1 imagen; se recomiendan al menos 3 capturas reales en Anexos.');
+    } else {
+      anexosAlerts.push('No se detectaron imágenes/capturas incrustadas en los Anexos.');
+    }
+    if (hasAnexosHeading) {
+      anexosPts += 2;
+      anexosFindings.push('Apartado explícito de Anexos detectado.');
+    } else {
+      anexosAlerts.push('Falta el encabezado/sección "Anexos".');
+    }
+    if (hasBiblioHeading) {
+      anexosPts += 2;
+      anexosFindings.push('Sección de Bibliografía/Fuentes detectada.');
+    } else {
+      anexosAlerts.push('Falta el apartado de Bibliografía.');
+    }
   } else {
-    anexosAlerts.push('No se detectaron imágenes/capturas incrustadas en los Anexos.');
+    anexosPts = 0;
+    anexosAlerts.push('Texto insuficiente para evaluar Anexos y Bibliografía.');
   }
-  if (hasAnexosHeading) anexosPts += 1;
-  else anexosAlerts.push('Falta el encabezado/sección "Anexos".');
-  if (hasBiblioHeading) {
-    anexosPts += 1;
-    anexosFindings.push('Sección de Bibliografía/Fuentes detectada.');
-  } else {
-    anexosAlerts.push('Falta el apartado de Bibliografía.');
-  }
-  anexosPts = Math.min(5, Math.round(anexosPts));
+  anexosPts = Math.min(10, Math.round(anexosPts));
 
   const secciones: ProjectPatternCheckItem[] = [
     {
@@ -963,27 +976,27 @@ export async function analyzeProjectAgainstPattern(
     {
       id: 'preg1',
       titulo: PROJECT_REFERENCE_PATTERN[2].titulo,
-      estado: preg1Pts >= 13 ? 'completo' : preg1Pts >= 8 ? 'parcial' : 'incompleto',
+      estado: preg1Pts >= 11 ? 'completo' : preg1Pts >= 7 ? 'parcial' : 'incompleto',
       puntosSugeridos: preg1Pts,
-      maxPuntos: 15,
+      maxPuntos: 13,
       hallazgos: p1Findings,
       alertas: p1Alerts,
     },
     {
       id: 'preg2',
       titulo: PROJECT_REFERENCE_PATTERN[3].titulo,
-      estado: preg2Pts >= 13 ? 'completo' : preg2Pts >= 8 ? 'parcial' : 'incompleto',
+      estado: preg2Pts >= 12 ? 'completo' : preg2Pts >= 7 ? 'parcial' : 'incompleto',
       puntosSugeridos: preg2Pts,
-      maxPuntos: 15,
+      maxPuntos: 14,
       hallazgos: p2Findings,
       alertas: p2Alerts,
     },
     {
       id: 'preg3',
       titulo: PROJECT_REFERENCE_PATTERN[4].titulo,
-      estado: preg3Pts >= 13 ? 'completo' : preg3Pts >= 8 ? 'parcial' : 'incompleto',
+      estado: preg3Pts >= 11 ? 'completo' : preg3Pts >= 7 ? 'parcial' : 'incompleto',
       puntosSugeridos: preg3Pts,
-      maxPuntos: 15,
+      maxPuntos: 13,
       hallazgos: p3Findings,
       alertas: p3Alerts,
     },
@@ -1008,9 +1021,9 @@ export async function analyzeProjectAgainstPattern(
     {
       id: 'anexos',
       titulo: PROJECT_REFERENCE_PATTERN[7].titulo,
-      estado: anexosPts >= 4 ? 'completo' : anexosPts >= 2 ? 'parcial' : 'incompleto',
+      estado: anexosPts >= 8 ? 'completo' : anexosPts >= 4 ? 'parcial' : 'incompleto',
       puntosSugeridos: anexosPts,
-      maxPuntos: 5,
+      maxPuntos: 10,
       hallazgos: anexosFindings,
       alertas: anexosAlerts,
     },

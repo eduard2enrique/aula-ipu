@@ -12,6 +12,7 @@ import type {
   PdfResource,
   ProjectRubricCriterion,
   QuizQuestion,
+  TeamSessionRecord,
   UploadControlConfig,
   UserRole,
   UserSession,
@@ -783,7 +784,7 @@ interface RemoteFinalProjectRow {
 
 const DEFAULT_EVIDENCE: MoodleEvidenceSnapshot = {
   clasesCompletadas: 0,
-  totalClases: 4,
+  totalClases: 5,
   cuestionariosHechos: 0,
   promedioCuestionarios: null,
   laboratorioPhishing: false,
@@ -1123,6 +1124,76 @@ export async function changeUserPasswordInSheets(params: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Error de red al cambiar contraseña.',
+    };
+  }
+}
+
+export async function registerTeamSessionInSheets(params: {
+  token?: string;
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+  integrantes: string;
+}): Promise<{ ok: boolean; id?: string; unsupportedAction?: boolean; error?: string }> {
+  try {
+    const res = await callAppsScriptPost<{ ok: boolean; id?: string; error?: string }>({
+      accion: 'registrarEquipoSesion',
+      token: params.token,
+      grupo: params.grupo,
+      equipo: params.equipo,
+      jefeEquipo: params.jefeEquipo,
+      integrantes: params.integrantes,
+    });
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al registrar el equipo.',
+    };
+  }
+}
+
+export async function fetchTeamRegistryFromSheets(token?: string): Promise<TeamSessionRecord[] | null> {
+  const res = await tryExtendedAction({
+    accion: 'getEquiposRegistro',
+    rol: 'profesor',
+    token,
+  });
+  if (!res.synced || !res.data || !Array.isArray(res.data.equipos)) {
+    return null;
+  }
+  return res.data.equipos as TeamSessionRecord[];
+}
+
+export async function resetTeamProgressInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  grupo: string;
+  equipo: string;
+}): Promise<{ ok: boolean; entregasEliminadas?: number; unsupportedAction?: boolean; error?: string }> {
+  try {
+    const res = await callAppsScriptPost<{
+      ok: boolean;
+      entregasEliminadas?: number;
+      error?: string;
+    }>({
+      accion: 'reiniciarAvanceEquipo',
+      rol: params.rol,
+      token: params.token,
+      grupo: params.grupo,
+      equipo: params.equipo,
+    });
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al reiniciar el avance del equipo.',
     };
   }
 }

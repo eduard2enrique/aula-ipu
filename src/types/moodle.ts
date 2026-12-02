@@ -6,9 +6,22 @@ export interface UserSession {
   usuario: string;
   rol: UserRole;
   grupo?: string;
+  equipo?: string;
+  jefeEquipo?: string;
+  integrantes?: string;
   token?: string;
   source: 'sheets' | 'local';
   authNote?: string;
+}
+
+export interface TeamSessionRecord {
+  id: string;
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+  integrantes: string;
+  ultimoAcceso: string;
+  reinicios?: number;
 }
 
 export interface QuizQuestion {
@@ -67,6 +80,7 @@ export interface Submission {
   estado: 'Enviado para calificar' | 'Calificado';
   puntos?: number;
   retroalimentacion?: string;
+  autoEvaluada?: boolean;
 }
 
 export interface ForumPost {
@@ -104,8 +118,14 @@ export type GradeLevelId = '10mo' | '11no' | '12mo';
 
 export interface QuizAttempt {
   lessonId: string;
+  teamKey?: string;
   score: number;
+  effectiveScore?: number;
+  penalizedPoints?: number;
   total: number;
+  attemptNumber?: number;
+  locked?: boolean;
+  firstAttemptWrongIds?: string[];
   fecha: string;
   answers: Record<string, number>;
   teacherScore?: number;

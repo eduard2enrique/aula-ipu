@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckSquare,
   Download,
@@ -50,6 +50,7 @@ interface FinalProjectSectionProps {
   selectedTeam?: string;
   onChangeTeam?: (team: string) => void;
   defaultUploaderName?: string;
+  defaultMembers?: string;
   onChangeUploaderName?: (name: string) => void;
   onAddFinalProject: (project: FinalProjectSubmission) => void;
   onUpgradeSession: (session: UserSession) => void;
@@ -100,6 +101,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   selectedTeam,
   onChangeTeam,
   defaultUploaderName,
+  defaultMembers,
   onChangeUploaderName,
   onAddFinalProject,
   onUpgradeSession,
@@ -118,9 +120,18 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
     setLocalEquipo(nextTeam);
     onChangeTeam?.(nextTeam);
   };
-  const [subidoPor, setSubidoPor] = useState(defaultUploaderName || '');
+  const [subidoPor, setSubidoPor] = useState(defaultUploaderName || user.jefeEquipo || '');
   const [expectedTeamSize, setExpectedTeamSize] = useState<number>(5);
-  const [integrantes, setIntegrantes] = useState('');
+  const [integrantes, setIntegrantes] = useState(defaultMembers || user.integrantes || '');
+
+  useEffect(() => {
+    if (!subidoPor && (defaultUploaderName || user.jefeEquipo)) {
+      setSubidoPor(defaultUploaderName || user.jefeEquipo || '');
+    }
+    if (!integrantes && (defaultMembers || user.integrantes)) {
+      setIntegrantes(defaultMembers || user.integrantes || '');
+    }
+  }, [defaultUploaderName, defaultMembers, user.jefeEquipo, user.integrantes, subidoPor, integrantes]);
   const [comentario, setComentario] = useState('');
   const [selectedFile, setSelectedFile] = useState<ValidatedProjectFile | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -177,16 +188,16 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : 'Inicia sesión con la contraseña real de tu grupo',
     },
     {
-      label: 'Quizzes en Moodle (hasta 8 pts de Pregunta 4)',
+      label: 'Quizzes en Moodle (5 × 1.6 pts = 8 pts de Pregunta 4)',
       done: evidence.cuestionariosHechos >= 1,
       detail:
         evidence.cuestionariosHechos > 0
-          ? `${evidence.cuestionariosHechos} de 4 hecho(s)${
+          ? `${evidence.cuestionariosHechos} de 5 hecho(s)${
               evidence.promedioCuestionarios !== null
                 ? ` · Promedio ${evidence.promedioCuestionarios}%`
                 : ''
             }`
-          : '0 de 4 cuestionarios respondidos',
+          : '0 de 5 cuestionarios respondidos',
     },
     {
       label: 'Tareas enviadas y evaluadas (hasta 8 pts de Pregunta 4)',
@@ -1046,7 +1057,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-3">
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Quizzes (hasta 8 pts): <strong>{evidence.cuestionariosHechos}/4</strong>
+                  Quizzes (hasta 8 pts · 1.6 c/u): <strong>{evidence.cuestionariosHechos}/5</strong>
                   {evidence.promedioCuestionarios !== null
                     ? ` (${evidence.promedioCuestionarios}%)`
                     : ''}
