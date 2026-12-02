@@ -784,7 +784,7 @@ interface RemoteFinalProjectRow {
 
 const DEFAULT_EVIDENCE: MoodleEvidenceSnapshot = {
   clasesCompletadas: 0,
-  totalClases: 5,
+  totalClases: 6,
   cuestionariosHechos: 0,
   promedioCuestionarios: null,
   laboratorioPhishing: false,

@@ -188,28 +188,28 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : 'Inicia sesión con la contraseña real de tu grupo',
     },
     {
-      label: 'Quizzes en Moodle (5 × 1.6 pts = 8 pts de Pregunta 4)',
+      label: 'Quizzes en Moodle (6 × 1.33 pts = 8 pts de Pregunta 4)',
       done: evidence.cuestionariosHechos >= 1,
       detail:
         evidence.cuestionariosHechos > 0
-          ? `${evidence.cuestionariosHechos} de 5 hecho(s)${
+          ? `${evidence.cuestionariosHechos} de 6 hecho(s)${
               evidence.promedioCuestionarios !== null
                 ? ` · Promedio ${evidence.promedioCuestionarios}%`
                 : ''
             }`
-          : '0 de 5 cuestionarios respondidos',
+          : '0 de 6 cuestionarios respondidos',
     },
     {
-      label: 'Tareas enviadas y evaluadas (hasta 8 pts de Pregunta 4)',
+      label: 'Tareas enviadas y evaluadas (6 × 1.33 pts = 8 pts de Pregunta 4)',
       done: evidence.tareasEntregadas >= 1,
       detail:
         evidence.tareasEntregadas > 0
-          ? `${evidence.tareasEntregadas} de 5 entregada(s)${
+          ? `${evidence.tareasEntregadas} de 6 entregada(s)${
               evidence.promedioTareas !== undefined && evidence.promedioTareas !== null
                 ? ` · Promedio ${evidence.promedioTareas}%`
                 : ''
             }`
-          : '0 de 5 entregas registradas',
+          : '0 de 6 entregas registradas',
     },
     {
       label: 'Participación en el Foro de debate (hasta 4 pts de Pregunta 4)',
@@ -1057,13 +1057,13 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-3">
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Quizzes (hasta 8 pts · 1.6 c/u): <strong>{evidence.cuestionariosHechos}/5</strong>
+                  Quizzes (hasta 8 pts · 1.33 c/u): <strong>{evidence.cuestionariosHechos}/6</strong>
                   {evidence.promedioCuestionarios !== null
                     ? ` (${evidence.promedioCuestionarios}%)`
                     : ''}
                 </div>
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Tareas (hasta 8 pts): <strong>{evidence.tareasEntregadas}/5</strong>
+                  Tareas (hasta 8 pts · 1.33 c/u): <strong>{evidence.tareasEntregadas}/6</strong>
                   {evidence.promedioTareas !== undefined && evidence.promedioTareas !== null
                     ? ` (${evidence.promedioTareas}%)`
                     : ''}

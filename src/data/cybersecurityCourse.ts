@@ -9,7 +9,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.12';
+export const APP_VERSION = 'v1.13';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -119,7 +119,7 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
     id: 'preg4',
     label: '6. Pregunta 4: Interacción en Moodle (Quiz, Foro y Tarea)',
     detail:
-      'Vale 20 puntos automáticos exclusivos de 5 Quizzes (1.6 pts c/u = 8 pts), 5 Tareas (1.6 pts c/u = 8 pts) y Foro (4 pts) en el Aula Virtual (recalificable por el docente).',
+      'Vale 20 puntos automáticos exclusivos de 6 Quizzes (~1.33 pts c/u = 8 pts), 6 Tareas (~1.33 pts c/u = 8 pts) y Foro (4 pts) en el Aula Virtual (recalificable por el docente).',
     maxPuntos: 20,
   },
   {
@@ -227,16 +227,16 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
     titulo: '6. Pregunta 4: Interacción real en Moodle — Quiz, Foro y Tarea (20 pts)',
     maxPuntos: 20,
     obligatorio: [
-      'Quizzes 1–5 completados (1.6 pts c/u = hasta 8 pts; fallar en intento 1 resta 1 pt y reintento recupera máx. 0.5 pt)',
-      'Tareas 1–5 entregadas y evaluadas (1.6 pts c/u = hasta 8 pts; autoevaluadas por la app y recalificables por el profesor)',
+      'Quizzes 1–6 completados (~1.33 pts c/u = hasta 8 pts; fallar en intento 1 resta 1 pt y reintento recupera máx. 0.5 pt)',
+      'Tareas 1–6 entregadas y evaluadas (~1.33 pts c/u = hasta 8 pts; autoevaluadas por la app y recalificables por el profesor)',
       'Participación activa del equipo en el Foro de debate (hasta 4 pts)',
     ],
     criterioCompleto:
-      'Los 20 puntos salen directamente de la interacción del equipo en 5 Quizzes (8), 5 Tareas (8) y Foro (4), recalificable por el profesor.',
+      'Los 20 puntos salen directamente de la interacción del equipo en 6 Quizzes (8), 6 Tareas (8) y Foro (4), recalificable por el profesor.',
     alertaSuperficial:
       'Falta completar quizzes, entregar tareas o participar en el foro dentro del Aula Virtual.',
     ejemploModelo:
-      'Resume su experiencia participando en los 5 quizzes, 5 tareas y foro del curso, respaldada por la nota acumulada de 20 puntos en Moodle.',
+      'Resume su experiencia participando en los 6 quizzes, 6 tareas y foro del curso, respaldada por la nota acumulada de 20 puntos en Moodle.',
   },
   {
     id: 'conclusiones',
@@ -272,10 +272,10 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
 ];
 
-export const PREGUNTA4_QUIZ_TOTAL = 5;
-export const PREGUNTA4_TASK_TOTAL = 5;
-export const PREGUNTA4_QUIZ_UNIT_PTS = 1.6; // 5 * 1.6 = 8.0 pts
-export const PREGUNTA4_TASK_UNIT_PTS = 1.6; // 5 * 1.6 = 8.0 pts
+export const PREGUNTA4_QUIZ_TOTAL = 6;
+export const PREGUNTA4_TASK_TOTAL = 6;
+export const PREGUNTA4_QUIZ_UNIT_PTS = 8 / 6; // 6 * 1.333... = 8.0 pts
+export const PREGUNTA4_TASK_UNIT_PTS = 8 / 6; // 6 * 1.333... = 8.0 pts
 export const PREGUNTA4_FORUM_MAX_PTS = 4; // 4.0 pts
 
 export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
@@ -285,11 +285,11 @@ export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
   const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, ev.totalClases || PREGUNTA4_QUIZ_TOTAL);
   const completedQuizzesRatio = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef);
   const quizPerformance = (ev.promedioCuestionarios ?? 0) / 100;
-  // Cada quiz vale 1.6 pts (8 pts total con 5 quizzes al 100%)
+  // Cada quiz vale ~1.33 pts (8 pts total con 6 quizzes al 100%)
   const quizPts = completedQuizzesRatio * quizPerformance * 8;
 
   const completedTasksRatio = Math.min(1, ev.tareasEntregadas / PREGUNTA4_TASK_TOTAL);
-  // Cada tarea vale 1.6 pts (8 pts total con 5 tareas al 100%)
+  // Cada tarea vale ~1.33 pts (8 pts total con 6 tareas al 100%)
   const taskPts =
     ev.promedioTareas !== undefined && ev.promedioTareas !== null
       ? completedTasksRatio * (ev.promedioTareas / 100) * 8
@@ -309,6 +309,7 @@ const TASK_SPECIFIC_KEYWORDS: Record<string, string[]> = {
   'tarea-cib-3': ['https', 'tls', 'cifr', 'dns', 'ip', 'ssh', 'sftp', 'ftp', 'telnet'],
   'tarea-cib-4': ['2fa', 'doble', 'codigo', 'frase', 'gestor', 'caracter', 'cuenta', 'clave'],
   'tarea-cib-5': ['3-2-1', 'copia', 'respaldo', 'nube', 'desconect', 'incidente', 'sesion', 'cambiar'],
+  'tarea-cib-6': ['privacidad', 'huella', 'perfil', 'doxing', 'ciberacoso', 'geolocaliz', 'redes', 'oversharing', 'sharenting', '2fa'],
 };
 
 const GENERAL_TECH_KEYWORDS = [
@@ -331,6 +332,10 @@ const GENERAL_TECH_KEYWORDS = [
   'riesgo',
   'brecha',
   'red',
+  'huella',
+  'redes',
+  'perfil',
+  'acoso',
 ];
 
 export function evaluateTaskAutoScore(
@@ -402,12 +407,13 @@ export function evaluateTaskAutoScore(
   );
   const aportado = Math.round(((total / 100) * PREGUNTA4_TASK_UNIT_PTS) * 100) / 100;
 
+  const maxUnitLabel = (Math.round(PREGUNTA4_TASK_UNIT_PTS * 100) / 100).toFixed(2);
   const retro =
     total >= 90
-      ? `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Excelente explicación técnica, medidas concretas y estructura clara.`
+      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Excelente explicación técnica, medidas concretas y estructura clara.`
       : total >= 70
-      ? `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Respuesta correcta; puedes profundizar un poco más en los conceptos técnicos y ejemplos.`
-      : `Evaluación automática (${total}/100 · +${aportado}/1.6 pts Preg. 4): Respuesta superficial o incompleta frente a la consigna; conviene ampliar argumentos técnicos (recalificable por el docente).`;
+      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Respuesta correcta; puedes profundizar un poco más en los conceptos técnicos y ejemplos.`
+      : `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Respuesta superficial o incompleta frente a la consigna; conviene ampliar argumentos técnicos (recalificable por el docente).`;
 
   return {
     puntos: total,
@@ -425,7 +431,7 @@ export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
   titulo: 'Ciberseguridad',
   descripcion:
-    'Curso teórico-práctico de seguridad informática y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 5 clases enriquecidas, casos reales, laboratorio de phishing, tareas autoevaluables y preparación para el Proyecto Final Moodle.',
+    'Curso teórico-práctico de seguridad informática, privacidad en redes sociales y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 6 clases ampliadas, casos reales, laboratorio de phishing, tareas autoevaluables y preparación para el Proyecto Final Moodle.',
   profesor: PROFESSOR_NAME,
   profesor_id: 1,
   codigo: 'CIB-101',
@@ -478,6 +484,16 @@ export const CYBERSECURITY_COURSE: Course = {
           subtitulo: '3. Caso práctico de análisis en el IPU',
           texto:
             'Imagina que en el grupo circula una app llamada "CalculadoraCientíficaPro.apk" que pesa 18 MB y al instalarla exige acceso a SMS, Contactos y Almacenamiento completo. Aunque funcione como calculadora, está violando el principio de mínimo privilegio y actúa como potencial spyware capaz de interceptar códigos 2FA enviados por SMS.',
+        },
+        {
+          subtitulo: '4. Lista rápida de defensa diaria antes de instalar o compartir',
+          texto:
+            'En la práctica diaria dentro del preuniversitario, aplicar la ciberseguridad no depende de herramientas costosas sino de hábitos verificables cada vez que descargas o abres un archivo.',
+          puntosClave: [
+            'Superficie de ataque: Cada aplicación extra, enlace abierto o sesión olvidada amplía las puertas posibles para un atacante; menos apps innecesarias = menor riesgo.',
+            'Higiene de permisos en Android/iOS: Revisa en Ajustes -> Aplicaciones qué apps tienen acceso a Cámara, Micrófono, Ubicación o SMS y revoca todo permiso injustificado.',
+            'Actualizaciones de seguridad: Mantener actualizado el navegador y el sistema corrige vulnerabilidades conocidas antes de que sean explotadas.',
+          ],
         },
       ],
       quiz: [
@@ -589,6 +605,16 @@ export const CYBERSECURITY_COURSE: Course = {
             'Revisa letra por letra el dominio antes de escribir usuario y contraseña.',
             'Desconfía de enlaces acortados enviados por supuestos premios o bloqueos urgentes.',
             'Activa Verificación en Dos Pasos (2FA) preferiblemente con app autenticadora antes que SMS cuando sea posible.',
+          ],
+        },
+        {
+          subtitulo: '3. Smishing, Vishing y estafas frecuentes por WhatsApp',
+          texto:
+            'En el contexto móvil actual, gran parte de los robos de cuentas ocurren sin correos electrónicos: llegan por SMS (smishing), llamadas engañosas (vishing) o mensajes reenviados en grupos estudiantiles prometiendo recargas, bonos de datos o becas urgentes.',
+          puntosClave: [
+            'Nunca reenvíes enlaces de supuestos "bonos" a tus grupos: la viralización multiplica las víctimas entre tus propios compañeros.',
+            'Si un supuesto amigo te pide por mensaje el código de 6 dígitos que acaba de llegar a tu SMS "porque te lo envió por error", NO lo entregues: es el código de secuestro de tu cuenta de WhatsApp o Telegram.',
+            'Desactiva los datos o usa VPN confiable cuando necesites navegar desde puntos Wi-Fi públicos abiertos y evita iniciar sesión bancaria o académica allí.',
           ],
         },
       ],
@@ -709,6 +735,16 @@ export const CYBERSECURITY_COURSE: Course = {
             'Tokens firmados (HMAC): Incluso sobre HTTPS, las plataformas modernas verifican la identidad mediante tokens temporales con firma criptográfica para impedir suplantaciones.',
           ],
         },
+        {
+          subtitulo: '3. Firewall, puertos de red y cómo viaja una entrega en Moodle',
+          texto:
+            'Cuando subes una tarea o respondes un cuestionario en nuestra Aula Virtual, tu navegador resuelve el dominio vía DNS, abre un túnel cifrado TLS sobre el puerto 443 (HTTPS) y envía los datos autenticados por tu token de sesión.',
+          puntosClave: [
+            'Firewall (cortafuegos): Filtra qué puertos y direcciones tienen permiso para entrar o salir de un servidor o dispositivo, cerrando servicios innecesarios.',
+            'Certificado TLS inválido: Si el navegador muestra advertencia roja de "Su conexión no es privada", significa que el certificado no coincide con el sitio real o alguien intercepta la red; nunca fuerces el acceso.',
+            'Puertos clásicos para recordar: HTTP (80), HTTPS (443), SSH/SFTP (22), FTP clásico inseguro (21), SMTP (25/587).',
+          ],
+        },
       ],
       quiz: [
         {
@@ -820,6 +856,16 @@ export const CYBERSECURITY_COURSE: Course = {
             'Aísla el equipo desconectando datos o Wi-Fi si instalaste un archivo dudoso.',
             'Cambia de inmediato la contraseña desde un dispositivo limpio (y cambia otras cuentas donde la hayas reutilizado).',
             'Revoca/cierra todas las sesiones abiertas, activa 2FA y avisa al docente si involucra plataformas académicas.',
+          ],
+        },
+        {
+          subtitulo: '3. Seguridad física del dispositivo y auditoría de respaldos',
+          texto:
+            'La mejor contraseña en la nube sirve de poco si el teléfono permanece desbloqueado sobre un pupitre o si la memoria USB con el Proyecto Final no ha sido probada antes de la exposición.',
+          puntosClave: [
+            'Bloqueo automático corto: Configura PIN/patrón robusto o biometría con bloqueo en máximo 30 segundos de inactividad y oculta los códigos SMS de la pantalla bloqueada.',
+            'Prueba de restauración: Una copia de seguridad que nunca has abierto y verificado puede estar corrupta; comprueba siempre que tu archivo .docx/.pdf/.pptx abre completo en otra PC o teléfono.',
+            'Versionado de archivos: Guarda versiones fechadas (ej. Proyecto_v1, Proyecto_Final_IPU) para evitar sobrescribir por error el trabajo de todo el equipo.',
           ],
         },
       ],
@@ -955,6 +1001,16 @@ export const CYBERSECURITY_COURSE: Course = {
             'Prepara a los estudiantes de 12mo grado para los Entornos Virtuales de Enseñanza-Aprendizaje (EVEA) universitarios.',
           ],
         },
+        {
+          subtitulo: '4. Trabajo colaborativo en equipo y continuidad sin conexión',
+          texto:
+            'Cuando un equipo trabaja desde un teléfono compartido en el aula o sufre cortes de señal, la disciplina de estudio en Moodle evita perder progreso evaluativo.',
+          puntosClave: [
+            'Resiliencia offline: Estudiar las clases descargadas y redactar primero las respuestas de tareas en notas antes de confirmar el envío ahorra datos y evita envíos incompletos.',
+            'Responsabilidad compartida del equipo: Aunque el jefe de equipo autentique la sesión grupal, todos los integrantes deben debatir cada pregunta antes del toque definitivo de confirmación.',
+            'Evidencias verificables: Guardar capturas claras de notas, entregas y aportes en el foro respalda de forma transparente los Anexos del Proyecto Final.',
+          ],
+        },
       ],
       quiz: [
         {
@@ -1046,7 +1102,158 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'La Pregunta 4 mide el desempeño real dentro del simulador Moodle mediante los 5 quizzes, las 5 tareas y el foro de debate.',
+            'La Pregunta 4 mide el desempeño real dentro del simulador Moodle mediante los 6 quizzes, las 6 tareas y el foro de debate.',
+        },
+      ],
+    },
+    {
+      id: 'clase-6',
+      numero: 6,
+      titulo: 'Clase 6: Redes Sociales, Huella Digital y Privacidad en la Adolescencia',
+      resumen:
+        'Protege tu identidad en WhatsApp, Instagram, TikTok y Telegram: controla tu huella digital, evita el oversharing y doxing, y enfrenta ciberacoso o suplantación.',
+      duracion: '50 min',
+      contenido: [
+        {
+          subtitulo: '1. Tu huella digital: lo que publicas hoy permanece mañana',
+          texto:
+            'Cada foto, comentario, nota de voz, etiqueta o reacción en redes sociales construye tu huella digital. Aunque borres una publicación minutos después, otras personas o servidores pueden haber tomado capturas de pantalla o replicado el contenido, afectando tu reputación académica, personal y futura inserción universitaria o laboral.',
+          puntosClave: [
+            'Huella digital activa vs. pasiva: La activa es lo que publicas conscientemente (estados, videos, fotos); la pasiva incluye metadatos, ubicación, horario de conexión y búsquedas que las plataformas registran automáticamente.',
+            'Oversharing (sobreexposición): Subir fotos con el uniforme escolar visible, horarios diarios, direcciones exactas o documentos de identidad facilita que desconocidos reconstruyan tu rutina física.',
+            'Metadatos EXIF en fotografías: Muchas fotos originales guardan modelo de teléfono, fecha, hora y coordenadas GPS si se envían como documento sin filtrar.',
+          ],
+        },
+        {
+          subtitulo: '2. Configuración de privacidad real en redes y mensajería',
+          texto:
+            'Las redes sociales suelen venir configuradas de fábrica para maximizar el alcance público, no tu privacidad. En 12mo grado debes auditar tus cuentas periódicamente.',
+          puntosClave: [
+            'Cuenta privada y aprobación de seguidores: Limita quién puede ver tus historias, comentar, etiquetarte o descargar tus fotos y videos.',
+            'Privacidad en WhatsApp y Telegram: Restringe "Última vez / En línea", "Foto de perfil" e invitaciones a grupos a "Mis contactos" y activa el PIN de verificación en dos pasos dentro de la propia app.',
+            'Revisión de sesiones y apps vinculadas: Cierra dispositivos desconocidos en "Dispositivos vinculados" y desconecta juegos o test virales que pidan acceso a tu perfil.',
+          ],
+        },
+        {
+          subtitulo: '3. Riesgos críticos: Ciberacoso, Doxing, Sextorsión y Suplantación',
+          texto:
+            'Detrás de cuentas falsas o retos virales pueden esconderse ataques directos contra estudiantes adolescentes. Saber identificarlos y actuar sin silencio rompe la cadena de daño.',
+          puntosClave: [
+            'Doxing: Recopilar y publicar datos privados reales (teléfono, dirección, fotos íntimas o familia) para intimidar o extorsionar.',
+            'Suplantación de identidad: Perfiles falsos con tu nombre y foto que escriben a tus amigos pidiendo dinero, recargas o fotos comprometedoras.',
+            'Ciberacoso y difusión no consentida: Reenviar memes humillantes o imágenes privadas de compañeros también constituye agresión digital; nunca participes en la cadena de difusión.',
+          ],
+        },
+        {
+          subtitulo: '4. Protocolo de respuesta si vulneran tu red social',
+          texto:
+            'Si detectas un perfil falso con tu nombre, acoso o robo de tu cuenta de WhatsApp/Instagram, actúa metódicamente sin borrar las pruebas:',
+          puntosClave: [
+            '1) Documenta evidencias: Toma capturas del perfil, enlaces y mensajes antes de bloquear.',
+            '2) Asegura o recupera el acceso: Cambia contraseñas, activa 2FA y avisa a tus contactos de confianza para que no caigan en estafas desde tu número.',
+            '3) Reporta y busca respaldo adulto: Usa la denuncia oficial dentro de la plataforma e informa a tu familia o profesores del IPU ante cualquier amenaza o extorsión.',
+          ],
+        },
+      ],
+      quiz: [
+        {
+          id: 'q6-1',
+          pregunta: '¿Qué describe con mayor exactitud el concepto de "huella digital"?',
+          opciones: [
+            'Únicamente el lector de huellas dactilares en la pantalla del teléfono',
+            'El rastro permanente de datos, publicaciones, metadatos e interacciones que dejas cada vez que usas Internet y redes sociales',
+            'Un archivo temporal que se borra solo al apagar el teléfono',
+            'El tamaño de almacenamiento de tu tarjeta microSD',
+          ],
+          correcta: 1,
+          explicacion:
+            'Tu huella digital abarca tanto lo que compartes (fotos, mensajes) como los registros y metadatos generados al navegar.',
+        },
+        {
+          id: 'q6-2',
+          pregunta: '¿Por qué es riesgoso publicar historias en tiempo real mostrando el frente de tu escuela, tu horario fijo o documentos personales (oversharing)?',
+          opciones: [
+            'Porque reduce la memoria RAM del teléfono',
+            'Porque expone tus rutinas, ubicación física y datos personales a desconocidos o atacantes para suplantación o acoso',
+            'Porque hace que Internet funcione más lento',
+            'Porque cambia automáticamente el idioma de tu cuenta',
+          ],
+          correcta: 1,
+          explicacion:
+            'La sobreexposición de rutinas, uniformes, ubicaciones y datos sensibles facilita tanto ataques físicos como ingeniería social dirigida.',
+        },
+        {
+          id: 'q6-3',
+          pregunta: '¿Qué ajuste básico en WhatsApp o Telegram impide que un atacante secuestre tu cuenta aunque logre leer tu SMS de activación?',
+          opciones: [
+            'Poner un fondo de chat oscuro',
+            'Activar la Verificación en dos pasos (PIN propio dentro de la app de mensajería)',
+            'Silenciar todos los grupos escolares',
+            'Cambiar el tono de llamada',
+          ],
+          correcta: 1,
+          explicacion:
+            'El PIN de verificación en dos pasos dentro de WhatsApp o Telegram añade una contraseña adicional independiente del código SMS.',
+        },
+        {
+          id: 'q6-4',
+          pregunta: '¿Cómo se llama la práctica maliciosa de investigar y publicar en redes datos privados de una persona (dirección, teléfono real, familia) para intimidarla?',
+          opciones: ['Cifrado simétrico', 'Doxing', 'Copia 3-2-1', 'Actualización OTA'],
+          correcta: 1,
+          explicacion:
+            'El doxing consiste en exponer públicamente información privada de alguien sin su consentimiento para acosar o extorsionar.',
+        },
+        {
+          id: 'q6-5',
+          pregunta: 'Si en un grupo estudiantil circula un video o captura humillante de un compañero, ¿cuál es la conducta ética y segura?',
+          opciones: [
+            'Reenviarlo rápido a otros grupos para opinar',
+            'No reenviarlo, rechazar el ciberacoso, reportar el contenido y apoyar o informar a un adulto/docente',
+            'Descargarlo como estado de WhatsApp',
+            'Cambiarle el título y subirlo a otra red',
+          ],
+          correcta: 1,
+          explicacion:
+            'Reenviar contenido humillante o íntimo sin permiso amplifica el daño del ciberacoso; frenar la difusión y reportar corta la agresión.',
+        },
+        {
+          id: 'q6-6',
+          pregunta: '¿Por qué conviene configurar en tus redes quién puede agregarte a grupos y ver tu foto de perfil como "Solo mis contactos"?',
+          opciones: [
+            'Para evitar que números desconocidos te metan en grupos de estafas, phishing o usen tu foto para suplantarte',
+            'Para ahorrar espacio en la galería',
+            'Para que tus contactos no puedan leer tareas',
+            'Para desactivar el Bluetooth automáticamente',
+          ],
+          correcta: 0,
+          explicacion:
+            'Limitar foto, última conexión e invitaciones a contactos reduce enormemente el riesgo de suplantación y contacto no deseado.',
+        },
+        {
+          id: 'q6-7',
+          pregunta: 'Un "test de personalidad" en una red social te pide iniciar sesión con tu cuenta principal y conceder permiso para ver tu correo, lista de amigos y publicaciones privadas. ¿Qué debes hacer?',
+          opciones: [
+            'Aceptar todo porque el test parece divertido',
+            'Rechazar los permisos: las apps virales suelen recolectar datos personales y contactos para spam o ingeniería social',
+            'Compartir tu contraseña del correo en el formulario del test',
+            'Usar la cuenta del profesor',
+          ],
+          correcta: 1,
+          explicacion:
+            'Aplicar el principio de mínimo privilegio en redes implica negar permisos excesivos a cuestionarios o apps externas dudosas.',
+        },
+        {
+          id: 'q6-8',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante borra hoy de Instagram una foto comprometedora que subió hace 10 minutos, convencido de que ya desapareció por completo de Internet. ¿Por qué esa idea es falsa desde el punto de vista de la huella digital?',
+          opciones: [
+            'Porque Instagram borra las cuentas automáticamente al eliminar una foto',
+            'Porque durante esos 10 minutos otros usuarios pudieron capturar pantalla, reenviar la imagen o sistemas en caché pudieron indexarla, perdiendo el control absoluto tras publicarla',
+            'Porque las fotos borradas se imprimen automáticamente',
+            'Porque solo desaparecen si apagas el router Wi-Fi',
+          ],
+          correcta: 1,
+          explicacion:
+            'En Internet, una vez publicado un contenido pierdes control sobre copias locales, capturas o reenvíos hechos por terceros; pensar antes de publicar es la mejor defensa.',
         },
       ],
     },
@@ -1097,6 +1304,15 @@ export const CYBERSECURITY_COURSE: Course = {
       fecha_entrega: 'Miércoles · 23:55',
       puntos: 100,
     },
+    {
+      id: 'tarea-cib-6',
+      curso_id: 'ciberseguridad-ipu',
+      titulo: 'Tarea 6: Auditoría de huella digital y privacidad en redes sociales',
+      instrucciones:
+        'Revisa una red social o app de mensajería que uses (WhatsApp, Telegram, Instagram o TikTok): enumera 3 ajustes concretos de privacidad que revisarías (ej. foto de perfil, grupos, PIN 2FA, sesiones vinculadas) y explica cómo previenen el oversharing, el doxing o la suplantación.',
+      fecha_entrega: 'Viernes · 23:55',
+      puntos: 100,
+    },
   ],
 };
 
@@ -1108,7 +1324,7 @@ export const INITIAL_FORUM_POSTS: ForumPost[] = [
     rol: 'profesor',
     fecha: 'Inicio del curso',
     mensaje:
-      '¡Bienvenidos al curso de Ciberseguridad del IPU Antonio López Fernández! Completen las Clases 1 a la 5 y respondan aquí: ¿cuál ha sido el mensaje sospechoso o intento de estafa más común que han visto en su teléfono, y cómo ayuda Moodle en nuestra escuela?',
+      '¡Bienvenidos al curso de Ciberseguridad del IPU Antonio López Fernández! Completen las Clases 1 a la 6 y respondan aquí: ¿cuál ha sido el mensaje sospechoso o riesgo en redes sociales más común que han visto en su teléfono, y cómo ayuda Moodle en nuestra escuela?',
   },
   {
     id: 'foro-2',
@@ -1144,7 +1360,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 ];
 
 export const PREGUNTA_4_TEXTO =
-  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los 5 cuestionarios (1.6 pts c/u = 8 pts, con penalización real ante fallos), entregando las 5 tareas autoevaluables (1.6 pts c/u = 8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
+  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los 6 cuestionarios (~1.33 pts c/u = 8 pts, con penalización real ante fallos), entregando las 6 tareas autoevaluables (~1.33 pts c/u = 8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
 
 export const PROJECT_REQUIRED_SECTIONS = [
   {
@@ -1159,7 +1375,7 @@ export const PROJECT_REQUIRED_SECTIONS = [
   {
     titulo: '3. Desarrollo amplio (Preguntas 1 a la 4 · 60 pts)',
     detalle:
-      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (40 pts) + Pregunta 4 (20/100 pts) obtenida desde los 5 Quizzes (8), 5 Tareas (8) y Foro (4) en este Moodle.',
+      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (40 pts) + Pregunta 4 (20/100 pts) obtenida desde los 6 Quizzes (8), 6 Tareas (8) y Foro (4) en este Moodle.',
   },
   {
     titulo: '4. Conclusiones y Recomendaciones coherentes (10 pts)',
@@ -1200,7 +1416,7 @@ export const PROJECT_CLAVE_CHECK_ITEMS: Record<string, ProjectRubricCheckItem[]>
     { id: 'preg3', label: 'Pregunta 3: Uso en Cuba y relación con la brecha digital', puntos: 5 },
   ],
   anexos: [
-    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Interacción en 5 Quizzes, 5 Tareas y Foro', puntos: 8 },
+    { id: 'preg4_lms', label: 'Pregunta 4 (20/100): Interacción en 6 Quizzes, 6 Tareas y Foro', puntos: 8 },
     { id: 'capturas', label: 'Anexos propuestos (capturas reales en Moodle) y Bibliografía', puntos: 4 },
   ],
   exposicion: [

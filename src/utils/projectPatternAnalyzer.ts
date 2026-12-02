@@ -864,7 +864,7 @@ export async function analyzeProjectAgainstPattern(
 
   // 6. PREGUNTA 4: EVIDENCIA MOODLE (20 pts)
   const p4Findings: string[] = [
-    `Nota automática registrada en el Aula Virtual: ${autoPreg4}/20 pts (Quizzes: ${proj.evidencia_moodle.cuestionariosHechos}, Tareas: ${proj.evidencia_moodle.tareasEntregadas}/5, Foro: ${proj.evidencia_moodle.mensajesForo}).`,
+    `Nota automática registrada en el Aula Virtual: ${autoPreg4}/20 pts (Quizzes: ${proj.evidencia_moodle.cuestionariosHechos}/6, Tareas: ${proj.evidencia_moodle.tareasEntregadas}/6, Foro: ${proj.evidencia_moodle.mensajesForo}).`,
   ];
   const p4Alerts: string[] = [];
   if (autoPreg4 < 12) {

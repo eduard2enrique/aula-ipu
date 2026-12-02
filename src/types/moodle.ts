@@ -240,3 +240,11 @@ export interface ProjectPatternReport {
   resumenGeneral: string;
 }
 
+export interface PendingSyncItem {
+  id: string;
+  kind: 'extendedAction' | 'teamSession';
+  payload: Record<string, unknown>;
+  createdAt: number;
+  localRefId?: string;
+}
+

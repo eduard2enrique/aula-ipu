@@ -815,12 +815,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
         const quizzesPts8 =
           quizzesCount > 0 && effQuizzesAvg !== null
-            ? Math.round((Math.min(5, quizzesCount) / 5) * (effQuizzesAvg / 100) * 8 * 10) / 10
+            ? Math.round((Math.min(6, quizzesCount) / 6) * (effQuizzesAvg / 100) * 8 * 10) / 10
             : 0;
         const tareasPts8 =
           tasksCount > 0
             ? Math.round(
-                (Math.min(5, tasksCount) / 5) *
+                (Math.min(6, tasksCount) / 6) *
                   ((effTareasAvg !== null ? effTareasAvg : 75) / 100) *
                   8 *
                   10
@@ -830,7 +830,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
-          totalClases: entry.project?.evidencia_moodle.totalClases ?? 5,
+          totalClases: entry.project?.evidencia_moodle.totalClases ?? 6,
           cuestionariosHechos: quizzesCount,
           promedioCuestionarios: effQuizzesAvg,
           laboratorioPhishing: entry.project?.evidencia_moodle.laboratorioPhishing ?? false,
@@ -909,7 +909,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         ? Math.round(
             (calculatePregunta4Base20({
               clasesCompletadas: quizVals.length,
-              totalClases: 5,
+              totalClases: 6,
               cuestionariosHechos: quizVals.length,
               promedioCuestionarios: quizzesAvg,
               laboratorioPhishing: false,
@@ -2110,13 +2110,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
                                   <strong>{team.quizzesPts8}</strong>/8{' '}
                                   <span className="text-[10px] text-slate-500">
-                                    ({team.quizzesCount}/5)
+                                    ({team.quizzesCount}/6)
                                   </span>
                                 </td>
                                 <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
                                   <strong>{team.tareasPts8}</strong>/8{' '}
                                   <span className="text-[10px] text-slate-500">
-                                    ({team.tasksCount}/5)
+                                    ({team.tasksCount}/6)
                                   </span>
                                 </td>
                                 <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
@@ -2225,7 +2225,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                             <p className="text-[11px] text-slate-500">Quizzes (8 pts)</p>
                             <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.quizzesCount}/5{' '}
+                              {team.quizzesCount}/6{' '}
                               <span className="text-[11px] font-normal text-slate-600">
                                 {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
                               </span>
@@ -2234,7 +2234,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                             <p className="text-[11px] text-slate-500">Tareas (8 pts)</p>
                             <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.tasksCount}/5{' '}
+                              {team.tasksCount}/6{' '}
                               <span className="text-[11px] font-normal text-slate-600">
                                 {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
                               </span>
@@ -3906,11 +3906,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         </span>
                       </div>
                       <p className="text-xs text-slate-700 tabular-nums">
-                        Quizzes (8 pts): <strong>{mergedEvidence.cuestionariosHechos}/4</strong>
+                        Quizzes (8 pts): <strong>{mergedEvidence.cuestionariosHechos}/6</strong>
                         {mergedEvidence.promedioCuestionarios !== null
                           ? ` (${mergedEvidence.promedioCuestionarios}%)`
                           : ''}{' '}
-                        · Tareas (8 pts): <strong>{mergedEvidence.tareasEntregadas}/5</strong>
+                        · Tareas (8 pts): <strong>{mergedEvidence.tareasEntregadas}/6</strong>
                         {mergedEvidence.promedioTareas !== undefined &&
                         mergedEvidence.promedioTareas !== null
                           ? ` (${mergedEvidence.promedioTareas}%)`
@@ -4780,17 +4780,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 )}
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Acceso administrativo camuflajeado (2 toques)
+                    Acceso administrativo camuflajeado (4 toques)
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
                     En la pantalla inicial ya se ocultó la pestaña visible «Soy Profesor» y no se muestra usuario por defecto. Para entrar como administrador en cualquier teléfono, toca{' '}
-                    <strong>2 veces seguidas el ícono discreto en la esquina superior derecha</strong> o abre tu enlace privado (<code>?docente=1</code>).
+                    <strong>4 veces seguidas el ícono discreto en la esquina superior derecha</strong> o abre tu enlace privado (<code>?docente=1</code>).
                   </p>
                 </div>
               </div>
 
               <span className="inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap bg-orange-50 text-[#C85A00] border border-orange-200">
-                Camuflado (2 toques)
+                Camuflado (4 toques)
               </span>
             </div>
 
@@ -4811,7 +4811,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   if (res.ok) {
                     setTeacherBtnVisible(nextVisible);
                     setStatusMsg(
-                      'Preferencia guardada. El acceso administrativo permanece camuflado en la esquina superior derecha (2 toques).'
+                      'Preferencia guardada. El acceso administrativo permanece camuflado en la esquina superior derecha (4 toques).'
                     );
                   } else if (res.unsupportedAction) {
                     setTeacherBtnVisible(nextVisible);

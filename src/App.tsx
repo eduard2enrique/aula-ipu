@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -51,6 +51,7 @@ import type {
   Lesson,
   MoodleEvidenceSnapshot,
   PdfResource,
+  PendingSyncItem,
   ProjectRubricCriterion,
   QuizAttempt,
   QuizQuestion,
@@ -92,6 +93,7 @@ const STORAGE_KEYS = {
   uploadConfig: 'aula_ipu_upload_config_v1',
   studentTeam: 'aula_ipu_student_team_v1',
   studentMember: 'aula_ipu_student_member_v1',
+  pendingSyncQueue: 'aula_ipu_pending_sync_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -185,6 +187,26 @@ export default function App() {
   const [forumDraft, setForumDraft] = useState('');
   const [forumNotice, setForumNotice] = useState<string | null>(null);
   const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad'>('todos');
+  const [pendingSyncQueue, setPendingSyncQueue] = useState<PendingSyncItem[]>(() =>
+    readStorage<PendingSyncItem[]>(STORAGE_KEYS.pendingSyncQueue, [])
+  );
+
+  const pendingSyncRef = useRef<PendingSyncItem[]>(pendingSyncQueue);
+  pendingSyncRef.current = pendingSyncQueue;
+  const flushInFlightRef = useRef(false);
+
+  const enqueuePendingSync = useCallback((item: PendingSyncItem) => {
+    setPendingSyncQueue((prev) => {
+      const next = [...prev.filter((p) => p.id !== item.id), item];
+      pendingSyncRef.current = next;
+      try {
+        localStorage.setItem(STORAGE_KEYS.pendingSyncQueue, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -210,6 +232,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.uploadConfig, JSON.stringify(uploadConfig));
       localStorage.setItem(STORAGE_KEYS.studentTeam, JSON.stringify(studentTeam));
       localStorage.setItem(STORAGE_KEYS.studentMember, JSON.stringify(studentMemberName));
+      localStorage.setItem(STORAGE_KEYS.pendingSyncQueue, JSON.stringify(pendingSyncQueue));
     } catch {
       // Ignore storage error
     }
@@ -227,6 +250,7 @@ export default function App() {
     uploadConfig,
     studentTeam,
     studentMemberName,
+    pendingSyncQueue,
   ]);
 
   const studentSubmitterName = useMemo(() => {
@@ -266,10 +290,66 @@ export default function App() {
     return out;
   }, [quizAttempts, teamQuizPrefix, user]);
 
+  const flushPendingSyncQueue = useCallback(async () => {
+    if (flushInFlightRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const queue = [...pendingSyncRef.current];
+    if (queue.length === 0) return;
+
+    flushInFlightRef.current = true;
+    const stillPending: PendingSyncItem[] = [];
+    const subIdUpdates: Record<string, string> = {};
+
+    try {
+      for (const item of queue) {
+        if (item.kind === 'teamSession') {
+          const p = item.payload as {
+            grupo: string;
+            equipo: string;
+            jefeEquipo: string;
+            integrantes: string;
+            token?: string;
+          };
+          const res = await registerTeamSessionInSheets(p);
+          if (!res.ok && !res.unsupportedAction) {
+            stillPending.push(item);
+          }
+        } else if (item.kind === 'extendedAction') {
+          const p = item.payload as Record<string, string | number | undefined>;
+          const res = await tryExtendedAction(p);
+          if (!res.synced && !res.unsupportedAction) {
+            stillPending.push(item);
+          } else if (res.synced && item.localRefId && res.data?.id) {
+            subIdUpdates[item.localRefId] = String(res.data.id);
+          }
+        }
+      }
+
+      if (Object.keys(subIdUpdates).length > 0) {
+        setSubmissions((prev) =>
+          prev.map((s) => (subIdUpdates[s.id] ? { ...s, id: subIdUpdates[s.id] } : s))
+        );
+      }
+
+      pendingSyncRef.current = stillPending;
+      setPendingSyncQueue(stillPending);
+      try {
+        localStorage.setItem(STORAGE_KEYS.pendingSyncQueue, JSON.stringify(stillPending));
+      } catch {
+        // Ignore storage error
+      }
+    } finally {
+      flushInFlightRef.current = false;
+    }
+  }, []);
+
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
     setSyncing(true);
     try {
+      // Enviar primero cualquier progreso guardado sin conexión antes de leer el servidor
+      await flushPendingSyncQueue();
+
       if (user.source === 'sheets') {
         const remote = await fetchCoursesFromSheets(user.id, user.rol);
         setSheetsCourses(remote);
@@ -293,16 +373,53 @@ export default function App() {
           puntos: r.puntos !== null && r.puntos !== undefined ? Number(r.puntos) : undefined,
           retroalimentacion: r.retroalimentacion || undefined,
         }));
-        const orderedSubs = [...mappedSubs].reverse();
-        setSubmissions(orderedSubs);
+        const orderedRemoteSubs = [...mappedSubs].reverse();
+
+        // Conservar entregas locales que sigan pendientes en la cola offline
+        const pendingLocalIds = new Set(
+          pendingSyncRef.current
+            .filter((item) => item.kind === 'extendedAction' && item.localRefId)
+            .map((item) => String(item.localRefId))
+        );
+
+        setSubmissions((prevLocal) => {
+          const unsyncedLocals = prevLocal.filter(
+            (s) =>
+              pendingLocalIds.has(s.id) &&
+              !orderedRemoteSubs.some(
+                (r) =>
+                  String(r.tarea_id) === String(s.tarea_id) &&
+                  r.estudiante_nombre.trim().toLowerCase() ===
+                    s.estudiante_nombre.trim().toLowerCase() &&
+                  r.texto === s.texto
+              )
+          );
+          return [...unsyncedLocals, ...orderedRemoteSubs];
+        });
 
         if (user.rol === 'estudiante') {
+          const pendingQuizLessons = new Set(
+            pendingSyncRef.current
+              .filter(
+                (item) =>
+                  item.kind === 'extendedAction' &&
+                  item.payload.accion === 'entregarTarea' &&
+                  String(item.payload.tareaId || '').startsWith('quiz-')
+              )
+              .map((item) => String(item.payload.tareaId).replace(/^quiz-/, ''))
+          );
+
           const remoteQuizRows = mappedSubs.filter((r) => String(r.tarea_id).startsWith('quiz-'));
           setQuizAttempts((prev) => {
             const next = { ...prev };
             remoteQuizRows.forEach((row) => {
               const lessonId = String(row.tarea_id).replace(/^quiz-/, '');
               const storageKey = `${teamQuizPrefix}::${lessonId}`;
+              const prevAttempt = next[storageKey];
+              // No sobrescribir un intento local más avanzado pendiente de sincronizar sin conexión
+              if (pendingQuizLessons.has(lessonId) && prevAttempt) {
+                return;
+              }
               let parsed: {
                 score?: number;
                 effectiveScore?: number;
@@ -328,7 +445,6 @@ export default function App() {
                   parsed = {};
                 }
               }
-              const prevAttempt = next[storageKey];
               next[storageKey] = {
                 lessonId,
                 teamKey: teamQuizPrefix,
@@ -372,17 +488,30 @@ export default function App() {
       const details = await fetchCourseDetailsFromSheets('ciberseguridad-ipu');
       if (details) {
         if (details.foro.length > 0) {
-          setForumPosts([
-            ...INITIAL_FORUM_POSTS,
-            ...details.foro.map((f) => ({
-              id: `remote-${f.id}`,
-              curso_id: f.curso_id,
-              autor: f.autor,
-              rol: f.rol,
-              fecha: f.fecha,
-              mensaje: f.mensaje,
-            })),
-          ]);
+          const remoteForoPosts = details.foro.map((f) => ({
+            id: `remote-${f.id}`,
+            curso_id: f.curso_id,
+            autor: f.autor,
+            rol: f.rol,
+            fecha: f.fecha,
+            mensaje: f.mensaje,
+          }));
+          setForumPosts((prevLocal) => {
+            const pendingForumMsgs = new Set(
+              pendingSyncRef.current
+                .filter(
+                  (item) =>
+                    item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
+                )
+                .map((item) => String(item.payload.mensaje || ''))
+            );
+            const unsyncedForum = prevLocal.filter(
+              (lp) =>
+                pendingForumMsgs.has(lp.mensaje) &&
+                !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
+            );
+            return [...INITIAL_FORUM_POSTS, ...remoteForoPosts, ...unsyncedForum];
+          });
         }
         setRemotePdfs(details.pdfs);
         setRemoteLessons(details.lessons);
@@ -407,12 +536,21 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  }, [user, studentSubmitterName, teamQuizPrefix]);
+  }, [user, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue]);
 
   useEffect(() => {
     if (user) {
       void syncFromSheets();
     }
+  }, [user, syncFromSheets]);
+
+  useEffect(() => {
+    if (!user) return;
+    const handleOnline = () => {
+      void syncFromSheets();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
   }, [user, syncFromSheets]);
 
   const allCourses = useMemo(() => {
@@ -581,12 +719,22 @@ export default function App() {
               loggedUser.equipo &&
               loggedUser.jefeEquipo
             ) {
-              void registerTeamSessionInSheets({
+              const teamPayload = {
                 grupo: loggedUser.grupo,
                 equipo: loggedUser.equipo,
                 jefeEquipo: loggedUser.jefeEquipo,
                 integrantes: loggedUser.integrantes || loggedUser.jefeEquipo,
                 token: loggedUser.token,
+              };
+              void registerTeamSessionInSheets(teamPayload).then((res) => {
+                if (!res.ok && !res.unsupportedAction) {
+                  enqueuePendingSync({
+                    id: `team:${loggedUser.grupo}:${loggedUser.equipo}`,
+                    kind: 'teamSession',
+                    payload: teamPayload,
+                    createdAt: Date.now(),
+                  });
+                }
               });
             }
           }}
@@ -643,14 +791,24 @@ export default function App() {
       integrantes: user.integrantes || undefined,
     })}`;
 
-    await tryExtendedAction({
+    const actionPayload = {
       accion: 'entregarTarea',
       tareaId: `quiz-${attempt.lessonId}`,
       estudianteId: user.id,
       estudianteNombre: studentSubmitterName,
       grupo: user.grupo || '',
       texto: payloadText,
-    });
+    };
+
+    const syncRes = await tryExtendedAction(actionPayload);
+    if (!syncRes.synced && !syncRes.unsupportedAction) {
+      enqueuePendingSync({
+        id: `quiz:${studentSubmitterName}:${attempt.lessonId}`,
+        kind: 'extendedAction',
+        payload: actionPayload,
+        createdAt: Date.now(),
+      });
+    }
   };
 
   const handleSubmitAssignment = async (e: React.FormEvent, tareaId: string | number) => {
@@ -687,7 +845,7 @@ export default function App() {
     setSubmissions((prev) => [newSub, ...prev]);
     setAssignmentDrafts((prev) => ({ ...prev, [key]: '' }));
 
-    const syncRes = await tryExtendedAction({
+    const taskPayload = {
       accion: 'entregarTarea',
       tareaId,
       estudianteId: user.id,
@@ -696,20 +854,30 @@ export default function App() {
       texto: newSub.texto,
       puntosAuto: autoEval.puntos,
       retroAuto: autoEval.retroalimentacion,
-    });
+    };
+
+    const syncRes = await tryExtendedAction(taskPayload);
 
     if (syncRes.synced && syncRes.data?.id) {
       const remoteId = String(syncRes.data.id);
       setSubmissions((prev) =>
         prev.map((s) => (s.id === newSub.id ? { ...s, id: remoteId } : s))
       );
+    } else if (!syncRes.synced && !syncRes.unsupportedAction) {
+      enqueuePendingSync({
+        id: `task:${studentSubmitterName}:${key}`,
+        kind: 'extendedAction',
+        payload: taskPayload,
+        createdAt: Date.now(),
+        localRefId: newSub.id,
+      });
     }
 
     setAssignmentNotices((prev) => ({
       ...prev,
       [key]: syncRes.synced
         ? `Tarea entregada (${studentSubmitterName}) · Nota automática: ${autoEval.puntos}/100 (sujeta a recalificación docente).`
-        : `Tarea guardada localmente (${autoEval.puntos}/100) para ${studentSubmitterName}.`,
+        : `Guardado sin conexión (${autoEval.puntos}/100) para ${studentSubmitterName}. Se enviará automáticamente al volver la señal.`,
     }));
   };
 
@@ -737,18 +905,28 @@ export default function App() {
     setForumPosts((prev) => [...prev, post]);
     setForumDraft('');
 
-    const syncRes = await tryExtendedAction({
+    const foroPayload = {
       accion: 'publicarForo',
       cursoId: activeCourse.id,
       autor: forumAuthor,
       rol: user.rol,
       token: user.token,
       mensaje: post.mensaje,
-    });
+    };
+
+    const syncRes = await tryExtendedAction(foroPayload);
+    if (!syncRes.synced && !syncRes.unsupportedAction) {
+      enqueuePendingSync({
+        id: `foro:${post.id}`,
+        kind: 'extendedAction',
+        payload: foroPayload,
+        createdAt: Date.now(),
+      });
+    }
     setForumNotice(
       syncRes.synced
         ? 'Tu comentario ya es visible para todos los estudiantes y el profesor.'
-        : 'Publicado localmente en este dispositivo (sin conexión con Google Sheets).'
+        : 'Guardado localmente sin conexión; se publicará automáticamente al reconectarse.'
     );
   };
 
@@ -917,6 +1095,14 @@ export default function App() {
           next[k] = v;
         }
       });
+      return next;
+    });
+    setPendingSyncQueue((prev) => {
+      const next = prev.filter(
+        (item) =>
+          String(item.payload.estudianteNombre || '').trim().toLowerCase() !== teamLabelLower
+      );
+      pendingSyncRef.current = next;
       return next;
     });
     if (res.ok) {
@@ -1695,6 +1881,7 @@ export default function App() {
                             lessonId={activeLesson.id}
                             lessonTitle={activeLesson.titulo}
                             questions={activeLesson.quiz}
+                            teamSeed={teamQuizPrefix}
                             previousAttempt={getQuizAttempt(activeLesson.id)}
                             onSaveAttempt={(attempt) => void handleSaveQuizAttempt(attempt)}
                           />

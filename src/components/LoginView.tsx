@@ -86,7 +86,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   useEffect(() => {
     if (adminTapCount === 0) return;
-    const t = window.setTimeout(() => setAdminTapCount(0), 1500);
+    const t = window.setTimeout(() => setAdminTapCount(0), 2500);
     return () => window.clearTimeout(t);
   }, [adminTapCount]);
 
@@ -100,7 +100,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   const handleCamouflagedAdminTap = () => {
     const next = adminTapCount + 1;
-    if (next >= 2) {
+    if (next >= 4) {
       setAdminTapCount(0);
       setMode((prev) => (prev === 'estudiante' ? 'profesor' : 'estudiante'));
       setClave('');
