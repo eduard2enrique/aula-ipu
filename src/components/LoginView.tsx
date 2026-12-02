@@ -73,6 +73,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [adminTapCount, setAdminTapCount] = useState(0);
 
   useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('_r')) {
+        url.searchParams.delete('_r');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // Ignore URL cleanup errors
+    }
+  }, []);
+
+  useEffect(() => {
     if (adminTapCount === 0) return;
     const t = window.setTimeout(() => setAdminTapCount(0), 1500);
     return () => window.clearTimeout(t);
@@ -111,19 +123,56 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   };
 
   const handleCheckUpdate = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setUpdateMsg('Sin conexión a internet; conecta tus datos o Wi-Fi para actualizar.');
+      return;
+    }
+
     setCheckingUpdate(true);
-    setUpdateMsg(null);
+    setUpdateMsg('Limpiando caché vieja y cargando la última versión...');
+
+    const withTimeout = <T,>(promise: Promise<T>, ms = 3500): Promise<T | null> =>
+      Promise.race([
+        promise.catch(() => null),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms)),
+      ]);
+
     try {
+      const tasks: Promise<unknown>[] = [];
+
       if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) {
-          await reg.update();
-        }
+        tasks.push(
+          navigator.serviceWorker.getRegistrations().then((regs) =>
+            Promise.all(
+              regs.map((r) =>
+                r.unregister().catch(() => {
+                  // Ignore unregister errors
+                })
+              )
+            )
+          )
+        );
       }
-      setUpdateMsg('Buscando la versión más reciente...');
-      window.setTimeout(() => {
-        window.location.reload();
-      }, 450);
+
+      if (typeof caches !== 'undefined') {
+        tasks.push(
+          caches.keys().then((keys) =>
+            Promise.all(
+              keys.map((k) =>
+                caches.delete(k).catch(() => {
+                  // Ignore cache delete errors
+                })
+              )
+            )
+          )
+        );
+      }
+
+      await withTimeout(Promise.all(tasks), 3500);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('_r', String(Date.now()));
+      window.location.replace(url.toString());
     } catch {
       window.location.reload();
     } finally {

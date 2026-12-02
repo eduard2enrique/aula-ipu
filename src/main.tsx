@@ -17,9 +17,12 @@ const updateSW = registerSW({
   immediate: true,
   onRegisteredSW(_swUrl, registration) {
     if (!registration) return;
+    if (registration.waiting) {
+      void updateSW(true);
+    }
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        void registration.update();
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void registration.update().catch(() => {});
       }
     });
   },
