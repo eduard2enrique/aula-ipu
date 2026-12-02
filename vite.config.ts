@@ -123,8 +123,13 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/*.png', '**/assets/aistudio/*.gs', '**/version.json'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
+          globIgnores: [
+            '**/assets/aistudio/*.png',
+            '**/assets/aistudio/*.gs',
+            '**/version.json',
+            '**/src/assets/**',
+          ],
           navigateFallbackDenylist: [/version\.json/],
           runtimeCaching: [
             {
