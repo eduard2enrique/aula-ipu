@@ -475,28 +475,26 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     ) : (
                       <>
                         <div>
-                          <label className="block text-xs font-semibold text-[#1D2125]">
+                          <label
+                            htmlFor="login-grupo"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
                             Grupo de 12mo grado
                           </label>
-                          <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {STUDENT_GROUPS.map((g) => (
-                              <button
-                                key={g}
-                                type="button"
-                                onClick={() => {
-                                  setGrupo(g);
-                                  setError(null);
-                                }}
-                                className={`min-h-[40px] rounded-lg border px-2 py-2 text-xs font-semibold transition ${
-                                  grupo === g
-                                    ? 'border-[#0F6CBF] bg-[#0F6CBF] text-white'
-                                    : 'border-[#CED4DA] bg-white text-[#495057] hover:bg-[#F8F9FA]'
-                                }`}
-                              >
-                                {g}
-                              </button>
-                            ))}
-                          </div>
+                          <ModernSelect
+                            id="login-grupo"
+                            ariaLabel="Grupo de 12mo grado"
+                            value={grupo}
+                            onChange={(val) => {
+                              setGrupo(val);
+                              setError(null);
+                            }}
+                            options={STUDENT_GROUPS.map((g) => ({
+                              value: g,
+                              label: g,
+                            }))}
+                            className="mt-1.5"
+                          />
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
