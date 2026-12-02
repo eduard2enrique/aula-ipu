@@ -88,6 +88,7 @@ import type {
   UploadControlConfig,
   UserSession,
 } from '../types/moodle';
+import { ModernSelect } from './ModernSelect';
 
 interface TeacherPanelProps {
   user: UserSession;
@@ -1531,17 +1532,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <form onSubmit={handleAddPdf} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Curso destino</label>
-                <select
+                <ModernSelect
+                  ariaLabel="Curso destino"
                   value={String(targetCourseId)}
-                  onChange={(e) => setTargetCourseId(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                >
-                  {courses.map((c) => (
-                    <option key={String(c.id)} value={String(c.id)}>
-                      {c.titulo}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTargetCourseId}
+                  options={courses.map((c) => ({
+                    value: String(c.id),
+                    label: c.titulo,
+                  }))}
+                  className="mt-1"
+                />
               </div>
 
               <div>
@@ -1753,17 +1753,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <form onSubmit={handleCreateAssignment} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Curso destino</label>
-                <select
+                <ModernSelect
+                  ariaLabel="Curso destino para nueva tarea"
                   value={String(targetCourseId)}
-                  onChange={(e) => setTargetCourseId(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                >
-                  {courses.map((c) => (
-                    <option key={String(c.id)} value={String(c.id)}>
-                      {c.titulo}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTargetCourseId}
+                  options={courses.map((c) => ({
+                    value: String(c.id),
+                    label: c.titulo,
+                  }))}
+                  className="mt-1"
+                />
               </div>
 
               <div>
@@ -1850,25 +1849,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <label className="block text-xs font-semibold text-slate-700">
                   Clase donde aparecerá la pregunta
                 </label>
-                <select
+                <ModernSelect
+                  ariaLabel="Clase donde aparecerá la pregunta"
                   value={quizLessonId}
-                  onChange={(e) => setQuizLessonId(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                >
-                  {(selectedCourse?.clases.length
+                  onChange={setQuizLessonId}
+                  options={(selectedCourse?.clases.length
                     ? selectedCourse.clases
                     : [
                         { id: 'clase-1', titulo: 'Clase 1' },
                         { id: 'clase-2', titulo: 'Clase 2' },
                         { id: 'clase-3', titulo: 'Clase 3' },
                         { id: 'clase-4', titulo: 'Clase 4' },
+                        { id: 'clase-5', titulo: 'Clase 5' },
+                        { id: 'clase-6', titulo: 'Clase 6' },
                       ]
-                  ).map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.titulo}
-                    </option>
-                  ))}
-                </select>
+                  ).map((l) => ({
+                    value: l.id,
+                    label: l.titulo,
+                  }))}
+                  className="mt-1"
+                />
               </div>
 
               <div>
@@ -1918,16 +1918,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   <label className="block text-xs font-semibold text-slate-700">
                     Respuesta correcta
                   </label>
-                  <select
-                    value={quizCorrect}
-                    onChange={(e) => setQuizCorrect(Number(e.target.value))}
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                  >
-                    <option value={0}>Opción A</option>
-                    <option value={1}>Opción B</option>
-                    <option value={2}>Opción C</option>
-                    <option value={3}>Opción D</option>
-                  </select>
+                  <ModernSelect
+                    ariaLabel="Respuesta correcta"
+                    value={String(quizCorrect)}
+                    onChange={(val) => setQuizCorrect(Number(val))}
+                    options={[
+                      { value: '0', label: 'Opción A' },
+                      { value: '1', label: 'Opción B' },
+                      { value: '2', label: 'Opción C' },
+                      { value: '3', label: 'Opción D' },
+                    ]}
+                    className="mt-1"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
@@ -1998,19 +2000,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <ModernSelect
+                ariaLabel="Filtrar entregas por grupo"
+                size="sm"
+                align="right"
                 value={entregasGroupFilter}
-                onChange={(e) => setEntregasGroupFilter(e.target.value)}
-                aria-label="Filtrar entregas por grupo"
-                className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700"
-              >
-                <option value="todos">Todos los grupos</option>
-                {STUDENT_GROUPS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
+                onChange={setEntregasGroupFilter}
+                options={[
+                  { value: 'todos', label: 'Todos los grupos' },
+                  ...STUDENT_GROUPS.map((g) => ({ value: g, label: g })),
+                ]}
+                className="min-w-[165px]"
+              />
               <button
                 type="button"
                 onClick={async () => {
@@ -3025,17 +3026,20 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <label className="block text-xs font-semibold text-slate-700">
                   Límite por grupo
                 </label>
-                <select
-                  value={draftMaxPorGrupo}
-                  onChange={(e) => setDraftMaxPorGrupo(Number(e.target.value))}
-                  className="mt-1 w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
-                >
-                  <option value={5}>Máx. 5 equipos/grupo</option>
-                  <option value={6}>Máx. 6 equipos/grupo</option>
-                  <option value={8}>Máx. 8 equipos/grupo (Recomendado)</option>
-                  <option value={10}>Máx. 10 equipos/grupo</option>
-                  <option value={0}>Sin límite por grupo</option>
-                </select>
+                <ModernSelect
+                  ariaLabel="Límite por grupo"
+                  size="sm"
+                  value={String(draftMaxPorGrupo)}
+                  onChange={(val) => setDraftMaxPorGrupo(Number(val))}
+                  options={[
+                    { value: '5', label: 'Máx. 5 equipos/grupo' },
+                    { value: '6', label: 'Máx. 6 equipos/grupo' },
+                    { value: '8', label: 'Máx. 8 equipos/grupo (Recomendado)' },
+                    { value: '10', label: 'Máx. 10 equipos/grupo' },
+                    { value: '0', label: 'Sin límite por grupo' },
+                  ]}
+                  className="mt-1"
+                />
               </div>
 
               <div className="sm:col-span-4 flex flex-wrap items-center justify-end gap-2">
@@ -5062,18 +5066,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 >
                   Usuario o grupo ({manageableAccounts.length})
                 </label>
-                <select
+                <ModernSelect
                   id="target-user-select"
+                  ariaLabel="Usuario o grupo"
                   value={targetUserLogin}
-                  onChange={(e) => setTargetUserLogin(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                >
-                  {manageableAccounts.map((acc) => (
-                    <option key={acc.usuario} value={acc.usuario}>
-                      {acc.usuario} — {acc.nombre} ({acc.rol === 'profesor' ? 'Docente' : 'Estudiante'})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setTargetUserLogin}
+                  options={manageableAccounts.map((acc) => ({
+                    value: acc.usuario,
+                    label: `${acc.usuario} — ${acc.nombre} (${acc.rol === 'profesor' ? 'Docente' : 'Estudiante'})`,
+                  }))}
+                  className="mt-1"
+                />
               </div>
 
               <div>

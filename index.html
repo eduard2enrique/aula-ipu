@@ -35,6 +35,117 @@
   </head>
   <body class="bg-[#F8F9FA] text-[#1D2125] antialiased selection:bg-[#EBF4FD] selection:text-[#0F6CBF]">
     <div id="root"></div>
+    <script>
+      (function () {
+        window.__AULA_MOUNTED__ = false;
+        window.__AULA_MANUAL_RELOAD__ = false;
+        var bootFailed = false;
+
+        function clearAndReload() {
+          window.__AULA_MANUAL_RELOAD__ = true;
+          var tasks = [];
+          try {
+            if ('serviceWorker' in navigator) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (r) {
+                      return r.unregister().catch(function () {});
+                    })
+                  );
+                })
+              );
+            }
+            if (typeof caches !== 'undefined') {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(
+                    keys.map(function (k) {
+                      return caches.delete(k).catch(function () {});
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+
+          Promise.race([
+            Promise.all(tasks).catch(function () {}),
+            new Promise(function (resolve) {
+              setTimeout(resolve, 2500);
+            }),
+          ]).then(function () {
+            try {
+              var u = new URL(window.location.href);
+              u.searchParams.delete('_r');
+              u.searchParams.set('_rec', String(Date.now()));
+              window.location.replace(u.toString());
+            } catch (e) {
+              window.location.reload();
+            }
+          });
+        }
+
+        window.__AULA_REPAIR_CACHE__ = clearAndReload;
+
+        function showRecoveryCard() {
+          var root = document.getElementById('root');
+          if (!root || window.__AULA_MOUNTED__) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#F8F9FA;font-family:system-ui,-apple-system,sans-serif;">' +
+            '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #DEE2E6;border-radius:16px;padding:24px;box-shadow:0 10px 25px rgba(15,23,42,0.06);">' +
+            '<h2 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#1D2125;">No se pudo completar la carga</h2>' +
+            '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#495057;">Es posible que quedara una versión anterior guardada en caché tras actualizar. Pulsa el botón para reparar y recargar de forma segura.</p>' +
+            '<button id="aula-repair-btn" type="button" style="width:100%;min-height:44px;border:0;border-radius:10px;background:#0F6CBF;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">Reparar caché y recargar ahora</button>' +
+            '</div></div>';
+          var btn = document.getElementById('aula-repair-btn');
+          if (btn) btn.addEventListener('click', clearAndReload);
+        }
+
+        function handleBootFailure() {
+          if (window.__AULA_MOUNTED__ || bootFailed) return;
+          bootFailed = true;
+          try {
+            var last = Number(sessionStorage.getItem('aula_ipu_boot_recovery') || '0');
+            if (!last || Date.now() - last > 30000) {
+              sessionStorage.setItem('aula_ipu_boot_recovery', String(Date.now()));
+              var root = document.getElementById('root');
+              if (root) {
+                root.innerHTML =
+                  '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;color:#0F6CBF;font-size:14px;font-weight:600;">Actualizando caché del Aula Virtual, un momento...</div>';
+              }
+              clearAndReload();
+              return;
+            }
+          } catch (e) {}
+          showRecoveryCard();
+        }
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            if (window.__AULA_MOUNTED__) return;
+            var target = ev && ev.target;
+            if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+              handleBootFailure();
+            }
+          },
+          true
+        );
+
+        window.addEventListener('unhandledrejection', function () {
+          if (!window.__AULA_MOUNTED__) {
+            handleBootFailure();
+          }
+        });
+
+        setTimeout(function () {
+          if (!window.__AULA_MOUNTED__) {
+            handleBootFailure();
+          }
+        }, 5000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

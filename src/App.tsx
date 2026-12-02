@@ -68,6 +68,12 @@ import { PasswordLab } from './components/PasswordLab';
 import { ProfessorLogo } from './components/ProfessorLogo';
 import { QuizPlayer } from './components/QuizPlayer';
 import { TeacherPanel } from './components/TeacherPanel';
+import { ModernSelect } from './components/ModernSelect';
+import {
+  checkUpdateSilently,
+  consumeJustUpdatedBanner,
+  performSafeUpdateCheck,
+} from './utils/appUpdater';
 
 type MainView = 'inicio' | 'curso' | 'foro' | 'notas' | 'docente';
 type CourseTab =
@@ -194,6 +200,30 @@ export default function App() {
   const pendingSyncRef = useRef<PendingSyncItem[]>(pendingSyncQueue);
   pendingSyncRef.current = pendingSyncQueue;
   const flushInFlightRef = useRef(false);
+
+  const [justUpdatedVer, setJustUpdatedVer] = useState<string | null>(() =>
+    consumeJustUpdatedBanner()
+  );
+  const [newVersionAvailable, setNewVersionAvailable] = useState<string | null>(null);
+  const [applyingInAppUpdate, setApplyingInAppUpdate] = useState(false);
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('_r') || url.searchParams.has('_rec')) {
+        url.searchParams.delete('_r');
+        url.searchParams.delete('_rec');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // Ignore URL cleanup
+    }
+    void checkUpdateSilently().then((res) => {
+      if (res.hasUpdate) {
+        setNewVersionAvailable(res.remoteVersion || 'nueva');
+      }
+    });
+  }, []);
 
   const enqueuePendingSync = useCallback((item: PendingSyncItem) => {
     setPendingSyncQueue((prev) => {
@@ -1269,6 +1299,44 @@ export default function App() {
 
       {/* Main Container */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
+        {justUpdatedVer && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+            <span>
+              Aplicación actualizada correctamente a <strong>{justUpdatedVer}</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={() => setJustUpdatedVer(null)}
+              aria-label="Cerrar aviso"
+              className="rounded p-1 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {newVersionAvailable && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] px-4 py-2.5 text-xs text-[#8A3D00]">
+            <span>
+              Hay una nueva versión disponible (<strong>{newVersionAvailable}</strong>). Tus datos guardados no se pierden al actualizar.
+            </span>
+            <button
+              type="button"
+              disabled={applyingInAppUpdate}
+              onClick={async () => {
+                setApplyingInAppUpdate(true);
+                await performSafeUpdateCheck({ forceReload: true });
+                setApplyingInAppUpdate(false);
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${applyingInAppUpdate ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{applyingInAppUpdate ? 'Actualizando...' : 'Actualizar ahora'}</span>
+            </button>
+          </div>
+        )}
         {/* VIEW: INICIO / ÁREA PERSONAL */}
         {mainView === 'inicio' && (
           <div className="space-y-8">
@@ -1500,13 +1568,12 @@ export default function App() {
                     </span>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <select
+                      <ModernSelect
+                        ariaLabel="Seleccionar equipo de trabajo"
+                        size="sm"
                         value={studentTeam}
-                        onChange={(e) => setStudentTeam(e.target.value)}
-                        aria-label="Seleccionar equipo de trabajo"
-                        className="min-h-[38px] rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
-                      >
-                        {[
+                        onChange={setStudentTeam}
+                        options={[
                           'Equipo 1',
                           'Equipo 2',
                           'Equipo 3',
@@ -1515,12 +1582,9 @@ export default function App() {
                           'Equipo 6',
                           'Equipo 7',
                           'Equipo 8',
-                        ].map((eq) => (
-                          <option key={eq} value={eq}>
-                            {eq}
-                          </option>
-                        ))}
-                      </select>
+                        ].map((eq) => ({ value: eq, label: eq }))}
+                        className="w-36"
+                      />
                       <input
                         type="text"
                         value={studentMemberName}

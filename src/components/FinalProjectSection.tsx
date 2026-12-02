@@ -41,6 +41,7 @@ import type {
   UploadControlConfig,
   UserSession,
 } from '../types/moodle';
+import { ModernSelect } from './ModernSelect';
 
 interface FinalProjectSectionProps {
   user: UserSession;
@@ -1083,18 +1084,14 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     <span className="text-[11px] font-normal text-slate-500">Verificado</span>
                   </div>
                 ) : (
-                  <select
+                  <ModernSelect
+                    ariaLabel="Grupo"
                     value={grupo}
                     disabled={uploadsLocked || isStudentUnauthenticated}
-                    onChange={(e) => setGrupo(e.target.value)}
-                    className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
-                  >
-                    {STUDENT_GROUPS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setGrupo}
+                    options={STUDENT_GROUPS.map((g) => ({ value: g, label: g }))}
+                    className="mt-1"
+                  />
                 )}
               </div>
 
@@ -1102,22 +1099,20 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 <label className="block text-xs font-semibold text-slate-700">
                   Número de equipo
                 </label>
-                <select
+                <ModernSelect
+                  ariaLabel="Número de equipo"
                   value={equipo}
                   disabled={uploadsLocked || isStudentUnauthenticated}
-                  onChange={(e) => setEquipo(e.target.value)}
-                  className="mt-1 w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
-                >
-                  {TEAM_OPTIONS.map((eq) => {
+                  onChange={setEquipo}
+                  options={TEAM_OPTIONS.map((eq) => {
                     const taken = groupProjects.some((p) => normText(p.equipo) === normText(eq));
-                    return (
-                      <option key={eq} value={eq}>
-                        {eq}
-                        {taken ? ' (Ya enviado)' : ''}
-                      </option>
-                    );
+                    return {
+                      value: eq,
+                      label: `${eq}${taken ? ' (Ya enviado)' : ''}`,
+                    };
                   })}
-                </select>
+                  className="mt-1"
+                />
                 {isTeamAlreadySubmitted && (
                   <p className="mt-1 text-[11px] font-semibold text-amber-700">
                     {equipo} ya subió su archivo en {activeGroup}. Selecciona el equipo correcto o pide al profesor liberar el anterior.
@@ -1156,22 +1151,26 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     >
                       Cantidad real:
                     </label>
-                    <select
+                    <ModernSelect
                       id="expected-team-size"
+                      ariaLabel="Cantidad real de integrantes"
+                      size="sm"
+                      align="right"
                       disabled={uploadsLocked || isStudentUnauthenticated}
-                      value={expectedTeamSize}
-                      onChange={(e) => setExpectedTeamSize(Number(e.target.value) || 5)}
-                      className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 disabled:bg-slate-100"
-                    >
-                      <option value={1}>1 integrante</option>
-                      <option value={2}>2 integrantes</option>
-                      <option value={3}>3 integrantes</option>
-                      <option value={4}>4 integrantes</option>
-                      <option value={5}>5 integrantes (estándar)</option>
-                      <option value={6}>6 integrantes (cargado)</option>
-                      <option value={7}>7 integrantes (cargado)</option>
-                      <option value={8}>8 integrantes (cargado)</option>
-                    </select>
+                      value={String(expectedTeamSize)}
+                      onChange={(val) => setExpectedTeamSize(Number(val) || 5)}
+                      options={[
+                        { value: '1', label: '1 integrante' },
+                        { value: '2', label: '2 integrantes' },
+                        { value: '3', label: '3 integrantes' },
+                        { value: '4', label: '4 integrantes' },
+                        { value: '5', label: '5 integrantes (estándar)' },
+                        { value: '6', label: '6 integrantes (cargado)' },
+                        { value: '7', label: '7 integrantes (cargado)' },
+                        { value: '8', label: '8 integrantes (cargado)' },
+                      ]}
+                      className="min-w-[185px]"
+                    />
                   </div>
                 </div>
 

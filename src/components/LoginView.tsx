@@ -29,6 +29,13 @@ import {
 import type { GradeLevelId, UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
+import { ModernSelect } from './ModernSelect';
+import {
+  checkUpdateSilently,
+  consumeJustUpdatedBanner,
+  performSafeUpdateCheck,
+  type UpdateCheckResult,
+} from '../utils/appUpdater';
 
 interface LoginViewProps {
   onLoginSuccess: (user: UserSession) => void;
@@ -70,18 +77,38 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [updateTone, setUpdateTone] = useState<'info' | 'success' | 'warn' | 'error'>('info');
+  const [updateAvailableVer, setUpdateAvailableVer] = useState<string | null>(null);
+  const [showForceReload, setShowForceReload] = useState(false);
   const [adminTapCount, setAdminTapCount] = useState(0);
 
   useEffect(() => {
     try {
       const url = new URL(window.location.href);
-      if (url.searchParams.has('_r')) {
+      if (url.searchParams.has('_r') || url.searchParams.has('_rec')) {
         url.searchParams.delete('_r');
+        url.searchParams.delete('_rec');
         window.history.replaceState({}, '', url.toString());
       }
     } catch {
       // Ignore URL cleanup errors
     }
+
+    const updatedVer = consumeJustUpdatedBanner();
+    if (updatedVer) {
+      setUpdateMsg(`App actualizada correctamente a ${updatedVer}.`);
+      setUpdateTone('success');
+    }
+
+    void checkUpdateSilently().then((res) => {
+      if (res.hasUpdate) {
+        setUpdateAvailableVer(res.remoteVersion || 'nueva');
+        if (!updatedVer) {
+          setUpdateMsg(`Nueva versión disponible (${res.remoteVersion || 'reciente'}).`);
+          setUpdateTone('warn');
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -122,59 +149,31 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
   };
 
-  const handleCheckUpdate = async () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setUpdateMsg('Sin conexión a internet; conecta tus datos o Wi-Fi para actualizar.');
-      return;
-    }
-
+  const handleCheckUpdate = async (forceReload = false) => {
     setCheckingUpdate(true);
-    setUpdateMsg('Limpiando caché vieja y cargando la última versión...');
-
-    const withTimeout = <T,>(promise: Promise<T>, ms = 3500): Promise<T | null> =>
-      Promise.race([
-        promise.catch(() => null),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms)),
-      ]);
+    setShowForceReload(false);
+    setUpdateTone('info');
+    setUpdateMsg(
+      forceReload
+        ? 'Verificando descarga limpia con el servidor...'
+        : 'Comprobando versión en el servidor...'
+    );
 
     try {
-      const tasks: Promise<unknown>[] = [];
-
-      if ('serviceWorker' in navigator) {
-        tasks.push(
-          navigator.serviceWorker.getRegistrations().then((regs) =>
-            Promise.all(
-              regs.map((r) =>
-                r.unregister().catch(() => {
-                  // Ignore unregister errors
-                })
-              )
-            )
-          )
-        );
+      const res: UpdateCheckResult = await performSafeUpdateCheck({ forceReload });
+      setUpdateMsg(res.message);
+      if (res.status === 'up-to-date') {
+        setUpdateTone('success');
+        setUpdateAvailableVer(null);
+        setShowForceReload(true);
+      } else if (res.status === 'offline' || res.status === 'error') {
+        setUpdateTone('error');
+      } else if (res.status === 'updated') {
+        setUpdateTone('info');
       }
-
-      if (typeof caches !== 'undefined') {
-        tasks.push(
-          caches.keys().then((keys) =>
-            Promise.all(
-              keys.map((k) =>
-                caches.delete(k).catch(() => {
-                  // Ignore cache delete errors
-                })
-              )
-            )
-          )
-        );
-      }
-
-      await withTimeout(Promise.all(tasks), 3500);
-
-      const url = new URL(window.location.href);
-      url.searchParams.set('_r', String(Date.now()));
-      window.location.replace(url.toString());
     } catch {
-      window.location.reload();
+      setUpdateTone('error');
+      setUpdateMsg('No se pudo verificar la actualización; intenta nuevamente.');
     } finally {
       setCheckingUpdate(false);
     }
@@ -431,21 +430,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       >
                         Grado escolar
                       </label>
-                      <select
+                      <ModernSelect
                         id="login-grado"
+                        ariaLabel="Grado escolar"
                         value={gradeLevel}
-                        onChange={(e) => {
-                          setGradeLevel(e.target.value as GradeLevelId);
+                        onChange={(val) => {
+                          setGradeLevel(val as GradeLevelId);
                           setError(null);
                         }}
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm font-medium text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                      >
-                        {GRADE_LEVELS.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={GRADE_LEVELS.map((g) => ({
+                          value: g.id,
+                          label: g.label,
+                        }))}
+                        className="mt-1.5"
+                      />
                     </div>
 
                     {!selectedGradeInfo.active ? (
@@ -471,7 +469,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                           }}
                           className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#0F6CBF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
                         >
-                          Cambiar a 12mo grado (Activo)
+                          Cambiar a 12mo grado
                         </button>
                       </div>
                     ) : (
@@ -509,18 +507,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                             >
                               Equipo
                             </label>
-                            <select
+                            <ModernSelect
                               id="login-equipo"
+                              ariaLabel="Equipo"
                               value={equipo}
-                              onChange={(e) => setEquipo(e.target.value)}
-                              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3 text-sm font-medium text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                            >
-                              {TEAM_OPTIONS.map((eq) => (
-                                <option key={eq} value={eq}>
-                                  {eq}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={setEquipo}
+                              options={TEAM_OPTIONS.map((eq) => ({
+                                value: eq,
+                                label: eq,
+                              }))}
+                              className="mt-1.5"
+                            />
                           </div>
 
                           <div>
@@ -712,20 +709,53 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <ProfessorLogo compact />
 
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            {updateMsg && <span className="text-[#0F6CBF] font-medium">{updateMsg}</span>}
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            {updateMsg && (
+              <span
+                className={`font-medium ${
+                  updateTone === 'success'
+                    ? 'text-emerald-700'
+                    : updateTone === 'warn'
+                    ? 'text-[#C85A00]'
+                    : updateTone === 'error'
+                    ? 'text-red-700'
+                    : 'text-[#0F6CBF]'
+                }`}
+              >
+                {updateMsg}
+              </span>
+            )}
+            {showForceReload && !checkingUpdate && (
+              <button
+                type="button"
+                onClick={() => void handleCheckUpdate(true)}
+                className="font-semibold text-[#0F6CBF] underline hover:text-[#0B5699]"
+              >
+                Forzar recarga
+              </button>
+            )}
             <span className="font-mono text-[#6A737B]">{APP_VERSION}</span>
             <button
               type="button"
-              onClick={() => void handleCheckUpdate()}
+              onClick={() => void handleCheckUpdate(false)}
               disabled={checkingUpdate}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-1.5 font-semibold text-[#1D2125] hover:bg-[#E9ECEF]"
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition disabled:opacity-60 ${
+                updateAvailableVer
+                  ? 'border-[#F98012] bg-[#FFF8F0] text-[#C85A00] hover:bg-[#FFEBD6]'
+                  : 'border-[#CED4DA] bg-[#F8F9FA] text-[#1D2125] hover:bg-[#E9ECEF]'
+              }`}
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>Buscar actualización</span>
+              <span>
+                {checkingUpdate
+                  ? 'Comprobando...'
+                  : updateAvailableVer
+                  ? `Actualizar (${updateAvailableVer})`
+                  : 'Buscar actualización'}
+              </span>
             </button>
           </div>
         </div>

@@ -5,13 +5,77 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function readAppVersion(): string {
+  try {
+    const courseFile = fs.readFileSync(
+      path.resolve(__dirname, 'src/data/cybersecurityCourse.ts'),
+      'utf-8'
+    );
+    return courseFile.match(/export const APP_VERSION = '([^']+)'/)?.[1] || 'v1.14';
+  } catch {
+    return 'v1.14';
+  }
+}
+
 export default defineConfig(() => {
+  const appVersion = readAppVersion();
+  const buildTimestamp = Date.now();
+  const buildId = `${appVersion}-${buildTimestamp}`;
+
   return {
     // Relative base so the app works seamlessly both at root and on GitHub Pages subpaths
     base: './',
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'aula-version-json-plugin',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            if (urlPath === '/version.json' || urlPath.endsWith('/version.json')) {
+              const liveVersion = readAppVersion();
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader(
+                'Cache-Control',
+                'no-store, no-cache, must-revalidate, proxy-revalidate'
+              );
+              res.end(
+                JSON.stringify({
+                  version: liveVersion,
+                  buildId,
+                  timestamp: buildTimestamp,
+                })
+              );
+              return;
+            }
+            next();
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify(
+                {
+                  version: readAppVersion(),
+                  buildId,
+                  timestamp: buildTimestamp,
+                },
+                null,
+                2
+              ),
+              'utf-8'
+            );
+          }
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
@@ -60,8 +124,13 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/*.png', '**/assets/aistudio/*.gs'],
+          globIgnores: ['**/assets/aistudio/*.png', '**/assets/aistudio/*.gs', '**/version.json'],
+          navigateFallbackDenylist: [/version\.json/],
           runtimeCaching: [
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

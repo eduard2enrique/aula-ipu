@@ -9,7 +9,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.13';
+export const APP_VERSION = 'v1.14';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -18,19 +18,19 @@ export const DEFAULT_APPS_SCRIPT_URL =
 export const GRADE_LEVELS = [
   {
     id: '12mo' as const,
-    label: '12mo grado · Activo (Ciberseguridad y Proyecto Final)',
+    label: '12mo grado',
     active: true,
     description: 'Grupos 12mo 1 al 12mo 4 habilitados con clases, laboratorio, tareas y proyecto final.',
   },
   {
     id: '11no' as const,
-    label: '11no grado · Próximamente (En preparación)',
+    label: '11no grado',
     active: false,
     description: 'Espacio reservado para incorporar los cursos de 11no grado más adelante.',
   },
   {
     id: '10mo' as const,
-    label: '10mo grado · Próximamente (En preparación)',
+    label: '10mo grado',
     active: false,
     description: 'Espacio reservado para incorporar los cursos de 10mo grado más adelante.',
   },
