@@ -10,7 +10,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.16';
+export const APP_VERSION = 'v1.17';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -1873,8 +1873,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.5)
- * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar (Justificado, Injustificado -2 pts, Probando)
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.6)
+ * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar rápido (Justificado, Injustificado -2 pts, Probando)
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -2009,6 +2009,7 @@ function getServidorEstado() {
   const cfg = getConfigSubidas();
   return {
     ok: true,
+    serverVersion: 'v2.6',
     servidorActivo: isServidorActivo(),
     botonProfesorVisible: isBotonProfesorVisible(),
     serverEpoch: getServerEpoch(),
@@ -2452,12 +2453,13 @@ function asegurarPestanaEquipos() {
     h = ss().insertSheet('equipos_registro');
     h.appendRow(colsReq);
   } else {
-    colsReq.forEach(function (colName) {
-      const cab = h.getRange(1, 1, 1, Math.max(1, h.getLastColumn())).getValues()[0] || [];
-      if (cab.indexOf(colName) < 0) {
-        h.getRange(1, cab.length + 1).setValue(colName);
-      }
-    });
+    const cab = h.getRange(1, 1, 1, Math.max(1, h.getLastColumn())).getValues()[0] || [];
+    const faltantes = colsReq.filter(function (colName) { return cab.indexOf(colName) < 0; });
+    if (faltantes.length > 0) {
+      faltantes.forEach(function (colName, idx) {
+        h.getRange(1, cab.length + idx + 1).setValue(colName);
+      });
+    }
   }
   return h;
 }
@@ -2639,15 +2641,26 @@ function getEquiposRegistro(p) {
   return { ok: true, equipos: filas };
 }
 
+function reescribirFilasConservadas(h, cab, filasConservadas) {
+  const totalFilas = h.getLastRow();
+  const totalCols = Math.max(1, cab.length, h.getLastColumn());
+  if (totalFilas > 1) {
+    h.getRange(2, 1, totalFilas - 1, totalCols).clearContent();
+  }
+  if (filasConservadas.length > 0) {
+    h.getRange(2, 1, filasConservadas.length, cab.length).setValues(filasConservadas);
+  }
+}
+
 function reiniciarAvanceEquipo(p) {
   if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
+    return { ok: false, serverVersion: 'v2.6', error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
   }
-  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
+  const norm = function (s) { return String(s || '').trim().toLowerCase().replace(/\\s+/g, ''); };
   const grupo = String(p.grupo || '').trim();
   const equipo = String(p.equipo || '').trim();
   if (!grupo || !equipo) {
-    return { ok: false, error: 'Indica grupo y equipo.' };
+    return { ok: false, serverVersion: 'v2.6', error: 'Indica grupo y equipo.' };
   }
   const rawModo = String(p.modo || '').trim().toLowerCase();
   const esProbando = rawModo === 'probando';
@@ -2659,10 +2672,20 @@ function reiniciarAvanceEquipo(p) {
   const deltaPenal = esJustificado ? 0 : 2;
   const motivoLabel = modoFinal;
 
+  const grupoNorm = norm(grupo);
+  const equipoNorm = norm(equipo);
+  const esSinEquipo = equipoNorm === 'sinequipo';
   const etiquetaNorm = norm(grupo + '·' + equipo);
   const etiquetaAltNorm = norm(grupo + equipo);
   const matchesTeamTag = function (txtNorm) {
     if (!txtNorm) return false;
+    if (esSinEquipo) {
+      const idxG = txtNorm.indexOf(grupoNorm);
+      if (idxG < 0) return false;
+      const nextG = txtNorm.charAt(idxG + grupoNorm.length);
+      if (nextG && '0123456789'.indexOf(nextG) >= 0) return false;
+      return !/equipo[1-8]/.test(txtNorm);
+    }
     const idx1 = txtNorm.indexOf(etiquetaNorm);
     if (idx1 >= 0) {
       const nextCh = txtNorm.charAt(idx1 + etiquetaNorm.length);
@@ -2673,6 +2696,11 @@ function reiniciarAvanceEquipo(p) {
       const nextCh2 = txtNorm.charAt(idx2 + etiquetaAltNorm.length);
       if (!nextCh2 || '0123456789'.indexOf(nextCh2) < 0) return true;
     }
+    const idxE = txtNorm.indexOf(equipoNorm);
+    if (txtNorm.indexOf(grupoNorm) >= 0 && idxE >= 0) {
+      const nextCh3 = txtNorm.charAt(idxE + equipoNorm.length);
+      if (!nextCh3 || '0123456789'.indexOf(nextCh3) < 0) return true;
+    }
     return false;
   };
 
@@ -2681,22 +2709,30 @@ function reiniciarAvanceEquipo(p) {
   let entregasEliminadas = 0;
   if (hEnt) {
     const valEnt = hEnt.getDataRange().getValues();
-    const cabEnt = valEnt[0] || [];
-    const idxId = cabEnt.indexOf('id');
-    const idxTexto = cabEnt.indexOf('texto');
-    for (let i = valEnt.length - 1; i >= 1; i--) {
-      const rawTxt = idxTexto >= 0 ? String(valEnt[i][idxTexto] || '') : '';
-      let tag = '';
-      if (rawTxt.indexOf('[') === 0) {
-        const cierre = rawTxt.indexOf(']');
-        if (cierre > 1) tag = rawTxt.substring(1, cierre);
+    if (valEnt.length > 1) {
+      const cabEnt = valEnt[0];
+      const idxId = cabEnt.indexOf('id');
+      const idxTexto = cabEnt.indexOf('texto');
+      const keptEnt = [];
+      for (let i = 1; i < valEnt.length; i++) {
+        const rawTxt = idxTexto >= 0 ? String(valEnt[i][idxTexto] || '') : '';
+        let tag = '';
+        const trimmedTxt = rawTxt.trim();
+        if (trimmedTxt.indexOf('[') === 0) {
+          const cierre = trimmedTxt.indexOf(']');
+          if (cierre > 1) tag = trimmedTxt.substring(1, cierre);
+        }
+        const tagNorm = norm(tag);
+        if (tagNorm && matchesTeamTag(tagNorm)) {
+          const entId = idxId >= 0 ? String(valEnt[i][idxId]) : '';
+          if (entId) deletedEntregaIds[entId] = true;
+          entregasEliminadas++;
+        } else {
+          keptEnt.push(valEnt[i]);
+        }
       }
-      const tagNorm = norm(tag);
-      if (tagNorm && (matchesTeamTag(tagNorm) || (tagNorm.indexOf(norm(grupo)) >= 0 && tagNorm.indexOf(norm(equipo)) >= 0 && !('0123456789'.indexOf(tagNorm.charAt(tagNorm.indexOf(norm(equipo)) + norm(equipo).length)) >= 0)))) {
-        const entId = idxId >= 0 ? String(valEnt[i][idxId]) : '';
-        if (entId) deletedEntregaIds[entId] = true;
-        hEnt.deleteRow(i + 1);
-        entregasEliminadas++;
+      if (entregasEliminadas > 0) {
+        reescribirFilasConservadas(hEnt, cabEnt, keptEnt);
       }
     }
   }
@@ -2704,12 +2740,21 @@ function reiniciarAvanceEquipo(p) {
   const hNot = ss().getSheetByName('notas');
   if (hNot && Object.keys(deletedEntregaIds).length > 0) {
     const valNot = hNot.getDataRange().getValues();
-    const cabNot = valNot[0] || [];
-    const idxEntId = cabNot.indexOf('entrega_id');
-    for (let i = valNot.length - 1; i >= 1; i--) {
-      const eId = idxEntId >= 0 ? String(valNot[i][idxEntId] || '') : '';
-      if (deletedEntregaIds[eId]) {
-        hNot.deleteRow(i + 1);
+    if (valNot.length > 1) {
+      const cabNot = valNot[0];
+      const idxEntId = cabNot.indexOf('entrega_id');
+      const keptNot = [];
+      let notasEliminadas = 0;
+      for (let i = 1; i < valNot.length; i++) {
+        const eId = idxEntId >= 0 ? String(valNot[i][idxEntId] || '') : '';
+        if (deletedEntregaIds[eId]) {
+          notasEliminadas++;
+        } else {
+          keptNot.push(valNot[i]);
+        }
+      }
+      if (notasEliminadas > 0) {
+        reescribirFilasConservadas(hNot, cabNot, keptNot);
       }
     }
   }
@@ -2718,13 +2763,22 @@ function reiniciarAvanceEquipo(p) {
     const hForo = ss().getSheetByName('foro');
     if (hForo) {
       const valForo = hForo.getDataRange().getValues();
-      const cabForo = valForo[0] || [];
-      const idxAutor = cabForo.indexOf('autor');
-      if (idxAutor >= 0) {
-        for (let i = valForo.length - 1; i >= 1; i--) {
-          const autorNorm = norm(valForo[i][idxAutor]);
-          if (matchesTeamTag(autorNorm)) {
-            hForo.deleteRow(i + 1);
+      if (valForo.length > 1) {
+        const cabForo = valForo[0];
+        const idxAutor = cabForo.indexOf('autor');
+        if (idxAutor >= 0) {
+          const keptForo = [];
+          let foroEliminados = 0;
+          for (let i = 1; i < valForo.length; i++) {
+            const autorNorm = norm(valForo[i][idxAutor]);
+            if (matchesTeamTag(autorNorm)) {
+              foroEliminados++;
+            } else {
+              keptForo.push(valForo[i]);
+            }
+          }
+          if (foroEliminados > 0) {
+            reescribirFilasConservadas(hForo, cabForo, keptForo);
           }
         }
       }
@@ -2733,25 +2787,34 @@ function reiniciarAvanceEquipo(p) {
     const hProj = ss().getSheetByName('proyectos_finales');
     if (hProj) {
       const valProj = hProj.getDataRange().getValues();
-      const cabProj = valProj[0] || [];
-      const idxPG = cabProj.indexOf('grupo');
-      const idxPE = cabProj.indexOf('equipo');
-      const idxFileId = cabProj.indexOf('archivo_id');
-      if (idxPG >= 0 && idxPE >= 0) {
-        for (let i = valProj.length - 1; i >= 1; i--) {
-          if (norm(valProj[i][idxPG]) === norm(grupo) && norm(valProj[i][idxPE]) === norm(equipo)) {
-            const fileId = idxFileId >= 0 ? String(valProj[i][idxFileId] || '') : '';
-            if (fileId) {
-              try {
-                const archivo = DriveApp.getFileById(fileId);
-                if (esArchivoDeCarpetaProyectos(archivo)) {
-                  archivo.setTrashed(true);
+      if (valProj.length > 1) {
+        const cabProj = valProj[0];
+        const idxPG = cabProj.indexOf('grupo');
+        const idxPE = cabProj.indexOf('equipo');
+        const idxFileId = cabProj.indexOf('archivo_id');
+        if (idxPG >= 0 && idxPE >= 0) {
+          const keptProj = [];
+          let projEliminados = 0;
+          for (let i = 1; i < valProj.length; i++) {
+            if (norm(valProj[i][idxPG]) === grupoNorm && norm(valProj[i][idxPE]) === equipoNorm) {
+              projEliminados++;
+              const fileId = idxFileId >= 0 ? String(valProj[i][idxFileId] || '') : '';
+              if (fileId) {
+                try {
+                  const archivo = DriveApp.getFileById(fileId);
+                  if (esArchivoDeCarpetaProyectos(archivo)) {
+                    archivo.setTrashed(true);
+                  }
+                } catch (err) {
+                  // Ignorar si ya fue eliminado en Drive
                 }
-              } catch (err) {
-                // Ignorar si ya fue eliminado en Drive
               }
+            } else {
+              keptProj.push(valProj[i]);
             }
-            hProj.deleteRow(i + 1);
+          }
+          if (projEliminados > 0) {
+            reescribirFilasConservadas(hProj, cabProj, keptProj);
           }
         }
       }
@@ -2771,12 +2834,24 @@ function reiniciarAvanceEquipo(p) {
     const idxR = cabEq.indexOf('reinicios');
     const idxPen = cabEq.indexOf('penalizacion_pts');
     const idxMot = cabEq.indexOf('ultimo_motivo');
-    for (let i = valEq.length - 1; i >= 1; i--) {
-      if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
-        encontrado = true;
-        if (esProbando) {
-          hEq.deleteRow(i + 1);
+    if (esProbando) {
+      const keptEq = [];
+      let eqEliminados = 0;
+      for (let i = 1; i < valEq.length; i++) {
+        if (norm(valEq[i][idxG]) === grupoNorm && norm(valEq[i][idxE]) === equipoNorm) {
+          encontrado = true;
+          eqEliminados++;
         } else {
+          keptEq.push(valEq[i]);
+        }
+      }
+      if (eqEliminados > 0) {
+        reescribirFilasConservadas(hEq, cabEq, keptEq);
+      }
+    } else {
+      for (let i = valEq.length - 1; i >= 1; i--) {
+        if (norm(valEq[i][idxG]) === grupoNorm && norm(valEq[i][idxE]) === equipoNorm) {
+          encontrado = true;
           const curR = idxR >= 0 ? (Number(valEq[i][idxR]) || 0) : 0;
           const curPen = idxPen >= 0 ? (Number(valEq[i][idxPen]) || 0) : 0;
           penalTotal = curPen + deltaPenal;
@@ -2805,8 +2880,10 @@ function reiniciarAvanceEquipo(p) {
     });
   }
 
+  SpreadsheetApp.flush();
   return {
     ok: true,
+    serverVersion: 'v2.6',
     entregasEliminadas: entregasEliminadas,
     modo: modoFinal,
     justificado: esJustificado,
@@ -2818,7 +2895,7 @@ function quitarPenalizacionEquipo(p) {
   if (!esProfesorAutorizado(p)) {
     return { ok: false, error: 'Solo el profesor autenticado puede retirar una penalización.' };
   }
-  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
+  const norm = function (s) { return String(s || '').trim().toLowerCase().replace(/\\s+/g, ''); };
   const grupo = String(p.grupo || '').trim();
   const equipo = String(p.equipo || '').trim();
   const hEq = asegurarPestanaEquipos();
@@ -2836,7 +2913,7 @@ function quitarPenalizacionEquipo(p) {
       }
     }
   }
-  return { ok: true, penalizacionPts: 0 };
+  return { ok: true, serverVersion: 'v2.6', penalizacionPts: 0 };
 }
 
 /* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
@@ -3262,13 +3339,17 @@ function tabla(nombre) {
   const h = ss().getSheetByName(nombre);
   if (!h) throw new Error('No existe la pestana: ' + nombre);
   const valores = h.getDataRange().getValues();
-  if (valores.length === 0) return [];
+  if (valores.length <= 1) return [];
   const cabeceras = valores.shift();
-  return valores.map(f => {
-    const o = {};
-    cabeceras.forEach((c, i) => o[c] = f[i]);
-    return o;
-  });
+  return valores
+    .filter(function (f) {
+      return f.some(function (c) { return String(c === undefined || c === null ? '' : c).trim() !== ''; });
+    })
+    .map(function (f) {
+      const o = {};
+      cabeceras.forEach(function (c, i) { o[c] = f[i]; });
+      return o;
+    });
 }
 
 function insertar(nombre, obj) {

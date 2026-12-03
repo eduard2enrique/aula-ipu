@@ -430,7 +430,10 @@ export function setAppsScriptUrl(url: string): void {
   }
 }
 
-async function callAppsScript<T>(params: Record<string, string | number | undefined>): Promise<T> {
+async function callAppsScript<T>(
+  params: Record<string, string | number | undefined>,
+  timeoutMs = 11000
+): Promise<T> {
   const baseUrl = getAppsScriptUrl();
   const query = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
@@ -438,9 +441,10 @@ async function callAppsScript<T>(params: Record<string, string | number | undefi
       query.set(k, String(v));
     }
   });
+  query.set('_t', String(Date.now()));
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 9500);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(`${baseUrl}?${query.toString()}`, {
@@ -451,8 +455,18 @@ async function callAppsScript<T>(params: Record<string, string | number | undefi
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
-    const data = (await res.json()) as T;
-    return data;
+    const rawText = await res.text();
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      const refErr = rawText.match(/((?:ReferenceError|SyntaxError|TypeError|Error):[^<\n]{3,140})/i);
+      if (refErr) {
+        throw new Error(`Error en Código.gs de Apps Script: ${refErr[1].trim()}`);
+      }
+      throw new Error(
+        'Google Apps Script devolvió HTML en lugar de JSON. Verifica Code.gs e implementa una Nueva versión.'
+      );
+    }
   } finally {
     window.clearTimeout(timer);
   }
@@ -619,7 +633,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.5 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.6 e implementa una nueva versión.',
   };
 }
 
@@ -1272,6 +1286,7 @@ export async function clearAllFinalProjectsInSheets(params: {
 
 export async function fetchServerStatus(): Promise<{
   ok: boolean;
+  serverVersion?: string;
   servidorActivo?: boolean;
   serverEpoch?: string;
   fechaLimite?: string;
@@ -1288,6 +1303,7 @@ export async function fetchServerStatus(): Promise<{
   const activo = res.data.servidorActivo !== false;
   const epoch = res.data.serverEpoch ? String(res.data.serverEpoch) : undefined;
   const fechaLimite = res.data.fechaLimite ? String(res.data.fechaLimite) : undefined;
+  const serverVersion = res.data.serverVersion ? String(res.data.serverVersion) : undefined;
 
   setLocalServerClosedFlag(!activo);
   if (epoch) {
@@ -1308,6 +1324,7 @@ export async function fetchServerStatus(): Promise<{
   setLocalTeacherButtonVisible(btnVisible);
   return {
     ok: true,
+    serverVersion,
     servidorActivo: activo,
     serverEpoch: epoch,
     fechaLimite,
@@ -1512,6 +1529,7 @@ export async function resetTeamProgressInSheets(params: {
   modo: TeamResetMode;
 }): Promise<{
   ok: boolean;
+  serverVersion?: string;
   entregasEliminadas?: number;
   modo?: TeamResetMode;
   justificado?: boolean;
@@ -1519,24 +1537,35 @@ export async function resetTeamProgressInSheets(params: {
   unsupportedAction?: boolean;
   error?: string;
 }> {
+  if (!params.token) {
+    return {
+      ok: false,
+      error:
+        'Tu sesión docente actual no tiene token del servidor. Cierra sesión y vuelve a entrar como profesor para poder borrar registros en Google Sheets.',
+    };
+  }
   const esJustificado = params.modo !== 'injustificado';
   try {
-    const res = await callAppsScriptPost<{
+    const res = await callAppsScript<{
       ok: boolean;
+      serverVersion?: string;
       entregasEliminadas?: number;
       modo?: TeamResetMode;
       justificado?: boolean;
       penalizacionPts?: number;
       error?: string;
-    }>({
-      accion: 'reiniciarAvanceEquipo',
-      rol: params.rol,
-      token: params.token,
-      grupo: params.grupo,
-      equipo: params.equipo,
-      modo: params.modo,
-      justificado: esJustificado,
-    });
+    }>(
+      {
+        accion: 'reiniciarAvanceEquipo',
+        rol: params.rol,
+        token: params.token,
+        grupo: params.grupo,
+        equipo: params.equipo,
+        modo: params.modo,
+        justificado: esJustificado ? 'true' : 'false',
+      },
+      15000
+    );
     if (!res.ok && res.error === 'Accion no valida') {
       return { ok: false, unsupportedAction: true, error: res.error };
     }
@@ -1552,9 +1581,14 @@ export async function resetTeamProgressInSheets(params: {
     }
     return res;
   } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al reiniciar/eliminar el registro del equipo.',
+      error: isAbort
+        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.6 (que es instantáneo) en script.google.com y publica una Nueva versión.'
+        : err instanceof Error
+        ? err.message
+        : 'Error de red al reiniciar/eliminar el registro del equipo.',
     };
   }
 }
@@ -1567,17 +1601,20 @@ export async function clearTeamPenaltyInSheets(params: {
 }): Promise<{ ok: boolean; penalizacionPts?: number; unsupportedAction?: boolean; error?: string }> {
   setLocalTeamPenalty(params.grupo, params.equipo, 0);
   try {
-    const res = await callAppsScriptPost<{
+    const res = await callAppsScript<{
       ok: boolean;
       penalizacionPts?: number;
       error?: string;
-    }>({
-      accion: 'quitarPenalizacionEquipo',
-      rol: params.rol,
-      token: params.token,
-      grupo: params.grupo,
-      equipo: params.equipo,
-    });
+    }>(
+      {
+        accion: 'quitarPenalizacionEquipo',
+        rol: params.rol,
+        token: params.token,
+        grupo: params.grupo,
+        equipo: params.equipo,
+      },
+      12000
+    );
     if (!res.ok && res.error === 'Accion no valida') {
       return { ok: false, unsupportedAction: true, error: res.error };
     }

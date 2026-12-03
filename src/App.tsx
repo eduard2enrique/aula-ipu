@@ -1345,11 +1345,19 @@ export default function App() {
     const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
     const grupoCompact = compact(grupo);
     const equipoCompact = compact(equipo);
+    const isSinEquipo = equipoCompact === 'sinequipo';
     const etiquetaCompact = compact(`${grupo}·${equipo}`);
     const etiquetaAltCompact = compact(`${grupo}${equipo}`);
     const matchesTeamLabel = (rawText: string) => {
       const txt = compact(rawText);
       if (!txt) return false;
+      if (isSinEquipo) {
+        const idxG = txt.indexOf(grupoCompact);
+        if (idxG < 0) return false;
+        const nextG = txt.charAt(idxG + grupoCompact.length);
+        if (nextG && /[0-9]/.test(nextG)) return false;
+        return !/equipo[1-8]/.test(txt);
+      }
       for (const pat of [etiquetaCompact, etiquetaAltCompact]) {
         const idx = txt.indexOf(pat);
         if (idx >= 0) {
@@ -1398,6 +1406,37 @@ export default function App() {
           (row) => !(compact(row.grupo) === grupoCompact && compact(row.equipo) === equipoCompact)
         )
       );
+    } else {
+      const nextPenalty =
+        res.ok && typeof res.penalizacionPts === 'number'
+          ? res.penalizacionPts
+          : modo === 'injustificado'
+          ? getLocalTeamPenalty(grupo, equipo)
+          : undefined;
+      setTeamRegistry((prev) => {
+        const idxFound = prev.findIndex(
+          (row) => compact(row.grupo) === grupoCompact && compact(row.equipo) === equipoCompact
+        );
+        if (idxFound < 0) return prev;
+        return prev
+          .map((row, idx) =>
+            idx !== idxFound
+              ? row
+              : {
+                  ...row,
+                  jefeEquipo: '',
+                  integrantes: '',
+                  totalIntegrantes: 0,
+                  reinicios: (row.reinicios || 0) + 1,
+                  penalizacionPts: nextPenalty ?? row.penalizacionPts ?? 0,
+                  ultimoMotivoReinicio: modo,
+                }
+          )
+          .filter(
+            (row) =>
+              Boolean(row.jefeEquipo?.trim()) || (Number(row.penalizacionPts) || 0) > 0
+          );
+      });
     }
     setPendingSyncQueue((prev) => {
       const next = prev.filter((item) => {
@@ -1417,9 +1456,6 @@ export default function App() {
       pendingSyncRef.current = next;
       return next;
     });
-    if (res.ok && (modo !== 'probando' || res.modo === 'probando')) {
-      await syncFromSheets();
-    }
     return res;
   };
 
