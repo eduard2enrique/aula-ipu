@@ -18,13 +18,22 @@ import {
   INSTITUTION_NAME,
   PROFESSOR_NAME,
   STUDENT_GROUPS,
+  TEAM_MAX_MEMBERS,
+  TEAM_MIN_MEMBERS,
+  TEAM_STANDARD_MEMBERS,
+  parseAndValidateTeamRoster,
 } from '../data/cybersecurityCourse';
 import {
   ServerClosedError,
   authenticateStudentGroupWithSheets,
+  fetchServerStatus,
+  getLocalServerClosedFlag,
   loginWithSheets,
+  registerTeamSessionInSheets,
+  resetLocalTeamLock,
   verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
+  verifyOrLockLocalTeamRoster,
 } from '../services/appsScriptApi';
 import type { GradeLevelId, UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -83,6 +92,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [showForceReload, setShowForceReload] = useState(false);
   const [adminTapCount, setAdminTapCount] = useState(0);
   const [coverImgError, setCoverImgError] = useState(false);
+  const [serverClosedForStudents, setServerClosedForStudents] = useState<boolean>(() =>
+    getLocalServerClosedFlag()
+  );
+  const [checkingServerStatus, setCheckingServerStatus] = useState(false);
+
+  const refreshServerAvailability = async () => {
+    setCheckingServerStatus(true);
+    try {
+      const status = await fetchServerStatus();
+      if (status.ok) {
+        setServerClosedForStudents(status.servidorActivo === false);
+      } else {
+        setServerClosedForStudents(getLocalServerClosedFlag());
+      }
+    } finally {
+      setCheckingServerStatus(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -101,6 +128,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       setUpdateMsg(`App actualizada correctamente a ${updatedVer}.`);
       setUpdateTone('success');
     }
+
+    void refreshServerAvailability();
 
     void checkUpdateSilently().then((res) => {
       if (res.hasUpdate) {
@@ -234,7 +263,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Modo Estudiante: Grado (12mo activo; 10mo y 11no vacíos) + Grupo + Equipo + Jefe + Integrantes
+    // Modo Estudiante: Grado (12mo activo) + Grupo + Equipo + Jefe (#1) + Integrantes (4-6 total)
+    if (serverClosedForStudents || getLocalServerClosedFlag()) {
+      setServerClosedForStudents(true);
+      setError(
+        'El profesor desconectó esta Aula Virtual del servidor. No se permiten inicios de sesión ni envíos.'
+      );
+      return;
+    }
+
     if (gradeLevel !== '12mo') {
       setError(
         `Los cursos de ${gradeLevel} grado aún están vacíos para próximas etapas. Selecciona 12mo grado.`
@@ -247,18 +284,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    const jefeClean = jefeEquipo.trim();
-    const integrantesClean = integrantes.trim();
-    if (jefeClean.length < 3) {
-      setError('Escribe el nombre completo del Jefe de Equipo para identificar tu equipo.');
-      return;
-    }
-    if (integrantesClean.length < 3) {
-      setError('Escribe los nombres de los integrantes del equipo separados por coma.');
+    const parsedRoster = parseAndValidateTeamRoster(jefeEquipo, integrantes);
+    if (!parsedRoster.ok) {
+      setError(parsedRoster.error || 'Revisa los datos del Jefe de Equipo e integrantes.');
       return;
     }
 
-    const displayName = `${jefeClean} (${grupo} · ${equipo})`;
+    const displayName = `${parsedRoster.jefe} (${grupo} · ${equipo})`;
     setLoading(true);
 
     try {
@@ -269,20 +301,61 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         const session = await authenticateStudentGroupWithSheets(
           grupo,
           clave,
-          `${jefeClean} · ${equipo}`
+          `${parsedRoster.jefe} · ${equipo}`
         );
+
+        const regRes = await registerTeamSessionInSheets({
+          token: session.token,
+          grupo,
+          equipo,
+          jefeEquipo: parsedRoster.jefe,
+          integrantes: parsedRoster.formattedIntegrantes,
+        });
+
+        if (regRes.registroBloqueado || (regRes.ok === false && !regRes.unsupportedAction && regRes.error)) {
+          registerFailure(
+            regRes.error ||
+              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciar un registro vigente.`
+          );
+          return;
+        }
+
+        if (regRes.ok && regRes.continuandoProgreso === false) {
+          resetLocalTeamLock(grupo, equipo);
+        }
+
+        const localLock = verifyOrLockLocalTeamRoster({
+          grupo,
+          equipo,
+          jefeEquipo: parsedRoster.jefe,
+          integrantes: parsedRoster.formattedIntegrantes,
+          fechaLimite: regRes.fechaLimite || session.fechaLimite,
+        });
+
+        if (!localLock.ok && !regRes.ok) {
+          registerFailure(
+            localLock.error ||
+              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciarlo.`
+          );
+          return;
+        }
+
         setFailedAttempts(0);
         onLoginSuccess({
           ...session,
           nombre: displayName,
           grupo,
           equipo,
-          jefeEquipo: jefeClean,
-          integrantes: integrantesClean,
+          jefeEquipo: parsedRoster.jefe,
+          integrantes: parsedRoster.formattedIntegrantes,
+          continuingProgress:
+            regRes.continuandoProgreso ?? localLock.continuandoProgreso ?? false,
+          fechaLimite: regRes.fechaLimite || localLock.fechaLimite || session.fechaLimite,
         });
         return;
       } catch (err) {
         if (err instanceof ServerClosedError) {
+          setServerClosedForStudents(true);
           registerFailure(err.message);
           return;
         }
@@ -301,7 +374,29 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         }
       }
 
+      if (getLocalServerClosedFlag()) {
+        setServerClosedForStudents(true);
+        registerFailure(
+          'Esta Aula Virtual fue desconectada del servidor por el docente. Ningún dispositivo puede iniciar sesión o enviar trabajos.'
+        );
+        return;
+      }
+
       if (!serverRejectedCredentials && (await verifyLocalGroupPassword(grupo, clave))) {
+        const localLock = verifyOrLockLocalTeamRoster({
+          grupo,
+          equipo,
+          jefeEquipo: parsedRoster.jefe,
+          integrantes: parsedRoster.formattedIntegrantes,
+        });
+        if (!localLock.ok) {
+          registerFailure(
+            localLock.error ||
+              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciar un registro vigente.`
+          );
+          return;
+        }
+
         setFailedAttempts(0);
         onLoginSuccess({
           id: `grp-${grupo.replace(/\s+/g, '').toLowerCase()}`,
@@ -310,8 +405,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           rol: 'estudiante',
           grupo,
           equipo,
-          jefeEquipo: jefeClean,
-          integrantes: integrantesClean,
+          jefeEquipo: parsedRoster.jefe,
+          integrantes: parsedRoster.formattedIntegrantes,
+          continuingProgress: localLock.continuandoProgreso,
+          fechaLimite: localLock.fechaLimite,
           source: 'local',
           authNote: serverReason,
         });
@@ -327,7 +424,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   };
 
   const selectedGradeInfo = GRADE_LEVELS.find((g) => g.id === gradeLevel) || GRADE_LEVELS[0];
-  const isGradeActive = mode === 'profesor' || selectedGradeInfo.active;
+  const isGradeActive = mode === 'profesor' || (selectedGradeInfo.active && !serverClosedForStudents);
+  const liveRosterPreview = parseAndValidateTeamRoster(jefeEquipo, integrantes);
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col">
@@ -527,6 +625,39 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {mode === 'estudiante' ? (
+                  serverClosedForStudents ? (
+                    <div className="rounded-xl border border-red-200 bg-red-50/90 p-5 space-y-3">
+                      <div className="flex items-start gap-3">
+                        <ShieldAlert className="h-5 w-5 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
+                        <div>
+                          <p className="text-sm font-bold text-red-950">
+                            Aula Virtual desconectada del servidor
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-red-900">
+                            El docente cerró este curso y anuló todas las sesiones estudiantiles en
+                            cualquier dispositivo. No es posible iniciar sesión ni subir tareas o
+                            proyectos con credenciales anteriores.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={checkingServerStatus}
+                        onClick={() => void refreshServerAvailability()}
+                        className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {checkingServerStatus
+                            ? 'Verificando estado...'
+                            : 'Comprobar si el profesor abrió un nuevo curso'}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
                   <>
                     <div>
                       <label
@@ -647,34 +778,54 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                             htmlFor="login-jefe"
                             className="block text-xs font-semibold text-[#1D2125]"
                           >
-                            Nombre completo del Jefe de Equipo *
+                            Jefe de Equipo (cuenta como integrante #1) *
                           </label>
                           <input
                             id="login-jefe"
                             type="text"
                             value={jefeEquipo}
                             onChange={(e) => setJefeEquipo(e.target.value)}
-                            placeholder="Ej. Laura Martínez Pérez"
+                            placeholder="Nombre y apellidos completos (Ej. Laura Martínez Pérez)"
                             className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                           />
                         </div>
 
                         <div>
-                          <label
-                            htmlFor="login-integrantes"
-                            className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
-                          >
-                            <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
-                            <span>Integrantes del equipo (separados por coma) *</span>
-                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label
+                              htmlFor="login-integrantes"
+                              className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
+                            >
+                              <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                              <span>Compañeros del equipo (separados por coma) *</span>
+                            </label>
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums ${
+                                liveRosterPreview.ok
+                                  ? 'text-emerald-700'
+                                  : liveRosterPreview.totalCount > TEAM_MAX_MEMBERS
+                                  ? 'text-red-700'
+                                  : 'text-[#6A737B]'
+                              }`}
+                            >
+                              {liveRosterPreview.totalCount}/{TEAM_STANDARD_MEMBERS} (mín.{' '}
+                              {TEAM_MIN_MEMBERS} · máx. {TEAM_MAX_MEMBERS})
+                            </span>
+                          </div>
                           <textarea
                             id="login-integrantes"
                             rows={2}
                             value={integrantes}
                             onChange={(e) => setIntegrantes(e.target.value)}
-                            placeholder="Ej. Laura Martínez, Carlos Pérez, Ana Gómez, Luis Díaz, Sofía Ruiz"
+                            placeholder="Ej. Carlos Pérez Ruiz, Ana Gómez Díaz, Luis Morales Sosa, Sofía Ruiz León"
                             className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                           />
+                          <p className="mt-1 text-[11px] text-[#6A737B]">
+                            El Jefe ya cuenta como #1. Equipos de {TEAM_STANDARD_MEMBERS}{' '}
+                            estudiantes (mínimo {TEAM_MIN_MEMBERS}, o hasta {TEAM_MAX_MEMBERS} si
+                            queda alguien sin equipo). Al registrarse queda bloqueado hasta el cierre
+                            del curso.
+                          </p>
                         </div>
 
                         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
@@ -687,12 +838,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                             abras cuestionarios solo por curiosear. En el 1.er intento cada error
                             pierde <strong>1 pt</strong> y solo existe <strong>1 reintento</strong>{' '}
                             con penalización de <strong>-0.5 pts</strong>. Únicamente el profesor
-                            puede reiniciar el avance.
+                            puede reiniciar un registro o avance.
                           </p>
                         </div>
                       </>
                     )}
                   </>
+                  )
                 ) : (
                   <>
                     <div>

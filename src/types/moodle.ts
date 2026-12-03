@@ -12,6 +12,10 @@ export interface UserSession {
   token?: string;
   source: 'sheets' | 'local';
   authNote?: string;
+  serverEpoch?: string;
+  continuingProgress?: boolean;
+  fechaLimite?: string;
+  penalizacionPts?: number;
 }
 
 export interface TeamSessionRecord {
@@ -21,7 +25,12 @@ export interface TeamSessionRecord {
   jefeEquipo: string;
   integrantes: string;
   ultimoAcceso: string;
+  fechaRegistro?: string;
+  fechaLimite?: string;
+  totalIntegrantes?: number;
   reinicios?: number;
+  penalizacionPts?: number;
+  ultimoMotivoReinicio?: 'justificado' | 'injustificado' | string;
 }
 
 export interface QuizQuestion {
@@ -163,6 +172,7 @@ export interface MoodleEvidenceSnapshot {
   mensajesForo: number;
   tareasEntregadas: number;
   promedioTareas?: number | null;
+  penalizacionReiniciosPts?: number;
   notaPregunta4Base20?: number;
 }
 
@@ -239,6 +249,13 @@ export interface ProjectPatternReport {
   suggestedBase40: number;
   suggestedFeedback: string;
   resumenGeneral: string;
+}
+
+export interface ReferenceAnswerPattern {
+  id: string;
+  enfoque: string;
+  conceptosClave: string[][];
+  respuestaModelo: string;
 }
 
 export interface PendingSyncItem {

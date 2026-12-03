@@ -22,12 +22,14 @@ import {
   X,
   Trash2,
   CornerDownRight,
+  Undo2,
 } from 'lucide-react';
 import {
   APP_VERSION,
   calculatePregunta4Base20,
   CYBERSECURITY_COURSE,
   evaluateTaskAutoScore,
+  extractMemberSet,
   INITIAL_FORUM_POSTS,
   INITIAL_PARTICIPANTS,
   INITIAL_SUBMISSIONS,
@@ -38,15 +40,22 @@ import {
   PROFESSOR_NAME,
 } from './data/cybersecurityCourse';
 import {
+  addLocalTeamPenalty,
+  clearAllLocalTeamLocks,
   deleteForumPostFromSheets,
   fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
   fetchFinalProjectsFromSheets,
+  fetchServerStatus,
   fetchSubmissionsFromSheets,
   fetchTeamRegistryFromSheets,
+  getLocalServerClosedFlag,
+  getLocalTeamPenalty,
   isSafePdfReference,
   registerTeamSessionInSheets,
+  resetLocalTeamLock,
   resetTeamProgressInSheets,
+  setLocalTeamPenalty,
   tryExtendedAction,
 } from './services/appsScriptApi';
 import type {
@@ -107,6 +116,7 @@ const STORAGE_KEYS = {
   studentTeam: 'aula_ipu_student_team_v1',
   studentMember: 'aula_ipu_student_member_v1',
   pendingSyncQueue: 'aula_ipu_pending_sync_v1',
+  profReturnSession: 'aula_ipu_prof_return_session_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -115,6 +125,17 @@ function readStorage<T>(key: string, fallback: T): T {
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function readProfReturnSession(): UserSession | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEYS.profReturnSession);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserSession;
+    return parsed && parsed.rol === 'profesor' ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
@@ -145,9 +166,22 @@ function toEmbeddablePdfUrl(url: string): string {
 }
 
 export default function App() {
-  const [user, setUser] = useState<UserSession | null>(() =>
-    readStorage<UserSession | null>(STORAGE_KEYS.session, null)
+  const [returnableProfSession, setReturnableProfSession] = useState<UserSession | null>(() =>
+    readProfReturnSession()
   );
+  const [user, setUser] = useState<UserSession | null>(() => {
+    const saved = readStorage<UserSession | null>(STORAGE_KEYS.session, null);
+    if (saved && saved.rol === 'estudiante' && getLocalServerClosedFlag() && !readProfReturnSession()) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.session);
+        localStorage.removeItem(STORAGE_KEYS.pendingSyncQueue);
+      } catch {
+        // Ignore storage error
+      }
+      return null;
+    }
+    return saved;
+  });
   const [mainView, setMainView] = useState<MainView>('inicio');
   const [courseTab, setCourseTab] = useState<CourseTab>('contenido');
   const [sheetsCourses, setSheetsCourses] = useState<Course[]>([]);
@@ -218,6 +252,7 @@ export default function App() {
 
   const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, string>>({});
   const [assignmentNotices, setAssignmentNotices] = useState<Record<string, string>>({});
+  const [taskPasteAlerts, setTaskPasteAlerts] = useState<Record<string, string>>({});
   const [forumDraft, setForumDraft] = useState('');
   const [forumNotice, setForumNotice] = useState<string | null>(null);
   const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad'>('todos');
@@ -403,10 +438,39 @@ export default function App() {
     }
   }, []);
 
+  const destroyInvalidatedStudentSession = useCallback(() => {
+    setUser(null);
+    pendingSyncRef.current = [];
+    setPendingSyncQueue([]);
+    clearAllLocalTeamLocks();
+    try {
+      localStorage.removeItem(STORAGE_KEYS.session);
+      localStorage.removeItem(STORAGE_KEYS.pendingSyncQueue);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
     setSyncing(true);
     try {
+      if (user.rol === 'estudiante' && !returnableProfSession) {
+        if (getLocalServerClosedFlag()) {
+          destroyInvalidatedStudentSession();
+          return;
+        }
+        const srv = await fetchServerStatus();
+        if (
+          srv.ok &&
+          (srv.servidorActivo === false ||
+            (user.serverEpoch && srv.serverEpoch && srv.serverEpoch !== user.serverEpoch))
+        ) {
+          destroyInvalidatedStudentSession();
+          return;
+        }
+      }
+
       // Enviar primero cualquier progreso guardado sin conexión antes de leer el servidor
       await flushPendingSyncQueue();
 
@@ -605,7 +669,7 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  }, [user, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue]);
+  }, [user, returnableProfSession, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue, destroyInvalidatedStudentSession]);
 
   useEffect(() => {
     if (user) {
@@ -621,6 +685,41 @@ export default function App() {
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
   }, [user, syncFromSheets]);
+
+  useEffect(() => {
+    if (!user || user.rol !== 'estudiante' || returnableProfSession) return;
+    const verifyEpochOrShutdown = async () => {
+      if (getLocalServerClosedFlag()) {
+        destroyInvalidatedStudentSession();
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      try {
+        const srv = await fetchServerStatus();
+        if (
+          srv.ok &&
+          (srv.servidorActivo === false ||
+            (user.serverEpoch && srv.serverEpoch && srv.serverEpoch !== user.serverEpoch))
+        ) {
+          destroyInvalidatedStudentSession();
+        }
+      } catch {
+        // Ignore transient network failures
+      }
+    };
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void verifyEpochOrShutdown();
+    }, 30000);
+    const onFocus = () => {
+      void verifyEpochOrShutdown();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user, destroyInvalidatedStudentSession]);
 
   useEffect(() => {
     const viewingForum =
@@ -821,7 +920,21 @@ export default function App() {
                 token: loggedUser.token,
               };
               void registerTeamSessionInSheets(teamPayload).then((res) => {
-                if (!res.ok && !res.unsupportedAction) {
+                if (res.ok) {
+                  setUser((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          continuingProgress: res.continuandoProgreso ?? prev.continuingProgress,
+                          fechaLimite: res.fechaLimite || prev.fechaLimite,
+                          penalizacionPts:
+                            typeof res.penalizacionPts === 'number'
+                              ? res.penalizacionPts
+                              : prev.penalizacionPts,
+                        }
+                      : prev
+                  );
+                } else if (!res.unsupportedAction) {
                   enqueuePendingSync({
                     id: `team:${loggedUser.grupo}:${loggedUser.equipo}`,
                     kind: 'teamSession',
@@ -915,7 +1028,8 @@ export default function App() {
       ? `[Responsable: ${studentMemberName.trim()}] ${draft}`
       : draft;
 
-    const autoEval = evaluateTaskAutoScore(tareaId, finalText);
+    const targetTask = activeCourse.tareas.find((t) => String(t.id) === String(tareaId));
+    const autoEval = evaluateTaskAutoScore(tareaId, finalText, targetTask?.instrucciones);
 
     const newSub: Submission = {
       id: `sub-${Date.now()}`,
@@ -1208,13 +1322,24 @@ export default function App() {
     });
   };
 
-  const handleResetTeamProgress = async (grupo: string, equipo: string) => {
+  const handleResetTeamProgress = async (
+    grupo: string,
+    equipo: string,
+    justificado: boolean
+  ) => {
     const res = await resetTeamProgressInSheets({
       rol: user.rol,
       token: user.token,
       grupo,
       equipo,
+      justificado,
     });
+    resetLocalTeamLock(grupo, equipo);
+    if (res.ok && typeof res.penalizacionPts === 'number') {
+      setLocalTeamPenalty(grupo, equipo, res.penalizacionPts);
+    } else if (!justificado && !res.ok) {
+      addLocalTeamPenalty(grupo, equipo, 2);
+    }
     const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
     setSubmissions((prev) =>
       prev.filter((s) => s.estudiante_nombre.trim().toLowerCase() !== teamLabelLower)
@@ -1241,6 +1366,61 @@ export default function App() {
       await syncFromSheets();
     }
     return res;
+  };
+
+  const handleEnterProfessorTestPreview = (grupo: string, equipo: string) => {
+    if (user.rol !== 'profesor') return;
+    try {
+      sessionStorage.setItem(STORAGE_KEYS.profReturnSession, JSON.stringify(user));
+    } catch {
+      // Ignore storage error
+    }
+    setReturnableProfSession(user);
+    setStudentTeam(equipo);
+    setStudentMemberName('Prueba Docente');
+    setUser({
+      id: user.id,
+      nombre: `Prueba Docente (${grupo})`,
+      usuario: grupo,
+      rol: 'estudiante',
+      grupo,
+      equipo,
+      jefeEquipo: 'Prueba Docente',
+      integrantes: 'Prueba Docente (Sesión de verificación)',
+      token: user.token,
+      source: user.source,
+      serverEpoch: user.serverEpoch,
+      penalizacionPts: getLocalTeamPenalty(grupo, equipo),
+    });
+    setMainView('inicio');
+  };
+
+  const handleReturnProfessorWithoutLoss = () => {
+    if (returnableProfSession) {
+      const restored = returnableProfSession;
+      try {
+        sessionStorage.removeItem(STORAGE_KEYS.profReturnSession);
+      } catch {
+        // Ignore storage error
+      }
+      setReturnableProfSession(null);
+      setUser(restored);
+      setMainView('docente');
+      return;
+    }
+    if (user.rol === 'profesor') {
+      setMainView('docente');
+    }
+  };
+
+  const handleLogout = () => {
+    try {
+      sessionStorage.removeItem(STORAGE_KEYS.profReturnSession);
+    } catch {
+      // Ignore storage error
+    }
+    setReturnableProfSession(null);
+    setUser(null);
   };
 
   const getMySubmissionForTask = (tareaId: string | number) =>
@@ -1286,6 +1466,11 @@ export default function App() {
     );
   }).length;
 
+  const activeTeamPenaltyPts =
+    user.rol === 'estudiante' && user.grupo
+      ? Math.max(user.penalizacionPts || 0, getLocalTeamPenalty(user.grupo, studentTeam))
+      : 0;
+
   const baseEvidence: MoodleEvidenceSnapshot = {
     clasesCompletadas: completedLessons.length,
     totalClases: cyberCourse.clases.length,
@@ -1297,6 +1482,7 @@ export default function App() {
     mensajesForo: myForumCount,
     tareasEntregadas: mySubmissionsCount,
     promedioTareas,
+    penalizacionReiniciosPts: activeTeamPenaltyPts,
   };
   const moodleEvidence: MoodleEvidenceSnapshot = {
     ...baseEvidence,
@@ -1386,10 +1572,21 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            {(returnableProfSession || (user.rol === 'profesor' && mainView !== 'docente')) && (
+              <button
+                type="button"
+                onClick={handleReturnProfessorWithoutLoss}
+                title="Retornar sin pérdidas al Panel Docente"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap shrink-0"
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retornar</span>
+              </button>
+            )}
             <PWAInstallButton variant="header" />
             <button
               type="button"
-              onClick={() => setUser(null)}
+              onClick={handleLogout}
               aria-label="Cerrar sesión"
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
             >
@@ -1520,6 +1717,47 @@ export default function App() {
                 </p>
               </div>
             </section>
+
+            {user.rol === 'estudiante' && (
+              <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#0F6CBF]">
+                      {user.continuingProgress
+                        ? 'Continúa tu progreso · Registro vigente bloqueado'
+                        : 'Registro vigente activado'}
+                    </p>
+                    <p className="text-sm font-bold text-slate-900">
+                      {studentSubmitterName} · Jefe: {user.jefeEquipo || studentMemberName || '—'} (
+                      {extractMemberSet(user.jefeEquipo || '', user.integrantes || '').length} integrantes)
+                    </p>
+                    {user.integrantes && (
+                      <p className="text-xs text-slate-700">
+                        Integrantes registrados: {user.integrantes}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-600">
+                      Progreso actual: {myQuizzesCompleted}/6 quizzes · {mySubmissionsCount}/6
+                      tareas · {myForumCount} aportes en foro ({moodleEvidence.notaPregunta4Base20 ?? 0}
+                      /20 pts Preg. 4
+                      {activeTeamPenaltyPts > 0
+                        ? ` · incluye -${activeTeamPenaltyPts} pts por reinicio injustificado`
+                        : ''}
+                      ). Solo el profesor puede reiniciar un registro.
+                    </p>
+                  </div>
+                  <div className="shrink-0 rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-left sm:text-right">
+                    <p className="text-[11px] font-medium text-slate-500">Fecha límite vigente</p>
+                    <p className="font-mono text-xs font-bold text-[#0F6CBF]">
+                      {user.fechaLimite ||
+                        (uploadConfig.fechaLimite
+                          ? new Date(uploadConfig.fechaLimite).toLocaleDateString('es-ES')
+                          : 'Fin del período académico')}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* Courses Grid */}
             <section className="space-y-4">
@@ -2126,25 +2364,69 @@ export default function App() {
                           onSubmit={(e) => void handleSubmitAssignment(e, tarea.id)}
                           className="space-y-3 border-t border-slate-200 pt-4"
                         >
-                          <label
-                            htmlFor={`assignment-${taskKey}`}
-                            className="block text-xs font-semibold text-slate-700"
-                          >
-                            {sub ? 'Enviar una nueva versión de tu entrega' : 'Escribir entrega en línea'}
-                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label
+                              htmlFor={`assignment-${taskKey}`}
+                              className="block text-xs font-semibold text-slate-700"
+                            >
+                              {sub
+                                ? 'Enviar una nueva versión de tu entrega'
+                                : 'Escribir entrega en línea (redacción directa)'}
+                            </label>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800">
+                              <Shield className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                              <span>Copia y pega bloqueado · Evaluación por patrones</span>
+                            </span>
+                          </div>
                           <textarea
                             id={`assignment-${taskKey}`}
-                            rows={3}
+                            rows={4}
                             value={draft}
-                            onChange={(e) =>
+                            onPaste={(e) => {
+                              e.preventDefault();
+                              setTaskPasteAlerts((prev) => ({
+                                ...prev,
+                                [taskKey]:
+                                  'Pegado bloqueado: escribe tu respuesta directamente con tus propias palabras (sin copiar de la consigna o fuentes externas).',
+                              }));
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setTaskPasteAlerts((prev) => ({
+                                ...prev,
+                                [taskKey]: 'Arrastrar texto está deshabilitado en las tareas.',
+                              }));
+                            }}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              const prevVal = assignmentDrafts[taskKey] || '';
+                              if (nextVal.length - prevVal.length > 40) {
+                                setTaskPasteAlerts((prev) => ({
+                                  ...prev,
+                                  [taskKey]:
+                                    'Se detectó inserción masiva o pegado externo. Redacta tu respuesta paso a paso con el teclado.',
+                                }));
+                                return;
+                              }
+                              setTaskPasteAlerts((prev) => {
+                                if (!prev[taskKey]) return prev;
+                                const copy = { ...prev };
+                                delete copy[taskKey];
+                                return copy;
+                              });
                               setAssignmentDrafts((prev) => ({
                                 ...prev,
-                                [taskKey]: e.target.value,
-                              }))
-                            }
-                            placeholder="Redacta aquí tu respuesta clara y completa para el profesor..."
+                                [taskKey]: nextVal,
+                              }));
+                            }}
+                            placeholder="Redacta aquí tu respuesta clara, con tus propias palabras y ejemplos concretos para la comparación evaluativa..."
                             className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
                           />
+                          {taskPasteAlerts[taskKey] && (
+                            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                              {taskPasteAlerts[taskKey]}
+                            </p>
+                          )}
                           {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
                           <button
                             type="submit"
@@ -2336,6 +2618,7 @@ export default function App() {
             onGradeSubmission={handleGradeSubmission}
             onModerateQuizAttempt={handleModerateQuizAttempt}
             onResetTeamProgress={handleResetTeamProgress}
+            onEnterTestPreview={handleEnterProfessorTestPreview}
             onGradeFinalProject={handleGradeFinalProject}
             onSyncFromSheets={syncFromSheets}
           />
@@ -2892,6 +3175,11 @@ const GradesSection: React.FC<GradesSectionProps> = ({
             <strong className="font-mono text-slate-900">{foroPts.toFixed(1)} / 4.0 pts</strong>
           </div>
         </div>
+        {(moodleEvidence.penalizacionReiniciosPts || 0) > 0 && (
+          <p className="mt-2.5 text-xs font-semibold text-red-700">
+            Penalización aplicada por reinicio injustificado: -{moodleEvidence.penalizacionReiniciosPts} pts en Pregunta 4.
+          </p>
+        )}
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">

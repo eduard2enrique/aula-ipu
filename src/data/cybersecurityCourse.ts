@@ -5,11 +5,12 @@ import type {
   Participant,
   ProjectRubricCheckItem,
   ProjectRubricCriterion,
+  ReferenceAnswerPattern,
   ReferencePatternSection,
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.14';
+export const APP_VERSION = 'v1.15';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -44,6 +45,136 @@ export const GROUP_DEFAULT_PASSWORDS: Record<string, string> = {
   '12mo 3': 'ipu123',
   '12mo 4': 'ipu124',
 };
+
+export const TEAM_MIN_MEMBERS = 4;
+export const TEAM_STANDARD_MEMBERS = 5;
+export const TEAM_MAX_MEMBERS = 6;
+
+export function normalizeIdentityName(name: string): string {
+  return String(name || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+export interface ParsedTeamRoster {
+  ok: boolean;
+  error?: string;
+  jefe: string;
+  companions: string[];
+  allMembers: string[];
+  formattedIntegrantes: string;
+  totalCount: number;
+}
+
+export function parseAndValidateTeamRoster(
+  jefeRaw: string,
+  integrantesRaw: string
+): ParsedTeamRoster {
+  const jefeClean = jefeRaw.trim().replace(/\s+/g, ' ');
+  const jefeWords = jefeClean.split(' ').filter((w) => w.length >= 2);
+  if (jefeClean.length < 5 || jefeWords.length < 2) {
+    return {
+      ok: false,
+      error:
+        'Escribe el nombre y apellido completo del Jefe de Equipo (cuenta como el integrante #1).',
+      jefe: jefeClean,
+      companions: [],
+      allMembers: [],
+      formattedIntegrantes: '',
+      totalCount: 0,
+    };
+  }
+
+  const rawEntries = integrantesRaw
+    .split(/[,;\n]+/)
+    .map((s) => s.trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+
+  const seenNorm = new Set<string>([normalizeIdentityName(jefeClean)]);
+  const companions: string[] = [];
+
+  for (const entry of rawEntries) {
+    const words = entry.split(' ').filter((w) => w.length >= 2);
+    if (entry.length < 5 || words.length < 2) {
+      return {
+        ok: false,
+        error: `El nombre "${entry}" está incompleto. Escribe nombre y apellido real de cada integrante separado por coma.`,
+        jefe: jefeClean,
+        companions,
+        allMembers: [jefeClean, ...companions],
+        formattedIntegrantes: '',
+        totalCount: 1 + companions.length,
+      };
+    }
+    const norm = normalizeIdentityName(entry);
+    if (!seenNorm.has(norm)) {
+      seenNorm.add(norm);
+      companions.push(entry);
+    }
+  }
+
+  const allMembers = [jefeClean, ...companions];
+  const totalCount = allMembers.length;
+
+  if (totalCount < TEAM_MIN_MEMBERS) {
+    return {
+      ok: false,
+      error: `Equipo incompleto (${totalCount} integrante(s)). El Jefe cuenta como #1 y el mínimo permitido es ${TEAM_MIN_MEMBERS} integrantes (escribe al menos 3 compañeros más).`,
+      jefe: jefeClean,
+      companions,
+      allMembers,
+      formattedIntegrantes: allMembers.join(', '),
+      totalCount,
+    };
+  }
+
+  if (totalCount > TEAM_MAX_MEMBERS) {
+    return {
+      ok: false,
+      error: `Demasiados integrantes (${totalCount}). Cada equipo lleva ${TEAM_STANDARD_MEMBERS} integrantes, y máximo ${TEAM_MAX_MEMBERS} como excepción si queda alguien sin equipo.`,
+      jefe: jefeClean,
+      companions,
+      allMembers,
+      formattedIntegrantes: allMembers.join(', '),
+      totalCount,
+    };
+  }
+
+  return {
+    ok: true,
+    jefe: jefeClean,
+    companions,
+    allMembers,
+    formattedIntegrantes: allMembers.join(', '),
+    totalCount,
+  };
+}
+
+export function extractMemberSet(jefe: string, integrantes: string): string[] {
+  const combined = `${jefe || ''},${integrantes || ''}`
+    .split(/[,;\n]+/)
+    .map((x) => normalizeIdentityName(x))
+    .filter(Boolean);
+  return Array.from(new Set(combined)).sort();
+}
+
+export function teamRostersMatch(
+  jefeA: string,
+  integrantesA: string,
+  jefeB: string,
+  integrantesB: string
+): boolean {
+  if (normalizeIdentityName(jefeA) !== normalizeIdentityName(jefeB)) {
+    return false;
+  }
+  const setA = extractMemberSet(jefeA, integrantesA);
+  const setB = extractMemberSet(jefeB, integrantesB);
+  if (setA.length === 0 || setA.length !== setB.length) return false;
+  return setA.every((val, idx) => val === setB[idx]);
+}
 
 export interface LmsTapCriterion {
   id: string;
@@ -296,10 +427,11 @@ export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
       : completedTasksRatio * 4;
 
   const foroPts = ev.mensajesForo >= 2 ? 4 : ev.mensajesForo >= 1 ? 2.5 : 0;
+  const penalty = Math.max(0, Number(ev.penalizacionReiniciosPts) || 0);
 
   return Math.max(
     0,
-    Math.min(20, Math.round((quizPts + taskPts + foroPts) * 10) / 10)
+    Math.min(20, Math.round((quizPts + taskPts + foroPts - penalty) * 10) / 10)
   );
 }
 
@@ -338,30 +470,207 @@ const GENERAL_TECH_KEYWORDS = [
   'acoso',
 ];
 
+export const TASK_REFERENCE_PATTERNS: Record<string, ReferenceAnswerPattern[]> = {
+  'tarea-cib-1': [
+    {
+      id: 'pat-1a',
+      enfoque: 'Revisión de permisos, bloqueo y tienda oficial',
+      conceptosClave: [
+        ['permiso', 'acceso', 'camara', 'ubicacion', 'microfono', 'contactos'],
+        ['bloqueo', 'pin', 'huella', 'clave', 'contrasena', 'patron'],
+        ['tienda oficial', 'play store', 'apk', 'desconocid', 'verificar'],
+        ['2fa', 'verificacion', 'doble', 'whatsapp', 'correo'],
+      ],
+      respuestaModelo:
+        'Para proteger el teléfono reviso los permisos de las apps en Ajustes y revoco acceso a cámara o ubicación innecesaria. Configuro bloqueo de pantalla fuerte con PIN largo o huella, instalo solo desde la tienda oficial evitando archivos APK desconocidos y activo verificación en dos pasos en correo y WhatsApp.',
+    },
+    {
+      id: 'pat-1b',
+      enfoque: 'Cifrado, actualizaciones y resguardo del correo principal',
+      conceptosClave: [
+        ['actualiz', 'parche', 'sistema', 'android', 'ios'],
+        ['correo', 'cuenta principal', 'recuperacion', 'sesion'],
+        ['respaldo', 'copia', 'nube', 'fotos', 'datos'],
+        ['permiso', 'riesgo', 'app', 'instalar'],
+      ],
+      respuestaModelo:
+        'Mantengo actualizado el sistema operativo para corregir vulnerabilidades, protejo la cuenta de correo principal que controla el teléfono con contraseña única y segundo factor, reviso permisos excesivos de apps y realizo copias de seguridad periódicas por si el equipo se pierde.',
+    },
+  ],
+  'tarea-cib-2': [
+    {
+      id: 'pat-2a',
+      enfoque: 'Análisis de señales de phishing y verificación independiente',
+      conceptosClave: [
+        ['urgencia', 'premio', 'bloqueo', 'miedo', 'amenaza', 'ingenieria social'],
+        ['enlace', 'dominio', 'url', 'falso', 'remitente', 'http'],
+        ['no abrir', 'no pulsar', 'verificar', 'canal oficial', 'llamar'],
+        ['contrasena', 'codigo', 'sms', 'whatsapp', 'banco', 'datos'],
+      ],
+      respuestaModelo:
+        'El mensaje usa urgencia artificial e ingeniería social para que entregue datos o pulse un enlace falso con dominio alterado. No hago clic ni comparto códigos SMS; verifico directamente entrando al sitio o teléfono oficial y reporto o bloqueo al remitente sospechoso.',
+    },
+    {
+      id: 'pat-2b',
+      enfoque: 'Respuesta ante intento de suplantación por WhatsApp o SMS',
+      conceptosClave: [
+        ['suplantacion', 'phishing', 'smishing', 'estafa', 'engano'],
+        ['codigo', 'otp', 'pin', 'seis digitos', 'credencial'],
+        ['confirmar', 'contacto', 'llamada', 'oficial'],
+        ['bloquear', 'reportar', 'alertar', 'grupo'],
+      ],
+      respuestaModelo:
+        'Es un intento de suplantación o smishing buscando robar códigos de verificación o credenciales. Nunca reenvío códigos de seis dígitos aunque parezca un conocido; confirmo por llamada directa o canal oficial, bloqueo el número y aviso al grupo para evitar víctimas.',
+    },
+  ],
+  'tarea-cib-3': [
+    {
+      id: 'pat-3a',
+      enfoque: 'Diferencia HTTP vs HTTPS y uso de SFTP/SSH frente a Telnet/FTP',
+      conceptosClave: [
+        ['https', 'tls', 'cifrado', 'texto plano', 'http'],
+        ['certificado', 'candado', 'autentic', 'interceptar', 'mitm'],
+        ['ssh', 'sftp', 'scp', 'seguro'],
+        ['ftp', 'telnet', 'inseguro', 'contrasena'],
+      ],
+      respuestaModelo:
+        'HTTP viaja en texto plano y cualquiera en la red puede leer contraseñas, mientras HTTPS usa TLS para cifrar los datos y verificar el certificado del servidor. Por la misma razón sustituyo FTP y Telnet por SFTP y SSH para administrar o transferir archivos cifrados.',
+    },
+    {
+      id: 'pat-3b',
+      enfoque: 'Riesgos en redes Wi-Fi públicas y protección mediante cifrado y DNS',
+      conceptosClave: [
+        ['wifi public', 'red abierta', 'intercept', 'sniffer', 'espionaje'],
+        ['https', 'tls', 'cifr'],
+        ['dns', 'ip', 'suplantacion', 'dominio'],
+        ['ssh', 'sftp', 'vpn', 'cerrar sesion'],
+      ],
+      respuestaModelo:
+        'En redes Wi-Fi abiertas el tráfico sin cifrar como HTTP, FTP o Telnet queda expuesto a interceptación. Al exigir HTTPS con TLS válido, comprobar la dirección del dominio resuelto por DNS y usar protocolos cifrados como SSH o SFTP se evita la captura de credenciales.',
+    },
+  ],
+  'tarea-cib-4': [
+    {
+      id: 'pat-4a',
+      enfoque: 'Frases de paso únicas, gestor y autenticación en dos pasos',
+      conceptosClave: [
+        ['frase', 'larga', '12', 'caracter', 'unica', 'reutiliz'],
+        ['2fa', 'doble factor', 'codigo', 'aplicacion', 'autenticador'],
+        ['gestor', 'bitwarden', 'keepass', 'almacenar'],
+        ['correo', 'recuperacion', 'respaldo'],
+      ],
+      respuestaModelo:
+        'Cambio las contraseñas repetidas por frases de paso largas y únicas de más de 12 caracteres para cada servicio importante. Uso un gestor seguro como Bitwarden o KeePass para recordarlas y activo 2FA con aplicación autenticadora, guardando los códigos de recuperación fuera del teléfono.',
+    },
+    {
+      id: 'pat-4b',
+      enfoque: 'Prevención de relleno de credenciales y protección de cuentas críticas',
+      conceptosClave: [
+        ['filtracion', 'reutiliz', 'credential stuffing', 'brecha'],
+        ['unica', 'distinta', 'complej', 'frase'],
+        ['2fa', 'verificacion', 'segundo factor'],
+        ['sms', 'app autenticadora', 'llave'],
+      ],
+      respuestaModelo:
+        'Reutilizar la misma clave permite que una sola filtración comprometa todas mis cuentas. Aplico contraseñas únicas y extensas por plataforma y añado segundo factor mediante app autenticadora (mejor que SMS) en correo, Moodle y redes sociales.',
+    },
+  ],
+  'tarea-cib-5': [
+    {
+      id: 'pat-5a',
+      enfoque: 'Regla 3-2-1 de copias de seguridad y protocolo ante infección',
+      conceptosClave: [
+        ['3-2-1', 'tres copias', 'dos soportes', 'externa', 'nube', 'pendrive'],
+        ['desconect', 'aislar', 'wifi', 'datos', 'red'],
+        ['cambiar', 'contrasena', 'cerrar sesion', 'dispositivo limpio'],
+        ['restaurar', 'formatear', 'antivirus', 'verificar'],
+      ],
+      respuestaModelo:
+        'Aplico la regla 3-2-1 manteniendo tres copias en dos soportes distintos y una copia desconectada o en la nube para resistir ransomware o fallos. Ante un incidente desconecto el equipo de la red de inmediato, cambio contraseñas y cierro sesiones desde un dispositivo limpio antes de restaurar archivos verificados.',
+    },
+    {
+      id: 'pat-5b',
+      enfoque: 'Contención de cuenta hackeada y recuperación segura de evidencias',
+      conceptosClave: [
+        ['contencion', 'desconect', 'aislar', 'red'],
+        ['revocar', 'cerrar sesion', 'cambiar clave', '2fa'],
+        ['copia', 'respaldo', 'verificar', 'no pagar'],
+        ['reportar', 'informar', 'docente', 'evidencia'],
+      ],
+      respuestaModelo:
+        'Primero aíslo el dispositivo desconectando Wi-Fi y datos para frenar la propagación, luego desde otro equipo limpio cambio claves, cierro todas las sesiones activas y reviso 2FA. Finalmente analizo el sistema y recupero los documentos desde una copia de seguridad limpia y verificada.',
+    },
+  ],
+  'tarea-cib-6': [
+    {
+      id: 'pat-6a',
+      enfoque: 'Reducción de huella digital, privacidad de perfil y metadatos',
+      conceptosClave: [
+        ['huella digital', 'rastro', 'publicacion', 'permanente'],
+        ['privacidad', 'perfil privado', 'etiquet', 'audiencia', 'revisar'],
+        ['ubicacion', 'geolocaliz', 'rutina', 'domicilio', 'oversharing'],
+        ['2fa', 'doxing', 'acoso', 'bloquear', 'captura'],
+      ],
+      respuestaModelo:
+        'Configuro mis redes sociales con perfil privado, aprobación manual de etiquetas y sin publicar ubicación en tiempo real, horarios ni documentos sensibles para evitar oversharing y doxing. Activo 2FA en cada red y, frente a ciberacoso, guardo capturas como evidencia, bloqueo al agresor y reporto sin responder provocaciones.',
+    },
+    {
+      id: 'pat-6b',
+      enfoque: 'Protección frente a sharenting, ingeniería social y suplantación',
+      conceptosClave: [
+        ['oversharing', 'sharenting', 'informacion personal', 'uniforme', 'escuela'],
+        ['perfil', 'privacidad', 'desconocid', 'solicitud'],
+        ['suplantacion', 'ciberacoso', 'evidencia', 'reportar'],
+        ['contrasena', '2fa', 'sesiones'],
+      ],
+      respuestaModelo:
+        'Evito compartir fotos con datos escolares, direcciones o rutinas familiares que faciliten ingeniería social o suplantación. Restrinjo quién puede ver mis listas de amigos y enviarme mensajes, reviso sesiones abiertas periódicamente y uso contraseñas únicas con doble verificación.',
+    },
+  ],
+};
+
+const SPANISH_STOPWORDS = new Set([
+  'para', 'como', 'sobre', 'entre', 'desde', 'hasta', 'esta', 'este', 'esto', 'estos',
+  'estas', 'unos', 'unas', 'donde', 'cuando', 'porque', 'pero', 'sino', 'solo', 'tiene',
+  'tienen', 'hacer', 'debe', 'deben', 'cada', 'todo', 'toda', 'todos', 'todas', 'paso',
+  'pasos', 'explica', 'explicar', 'menciona', 'indica', 'describe', 'redacta', 'escribe',
+  'mediante', 'ejemplo', 'ejemplos', 'caso', 'casos', 'forma', 'manera', 'equipo',
+]);
+
+function normalizeAndTokenize(raw: string): { normalized: string; words: string[]; contentTokens: string[] } {
+  const normalized = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const words = normalized.split(/[^a-z0-9-]+/).filter(Boolean);
+  const contentTokens = words.filter((w) => w.length >= 4 && !SPANISH_STOPWORDS.has(w));
+  return { normalized, words, contentTokens };
+}
+
 export function evaluateTaskAutoScore(
   tareaId: string | number,
-  rawText: string
+  rawText: string,
+  taskInstructions?: string
 ): {
   puntos: number;
   retroalimentacion: string;
   criterios: Record<string, number>;
+  patronCoincidente?: string;
 } {
-  const cleanText = rawText.replace(/^\[Responsable:[^\]]+\]\s*/i, '').trim();
-  const normalized = cleanText
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  const words = normalized.split(/\s+/).filter(Boolean);
+  const cleanText = rawText
+    .replace(/^\[Responsable:[^\]]+\]\s*/i, '')
+    .replace(/^\[Autoría verificada\]\s*/i, '')
+    .trim();
+  const { normalized, words, contentTokens } = normalizeAndTokenize(cleanText);
   const wordCount = words.length;
   const uniqueWordCount = new Set(words).size;
-  const isGibberishOrTooShort = wordCount < 8 || uniqueWordCount < 6;
 
-  if (isGibberishOrTooShort) {
-    const pts = wordCount >= 4 && uniqueWordCount >= 4 ? 25 : 0;
+  if (wordCount < 10 || uniqueWordCount < 7) {
+    const pts = wordCount >= 5 && uniqueWordCount >= 4 ? 25 : 0;
     return {
       puntos: pts,
       retroalimentacion:
-        'Evaluación automática de la app: Respuesta demasiado breve o sin desarrollo técnico suficiente (sujeta a recalificación del profesor).',
+        'Evaluación automática: Respuesta demasiado breve o sin desarrollo técnico suficiente (sujeta a recalificación del profesor).',
       criterios: {
         claridad: Math.round(pts * 0.25),
         dominio: Math.round(pts * 0.3),
@@ -371,33 +680,106 @@ export function evaluateTaskAutoScore(
     };
   }
 
-  const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
-  const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
-  const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
-  const hasStructure = /(?:1[.)]|2[.)]|3[.)]|•|-|\n|porque|ejemplo|medida)/i.test(cleanText);
-  const exampleSignals = /(?:ejemplo|ej\.|caso|whatsapp|correo|telefono|cuenta|sitio|app)/i.test(normalized);
+  // Anti-copia de la propia consigna de la tarea
+  if (taskInstructions) {
+    const promptTokens = new Set(normalizeAndTokenize(taskInstructions).contentTokens);
+    if (contentTokens.length > 0 && promptTokens.size > 0) {
+      const novelTokens = contentTokens.filter((t) => !promptTokens.has(t));
+      const overlapRatio = 1 - novelTokens.length / contentTokens.length;
+      if (overlapRatio > 0.72 && novelTokens.length < 6) {
+        return {
+          puntos: 20,
+          retroalimentacion:
+            'Evaluación automática (20/100): El texto repite casi textualmente las palabras de la consigna sin aportar explicación propia. Redacta argumentos y soluciones originales (recalificable por el profesor).',
+          criterios: { claridad: 8, dominio: 4, ejemplos: 4, cumplimiento: 4 },
+        };
+      }
+    }
+  }
 
-  const clarityPts = wordCount >= 45 ? 25 : wordCount >= 28 ? 22 : wordCount >= 16 ? 17 : 12;
+  const patterns = TASK_REFERENCE_PATTERNS[String(tareaId)] || [];
+  let bestPatternLabel = '';
+  let bestConceptRatio = 0;
+  let bestModelOverlap = 0;
+
+  if (patterns.length > 0) {
+    for (const pat of patterns) {
+      const matchedClusters = pat.conceptosClave.filter((cluster) =>
+        cluster.some((kw) => normalized.includes(kw))
+      ).length;
+      const conceptRatio = matchedClusters / Math.max(1, pat.conceptosClave.length);
+
+      const modelTokens = new Set(normalizeAndTokenize(pat.respuestaModelo).contentTokens);
+      const studentSet = new Set(contentTokens);
+      let shared = 0;
+      modelTokens.forEach((mt) => {
+        if (
+          studentSet.has(mt) ||
+          Array.from(studentSet).some((st) => st.startsWith(mt.slice(0, 5)) || mt.startsWith(st.slice(0, 5)))
+        ) {
+          shared += 1;
+        }
+      });
+      const modelOverlap = shared / Math.max(1, Math.min(12, modelTokens.size));
+
+      const combinedScore = conceptRatio * 0.75 + Math.min(1, modelOverlap) * 0.25;
+      const prevCombined = bestConceptRatio * 0.75 + Math.min(1, bestModelOverlap) * 0.25;
+      if (combinedScore >= prevCombined) {
+        bestConceptRatio = conceptRatio;
+        bestModelOverlap = Math.min(1, modelOverlap);
+        bestPatternLabel = pat.enfoque;
+      }
+    }
+  } else {
+    const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
+    const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
+    const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
+    bestConceptRatio = Math.min(1, Math.max(specificHits / 4, generalHits / 5));
+    bestModelOverlap = Math.min(1, generalHits / 6);
+    bestPatternLabel = 'Criterios técnicos generales';
+  }
+
+  const hasStructure = /(?:1[.)]|2[.)]|3[.)]|•|-|\n|porque|primero|segundo|ademas|ejemplo|medida)/i.test(
+    cleanText
+  );
+  const exampleSignals = /(?:ejemplo|ej\.|caso|whatsapp|correo|telefono|cuenta|sitio|app|red|perfil|copia)/i.test(
+    normalized
+  );
+
+  const clarityPts =
+    wordCount >= 45 && uniqueWordCount >= 30
+      ? 25
+      : wordCount >= 28 && uniqueWordCount >= 20
+      ? 22
+      : wordCount >= 16
+      ? 17
+      : 12;
+
+  const domainBlend = bestConceptRatio * 0.78 + bestModelOverlap * 0.22;
   const domainPts =
-    specificHits >= 4 || generalHits >= 5
+    domainBlend >= 0.78
       ? 30
-      : specificHits >= 2 || generalHits >= 3
-      ? 24
-      : specificHits >= 1 || generalHits >= 1
-      ? 16
+      : domainBlend >= 0.58
+      ? 25
+      : domainBlend >= 0.35
+      ? 19
+      : domainBlend >= 0.18
+      ? 12
       : 6;
+
   const examplesPts =
-    hasStructure && exampleSignals && wordCount >= 26
+    hasStructure && exampleSignals && wordCount >= 28
       ? 25
       : (hasStructure || exampleSignals) && wordCount >= 18
       ? 20
       : wordCount >= 15
       ? 14
       : 8;
+
   const compliancePts =
-    wordCount >= 35 && specificHits >= 2
+    wordCount >= 32 && bestConceptRatio >= 0.5
       ? 20
-      : wordCount >= 22 && (specificHits >= 1 || generalHits >= 2)
+      : wordCount >= 20 && bestConceptRatio >= 0.25
       ? 16
       : 10;
 
@@ -405,15 +787,16 @@ export function evaluateTaskAutoScore(
     0,
     Math.min(100, clarityPts + domainPts + examplesPts + compliancePts)
   );
-  const aportado = Math.round(((total / 100) * PREGUNTA4_TASK_UNIT_PTS) * 100) / 100;
-
+  const aportado = Math.round((total / 100) * PREGUNTA4_TASK_UNIT_PTS * 100) / 100;
   const maxUnitLabel = (Math.round(PREGUNTA4_TASK_UNIT_PTS * 100) / 100).toFixed(2);
+
+  const patternNote = bestPatternLabel ? ` [Patrón comparado: ${bestPatternLabel}]` : '';
   const retro =
     total >= 90
-      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Excelente explicación técnica, medidas concretas y estructura clara.`
+      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Respuesta completa, bien argumentada y alineada con las medidas clave.`
       : total >= 70
-      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Respuesta correcta; puedes profundizar un poco más en los conceptos técnicos y ejemplos.`
-      : `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4): Respuesta superficial o incompleta frente a la consigna; conviene ampliar argumentos técnicos (recalificable por el docente).`;
+      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Respuesta sólida; puedes precisar aún más los mecanismos técnicos concretos.`
+      : `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Desarrollo parcial o superficial frente a los criterios esperados (recalificable por el docente).`;
 
   return {
     puntos: total,
@@ -424,6 +807,7 @@ export function evaluateTaskAutoScore(
       ejemplos: examplesPts,
       cumplimiento: compliancePts,
     },
+    patronCoincidente: bestPatternLabel,
   };
 }
 
@@ -1489,8 +1873,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.2)
- * Servidor blindado en Google Apps Script + Drive + Equipos + Autoevaluación
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.4)
+ * Servidor blindado en Google Apps Script + Drive + Equipos + Reinicio Justificado/Injustificado (-2 pts)
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -1518,13 +1902,10 @@ function responderParametros(p) {
   let r;
   try {
     const activo = isServidorActivo();
+    const epochActual = getServerEpoch();
     if (!activo) {
       if (p.accion === 'getServidorEstado') {
-        r = {
-          ok: true,
-          servidorActivo: false,
-          botonProfesorVisible: isBotonProfesorVisible()
-        };
+        r = getServidorEstado();
       } else if (p.accion === 'configurarServidorEstado') {
         r = configurarServidorEstado(p);
       } else if (p.accion === 'configurarBotonProfesor') {
@@ -1537,14 +1918,16 @@ function responderParametros(p) {
           r = {
             ok: false,
             servidorCerrado: true,
-            error: 'El profesor desconectó temporalmente esta Aula Virtual del servidor.'
+            serverEpoch: epochActual,
+            error: 'Esta Aula Virtual fue desconectada del servidor por el profesor. No admite accesos ni envíos.'
           };
         }
       } else if (!esProfesorAutorizado(p)) {
         r = {
           ok: false,
           servidorCerrado: true,
-          error: 'El profesor desconectó esta Aula Virtual del servidor.'
+          serverEpoch: epochActual,
+          error: 'Esta Aula Virtual fue desconectada del servidor por el profesor. No admite accesos ni envíos.'
         };
       }
     }
@@ -1569,6 +1952,7 @@ function responderParametros(p) {
         case 'registrarEquipoSesion':    r = registrarEquipoSesion(p); break;
         case 'getEquiposRegistro':       r = getEquiposRegistro(p); break;
         case 'reiniciarAvanceEquipo':    r = reiniciarAvanceEquipo(p); break;
+        case 'quitarPenalizacionEquipo': r = quitarPenalizacionEquipo(p); break;
         case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
         case 'getProyectosFinales':      r = getProyectosFinales(p); break;
         case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
@@ -1590,11 +1974,30 @@ function responderParametros(p) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------- INTERRUPTOR MAESTRO DEL SERVIDOR ---------- */
+/* ---------- INTERRUPTOR MAESTRO DEL SERVIDOR Y CIERRE DE SESIONES ---------- */
 
 function isServidorActivo() {
   const val = PropertiesService.getScriptProperties().getProperty('SERVIDOR_ACTIVO');
   return val !== 'false';
+}
+
+function getServerEpoch() {
+  const props = PropertiesService.getScriptProperties();
+  let ep = props.getProperty('SERVER_EPOCH');
+  if (!ep) {
+    ep = 'ep-1';
+    props.setProperty('SERVER_EPOCH', ep);
+  }
+  return ep;
+}
+
+function rotarSecretosEstudiantes() {
+  const props = PropertiesService.getScriptProperties();
+  const nuevoEstSec = Utilities.getUuid() + '-' + Utilities.getUuid();
+  const nuevoEpoch = 'ep-' + Date.now();
+  props.setProperty('EST_SECRET', nuevoEstSec);
+  props.setProperty('SERVER_EPOCH', nuevoEpoch);
+  return nuevoEpoch;
 }
 
 function isBotonProfesorVisible() {
@@ -1603,10 +2006,13 @@ function isBotonProfesorVisible() {
 }
 
 function getServidorEstado() {
+  const cfg = getConfigSubidas();
   return {
     ok: true,
     servidorActivo: isServidorActivo(),
-    botonProfesorVisible: isBotonProfesorVisible()
+    botonProfesorVisible: isBotonProfesorVisible(),
+    serverEpoch: getServerEpoch(),
+    fechaLimite: cfg.fechaLimite || ''
   };
 }
 
@@ -1616,7 +2022,9 @@ function configurarServidorEstado(p) {
   }
   const activo = p.activo === true || String(p.activo) === 'true';
   PropertiesService.getScriptProperties().setProperty('SERVIDOR_ACTIVO', activo ? 'true' : 'false');
-  return { ok: true, servidorActivo: activo };
+  // Rotar secretos y epoch al desconectar o reconectar: destruye todas las sesiones previas en cualquier dispositivo
+  const nuevoEpoch = rotarSecretosEstudiantes();
+  return { ok: true, servidorActivo: activo, serverEpoch: nuevoEpoch };
 }
 
 function configurarBotonProfesor(p) {
@@ -1787,7 +2195,13 @@ function login(usuario, clave) {
   const u = tabla('usuarios').find(x =>
     norm(x.usuario) === norm(usuario) && String(x.clave).trim() === String(clave).trim());
   if (!u) return { ok: false, error: 'Grupo/usuario o contraseña incorrectos' };
-  const resp = { ok: true, usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol } };
+  const cfg = getConfigSubidas();
+  const resp = {
+    ok: true,
+    usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol },
+    serverEpoch: getServerEpoch(),
+    fechaLimite: cfg.fechaLimite || ''
+  };
   if (u.rol === 'profesor') {
     resp.token = emitirTokenProfesor(u.usuario);
   } else {
@@ -2010,47 +2424,166 @@ function crearEstudiante(p) {
   return { ok: true, id: id };
 }
 
-/* ---------- REGISTRO DE EQUIPOS, JEFES Y REINICIO DOCENTE ---------- */
+/* ---------- REGISTRO BLINDADO DE EQUIPOS, JEFES Y REINICIO DOCENTE ---------- */
+
+function normTextoEquipo(s) {
+  return String(s || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/\\s+/g, ' ')
+    .toLowerCase();
+}
+
+function conjuntoIntegrantesEquipo(jefe, integrantes) {
+  const items = (String(jefe || '') + ',' + String(integrantes || ''))
+    .split(/[,;\\n]+/)
+    .map(function (x) { return normTextoEquipo(x); })
+    .filter(Boolean);
+  const mapa = {};
+  items.forEach(function (it) { mapa[it] = true; });
+  return Object.keys(mapa).sort();
+}
 
 function asegurarPestanaEquipos() {
   let h = ss().getSheetByName('equipos_registro');
+  const colsReq = ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'fecha_registro', 'fecha_limite', 'reinicios', 'penalizacion_pts', 'ultimo_motivo'];
   if (!h) {
     h = ss().insertSheet('equipos_registro');
-    h.appendRow(['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'reinicios']);
+    h.appendRow(colsReq);
+  } else {
+    colsReq.forEach(function (colName) {
+      const cab = h.getRange(1, 1, 1, Math.max(1, h.getLastColumn())).getValues()[0] || [];
+      if (cab.indexOf(colName) < 0) {
+        h.getRange(1, cab.length + 1).setValue(colName);
+      }
+    });
   }
   return h;
+}
+
+function contarEntregasEquipo(grupo, equipo) {
+  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
+  const et1 = norm(grupo + '·' + equipo);
+  const et2 = norm(grupo + equipo);
+  const entregas = tabla('entregas');
+  let count = 0;
+  entregas.forEach(function (e) {
+    const raw = String(e.texto || '');
+    if (raw.indexOf('[') === 0) {
+      const cierre = raw.indexOf(']');
+      if (cierre > 1) {
+        const tag = norm(raw.substring(1, cierre));
+        if (tag === et1 || tag === et2 || (tag.indexOf(norm(grupo)) >= 0 && tag.indexOf(norm(equipo)) >= 0)) {
+          count++;
+        }
+      }
+    }
+  });
+  return count;
 }
 
 function registrarEquipoSesion(p) {
   if (!esUsuarioAutenticado(p)) {
     return { ok: false, error: 'Sesión no autenticada para registrar equipo.' };
   }
-  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const normCompact = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
   const grupo = limpiarTexto(p.grupo || obtenerGrupoDeToken(p), 30);
   const equipo = limpiarTexto(p.equipo, 40);
   const jefe = limpiarTexto(p.jefeEquipo, 120);
-  const integrantes = limpiarTexto(p.integrantes, 400);
+  const integrantes = limpiarTexto(p.integrantes, 500);
   if (!grupo || !equipo || !jefe) {
     return { ok: false, error: 'Indica grupo, equipo y nombre del jefe de equipo.' };
   }
+  const conjuntoNuevo = conjuntoIntegrantesEquipo(jefe, integrantes);
+  if (conjuntoNuevo.length < 4 || conjuntoNuevo.length > 6) {
+    return {
+      ok: false,
+      error: 'Cada equipo debe registrar entre 4 y 6 integrantes contando al Jefe de Equipo (tienes ' + conjuntoNuevo.length + ').'
+    };
+  }
+
   const h = asegurarPestanaEquipos();
   const valores = h.getDataRange().getValues();
   const cab = valores[0];
-  const col = name => cab.indexOf(name);
+  const col = function (name) { return cab.indexOf(name); };
   const ahora = new Date().toLocaleString('es-ES');
+  const cfg = getConfigSubidas();
+  const fechaLimiteGlobal = cfg.fechaLimite ? new Date(cfg.fechaLimite).toLocaleDateString('es-ES') : 'Fin del período académico';
+
+  let filaLibreIdx = -1;
   for (let i = 1; i < valores.length; i++) {
     const gRow = String(valores[i][col('grupo')] || '');
     const eRow = String(valores[i][col('equipo')] || '');
-    if (norm(gRow) === norm(grupo) && norm(eRow) === norm(equipo)) {
-      const fila = i + 1;
-      h.getRange(fila, col('jefe_equipo') + 1).setValue(jefe);
-      if (integrantes) {
-        h.getRange(fila, col('integrantes') + 1).setValue(integrantes);
+    const jRow = String(valores[i][col('jefe_equipo')] || '').trim();
+    const intRow = String(valores[i][col('integrantes')] || '').trim();
+
+    if (normCompact(gRow) === normCompact(grupo) && normCompact(eRow) === normCompact(equipo)) {
+      if (!jRow) {
+        filaLibreIdx = i + 1;
+        continue;
       }
+      const conjuntoExistente = conjuntoIntegrantesEquipo(jRow, intRow);
+      const mismoJefe = normTextoEquipo(jRow) === normTextoEquipo(jefe);
+      const mismosIntegrantes = conjuntoExistente.length === conjuntoNuevo.length &&
+        conjuntoExistente.every(function (v, idx) { return v === conjuntoNuevo[idx]; });
+      const limGuardada = col('fecha_limite') >= 0 ? String(valores[i][col('fecha_limite')] || '') : '';
+      const fechaLimLabel = limGuardada || fechaLimiteGlobal;
+
+      if (!mismoJefe || !mismosIntegrantes) {
+        return {
+          ok: false,
+          registroBloqueado: true,
+          fechaLimite: fechaLimLabel,
+          jefeRegistrado: jRow,
+          error: 'El registro de ' + grupo + ' · ' + equipo + ' ya está vigente hasta ' + fechaLimLabel + ' (Jefe: ' + jRow + '). No puedes modificar integrantes; solo el profesor puede reiniciar por un error justificado.'
+        };
+      }
+
+      const fila = i + 1;
       h.getRange(fila, col('ultimo_acceso') + 1).setValue(ahora);
-      return { ok: true, id: String(valores[i][col('id')]), actualizado: true };
+      const entregasCount = contarEntregasEquipo(grupo, equipo);
+      const penalGuardada = col('penalizacion_pts') >= 0 ? (Number(valores[i][col('penalizacion_pts')]) || 0) : 0;
+      return {
+        ok: true,
+        id: String(valores[i][col('id')]),
+        actualizado: true,
+        continuandoProgreso: true,
+        registroVigente: true,
+        fechaLimite: fechaLimLabel,
+        entregasCount: entregasCount,
+        penalizacionPts: penalGuardada
+      };
+    } else if (jRow && normCompact(gRow) === normCompact(grupo)) {
+      // Evitar que el mismo jefe se registre en otro equipo distinto del mismo grupo
+      if (normTextoEquipo(jRow) === normTextoEquipo(jefe)) {
+        return {
+          ok: false,
+          registroBloqueado: true,
+          error: jefe + ' ya tiene registro vigente en ' + grupo + ' · ' + eRow + '. Solo el profesor puede reiniciar ese registro.'
+        };
+      }
     }
   }
+
+  if (filaLibreIdx > 0) {
+    h.getRange(filaLibreIdx, col('jefe_equipo') + 1).setValue(jefe);
+    h.getRange(filaLibreIdx, col('integrantes') + 1).setValue(integrantes);
+    h.getRange(filaLibreIdx, col('ultimo_acceso') + 1).setValue(ahora);
+    if (col('fecha_registro') >= 0) h.getRange(filaLibreIdx, col('fecha_registro') + 1).setValue(ahora);
+    if (col('fecha_limite') >= 0) h.getRange(filaLibreIdx, col('fecha_limite') + 1).setValue(fechaLimiteGlobal);
+    const penalPrev = col('penalizacion_pts') >= 0 ? (Number(valores[filaLibreIdx - 1][col('penalizacion_pts')]) || 0) : 0;
+    return {
+      ok: true,
+      id: String(valores[filaLibreIdx - 1][col('id')]),
+      actualizado: false,
+      continuandoProgreso: false,
+      registroVigente: true,
+      fechaLimite: fechaLimiteGlobal,
+      penalizacionPts: penalPrev
+    };
+  }
+
   const id = 'eq-' + Date.now();
   insertar('equipos_registro', {
     id: id,
@@ -2059,9 +2592,21 @@ function registrarEquipoSesion(p) {
     jefe_equipo: jefe,
     integrantes: integrantes,
     ultimo_acceso: ahora,
-    reinicios: 0
+    fecha_registro: ahora,
+    fecha_limite: fechaLimiteGlobal,
+    reinicios: 0,
+    penalizacion_pts: 0,
+    ultimo_motivo: ''
   });
-  return { ok: true, id: id, actualizado: false };
+  return {
+    ok: true,
+    id: id,
+    actualizado: false,
+    continuandoProgreso: false,
+    registroVigente: true,
+    fechaLimite: fechaLimiteGlobal,
+    penalizacionPts: 0
+  };
 }
 
 function getEquiposRegistro(p) {
@@ -2069,15 +2614,28 @@ function getEquiposRegistro(p) {
     return { ok: false, error: 'Solo el profesor autenticado puede consultar el registro de equipos.' };
   }
   asegurarPestanaEquipos();
-  const filas = tabla('equipos_registro').map(f => ({
-    id: String(f.id || ''),
-    grupo: String(f.grupo || ''),
-    equipo: String(f.equipo || ''),
-    jefeEquipo: String(f.jefe_equipo || ''),
-    integrantes: String(f.integrantes || ''),
-    ultimoAcceso: String(f.ultimo_acceso || ''),
-    reinicios: Number(f.reinicios) || 0
-  }));
+  const filas = tabla('equipos_registro')
+    .filter(function (f) {
+      return String(f.jefe_equipo || '').trim() !== '' || (Number(f.penalizacion_pts) || 0) > 0;
+    })
+    .map(function (f) {
+      const hasJefe = String(f.jefe_equipo || '').trim() !== '';
+      const miembros = hasJefe ? conjuntoIntegrantesEquipo(f.jefe_equipo, f.integrantes) : [];
+      return {
+        id: String(f.id || ''),
+        grupo: String(f.grupo || ''),
+        equipo: String(f.equipo || ''),
+        jefeEquipo: String(f.jefe_equipo || ''),
+        integrantes: String(f.integrantes || ''),
+        totalIntegrantes: miembros.length,
+        ultimoAcceso: String(f.ultimo_acceso || ''),
+        fechaRegistro: String(f.fecha_registro || ''),
+        fechaLimite: String(f.fecha_limite || ''),
+        reinicios: Number(f.reinicios) || 0,
+        penalizacionPts: Number(f.penalizacion_pts) || 0,
+        ultimoMotivoReinicio: String(f.ultimo_motivo || '')
+      };
+    });
   return { ok: true, equipos: filas };
 }
 
@@ -2085,12 +2643,16 @@ function reiniciarAvanceEquipo(p) {
   if (!esProfesorAutorizado(p)) {
     return { ok: false, error: 'Solo el profesor autenticado puede reiniciar el avance de un equipo.' };
   }
-  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
+  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
   const grupo = String(p.grupo || '').trim();
   const equipo = String(p.equipo || '').trim();
   if (!grupo || !equipo) {
     return { ok: false, error: 'Indica grupo y equipo para reiniciar.' };
   }
+  const esJustificado = p.justificado === true || String(p.justificado) === 'true';
+  const deltaPenal = esJustificado ? 0 : 2;
+  const motivoLabel = esJustificado ? 'justificado' : 'injustificado';
+
   const etiquetaNorm = norm(grupo + '·' + equipo);
   const etiquetaAltNorm = norm(grupo + equipo);
 
@@ -2134,20 +2696,78 @@ function reiniciarAvanceEquipo(p) {
 
   const hEq = asegurarPestanaEquipos();
   const valEq = hEq.getDataRange().getValues();
+  let penalTotal = deltaPenal;
+  let encontrado = false;
   if (valEq.length > 1) {
     const cabEq = valEq[0];
     const idxG = cabEq.indexOf('grupo');
     const idxE = cabEq.indexOf('equipo');
+    const idxJ = cabEq.indexOf('jefe_equipo');
+    const idxI = cabEq.indexOf('integrantes');
     const idxR = cabEq.indexOf('reinicios');
+    const idxPen = cabEq.indexOf('penalizacion_pts');
+    const idxMot = cabEq.indexOf('ultimo_motivo');
     for (let i = 1; i < valEq.length; i++) {
       if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
-        const curR = Number(valEq[i][idxR]) || 0;
-        hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
+        encontrado = true;
+        const curR = idxR >= 0 ? (Number(valEq[i][idxR]) || 0) : 0;
+        const curPen = idxPen >= 0 ? (Number(valEq[i][idxPen]) || 0) : 0;
+        penalTotal = curPen + deltaPenal;
+        if (idxJ >= 0) hEq.getRange(i + 1, idxJ + 1).setValue('');
+        if (idxI >= 0) hEq.getRange(i + 1, idxI + 1).setValue('');
+        if (idxR >= 0) hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
+        if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(penalTotal);
+        if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue(motivoLabel);
       }
     }
   }
+  if (!encontrado && deltaPenal > 0) {
+    insertar('equipos_registro', {
+      id: 'eq-' + Date.now(),
+      grupo: grupo,
+      equipo: equipo,
+      jefe_equipo: '',
+      integrantes: '',
+      ultimo_acceso: new Date().toLocaleString('es-ES'),
+      fecha_registro: '',
+      fecha_limite: '',
+      reinicios: 1,
+      penalizacion_pts: deltaPenal,
+      ultimo_motivo: motivoLabel
+    });
+  }
 
-  return { ok: true, entregasEliminadas: entregasEliminadas };
+  return {
+    ok: true,
+    entregasEliminadas: entregasEliminadas,
+    justificado: esJustificado,
+    penalizacionPts: penalTotal
+  };
+}
+
+function quitarPenalizacionEquipo(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, error: 'Solo el profesor autenticado puede retirar una penalización.' };
+  }
+  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
+  const grupo = String(p.grupo || '').trim();
+  const equipo = String(p.equipo || '').trim();
+  const hEq = asegurarPestanaEquipos();
+  const valEq = hEq.getDataRange().getValues();
+  if (valEq.length > 1) {
+    const cabEq = valEq[0];
+    const idxG = cabEq.indexOf('grupo');
+    const idxE = cabEq.indexOf('equipo');
+    const idxPen = cabEq.indexOf('penalizacion_pts');
+    const idxMot = cabEq.indexOf('ultimo_motivo');
+    for (let i = 1; i < valEq.length; i++) {
+      if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
+        if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(0);
+        if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue('justificado');
+      }
+    }
+  }
+  return { ok: true, penalizacionPts: 0 };
 }
 
 /* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
@@ -2516,7 +3136,7 @@ function configurarDefinitivoIPU() {
     entregas:          ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
     notas:             ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
     foro:              ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje'],
-    equipos_registro:  ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'reinicios'],
+    equipos_registro:  ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'fecha_registro', 'fecha_limite', 'reinicios', 'penalizacion_pts', 'ultimo_motivo'],
     proyectos_finales: ['id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario', 'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano', 'evidencia_moodle', 'fecha', 'estado', 'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion']
   };
   obtenerOCrearCarpetaProyectos();
@@ -2564,7 +3184,7 @@ function configurarDefinitivoIPU() {
       puntos: 100
     });
   }
-  return 'Configuracion definitiva IPU lista (v2.2)';
+  return 'Configuracion definitiva IPU lista (v2.4)';
 }
 
 function ss() { return SpreadsheetApp.openById(ID_HOJA); }

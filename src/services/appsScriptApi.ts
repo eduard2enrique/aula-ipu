@@ -2,6 +2,7 @@ import {
   DEFAULT_APPS_SCRIPT_URL,
   FINAL_PROJECT_CLAVE_BASE,
   GROUP_DEFAULT_PASSWORDS,
+  teamRostersMatch,
 } from '../data/cybersecurityCourse';
 import type {
   Assignment,
@@ -23,6 +24,10 @@ const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
 const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
 const GROUP_PASS_HASHES_KEY = 'aula_ipu_group_pass_hashes_v1';
 const TEACHER_BTN_VISIBLE_KEY = 'aula_ipu_teacher_btn_visible_v1';
+const SERVER_CLOSED_KEY = 'aula_ipu_server_closed_v1';
+const SERVER_EPOCH_KEY = 'aula_ipu_server_epoch_v1';
+const TEAM_LOCKS_KEY = 'aula_ipu_team_locks_v1';
+const TEAM_PENALTIES_KEY = 'aula_ipu_team_penalties_v1';
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
 
 export function getLocalTeacherButtonVisible(): boolean {
@@ -36,6 +41,222 @@ export function getLocalTeacherButtonVisible(): boolean {
 export function setLocalTeacherButtonVisible(visible: boolean): void {
   try {
     localStorage.setItem(TEACHER_BTN_VISIBLE_KEY, visible ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getLocalServerClosedFlag(): boolean {
+  try {
+    return localStorage.getItem(SERVER_CLOSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setLocalServerClosedFlag(closed: boolean): void {
+  try {
+    localStorage.setItem(SERVER_CLOSED_KEY, closed ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getLocalServerEpoch(): string {
+  try {
+    return localStorage.getItem(SERVER_EPOCH_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setLocalServerEpoch(epoch: string): void {
+  try {
+    if (epoch) {
+      localStorage.setItem(SERVER_EPOCH_KEY, epoch);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+interface LocalTeamLockEntry {
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+  integrantes: string;
+  fechaRegistro: string;
+  fechaLimite?: string;
+}
+
+function makeTeamLockKey(grupo: string, equipo: string): string {
+  const clean = (s: string) =>
+    s
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, '');
+  return `${clean(grupo)}::${clean(equipo)}`;
+}
+
+function readLocalTeamLocks(): Record<string, LocalTeamLockEntry> {
+  try {
+    const raw = localStorage.getItem(TEAM_LOCKS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, LocalTeamLockEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTeamLocks(locks: Record<string, LocalTeamLockEntry>): void {
+  try {
+    localStorage.setItem(TEAM_LOCKS_KEY, JSON.stringify(locks));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function verifyOrLockLocalTeamRoster(params: {
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+  integrantes: string;
+  fechaLimite?: string;
+}): {
+  ok: boolean;
+  continuandoProgreso?: boolean;
+  fechaLimite?: string;
+  error?: string;
+} {
+  const locks = readLocalTeamLocks();
+  const key = makeTeamLockKey(params.grupo, params.equipo);
+  const existing = locks[key];
+  const defaultDeadline = params.fechaLimite || 'Fin del período académico';
+
+  if (existing && existing.jefeEquipo) {
+    const matches = teamRostersMatch(
+      existing.jefeEquipo,
+      existing.integrantes,
+      params.jefeEquipo,
+      params.integrantes
+    );
+    const deadlineLabel = existing.fechaLimite || defaultDeadline;
+    if (!matches) {
+      return {
+        ok: false,
+        fechaLimite: deadlineLabel,
+        error: `Registro vigente bloqueado para ${params.grupo} · ${params.equipo} (Jefe registrado: ${existing.jefeEquipo}). Continúa tu progreso con los mismos integrantes (Fecha límite: ${deadlineLabel}). Únicamente el profesor puede reiniciar un registro por nombre o integrante inválido.`,
+      };
+    }
+    return {
+      ok: true,
+      continuandoProgreso: true,
+      fechaLimite: deadlineLabel,
+    };
+  }
+
+  // Also prevent the same Jefe from hijacking another team number in the same group
+  const norm = (s: string) =>
+    s
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  const groupPrefix = makeTeamLockKey(params.grupo, '');
+  const duplicateLeader = Object.entries(locks).find(
+    ([entryKey, entry]) =>
+      entryKey.startsWith(groupPrefix) &&
+      entryKey !== key &&
+      norm(entry.jefeEquipo) === norm(params.jefeEquipo)
+  );
+  if (duplicateLeader) {
+    return {
+      ok: false,
+      error: `${params.jefeEquipo} ya tiene un registro vigente en ${params.grupo} · ${duplicateLeader[1].equipo}. Solo el profesor puede reiniciar ese registro.`,
+    };
+  }
+
+  locks[key] = {
+    grupo: params.grupo,
+    equipo: params.equipo,
+    jefeEquipo: params.jefeEquipo,
+    integrantes: params.integrantes,
+    fechaRegistro: new Date().toLocaleString('es-ES'),
+    fechaLimite: defaultDeadline,
+  };
+  writeLocalTeamLocks(locks);
+
+  return {
+    ok: true,
+    continuandoProgreso: false,
+    fechaLimite: defaultDeadline,
+  };
+}
+
+export function resetLocalTeamLock(grupo: string, equipo: string): void {
+  const locks = readLocalTeamLocks();
+  const key = makeTeamLockKey(grupo, equipo);
+  if (locks[key]) {
+    delete locks[key];
+    writeLocalTeamLocks(locks);
+  }
+}
+
+export function readLocalTeamPenalties(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(TEAM_PENALTIES_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalTeamPenalties(penalties: Record<string, number>): void {
+  try {
+    localStorage.setItem(TEAM_PENALTIES_KEY, JSON.stringify(penalties));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getLocalTeamPenalty(grupo: string, equipo: string): number {
+  const key = makeTeamLockKey(grupo, equipo);
+  const map = readLocalTeamPenalties();
+  return Math.max(0, Number(map[key]) || 0);
+}
+
+export function setLocalTeamPenalty(grupo: string, equipo: string, pts: number): number {
+  const key = makeTeamLockKey(grupo, equipo);
+  const map = readLocalTeamPenalties();
+  const safePts = Math.max(0, Number(pts) || 0);
+  if (safePts <= 0) {
+    delete map[key];
+  } else {
+    map[key] = safePts;
+  }
+  writeLocalTeamPenalties(map);
+  return safePts;
+}
+
+export function addLocalTeamPenalty(grupo: string, equipo: string, delta: number): number {
+  const current = getLocalTeamPenalty(grupo, equipo);
+  return setLocalTeamPenalty(grupo, equipo, current + delta);
+}
+
+export function clearAllLocalTeamPenalties(): void {
+  try {
+    localStorage.removeItem(TEAM_PENALTIES_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearAllLocalTeamLocks(): void {
+  try {
+    localStorage.removeItem(TEAM_LOCKS_KEY);
+    localStorage.removeItem(TEAM_PENALTIES_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -104,6 +325,9 @@ export async function verifyLocalGroupPassword(
   grupo: string,
   claveIngresada: string
 ): Promise<boolean> {
+  if (getLocalServerClosedFlag()) {
+    return false;
+  }
   try {
     const raw = localStorage.getItem(GROUP_PASS_HASHES_KEY);
     const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
@@ -341,6 +565,8 @@ export interface LoginResponse {
   error?: string;
   servidorCerrado?: boolean;
   token?: string;
+  serverEpoch?: string;
+  fechaLimite?: string;
   usuario?: {
     id: string | number;
     nombre: string;
@@ -357,13 +583,26 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
   });
 
   if (res.servidorCerrado) {
+    setLocalServerClosedFlag(true);
     throw new ServerClosedError(
-      res.error || 'El profesor desconectó temporalmente esta Aula Virtual del servidor.'
+      res.error ||
+        'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
     );
   }
 
   if (!res.ok || !res.usuario) {
     throw new Error(res.error || 'No se pudo iniciar sesión en Google Sheets');
+  }
+
+  if (res.usuario.rol === 'estudiante') {
+    setLocalServerClosedFlag(false);
+  }
+  if (res.serverEpoch) {
+    const prevEpoch = getLocalServerEpoch();
+    if (prevEpoch && prevEpoch !== res.serverEpoch) {
+      clearAllLocalTeamLocks();
+    }
+    setLocalServerEpoch(res.serverEpoch);
   }
 
   const resolvedUsuario = res.usuario.usuario || usuario.trim();
@@ -374,10 +613,12 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     rol: res.usuario.rol,
     grupo: res.usuario.rol === 'estudiante' ? resolvedUsuario : undefined,
     token: res.token,
+    serverEpoch: res.serverEpoch,
+    fechaLimite: res.fechaLimite || undefined,
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v1.8 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.4 e implementa una nueva versión.',
   };
 }
 
@@ -386,6 +627,21 @@ export async function authenticateStudentGroupWithSheets(
   clave: string,
   nombreEstudiante?: string
 ): Promise<UserSession> {
+  if (getLocalServerClosedFlag()) {
+    // Still probe server once in case professor reconnected, otherwise fail fast
+    const status = await fetchServerStatus();
+    if (status.ok && status.servidorActivo === false) {
+      throw new ServerClosedError(
+        'El profesor desconectó esta Aula Virtual del servidor. No se permiten inicios de sesión ni envíos.'
+      );
+    }
+    if (!status.ok) {
+      throw new ServerClosedError(
+        'Esta Aula Virtual fue desconectada del servidor por el docente. Conéctate a Internet solo si el profesor la reactivó para un nuevo curso.'
+      );
+    }
+  }
+
   let lastErr: unknown = null;
   const candidates = [grupo.trim(), grupo.replace(/\s+/g, '')];
   for (const candidate of candidates) {
@@ -400,6 +656,9 @@ export async function authenticateStudentGroupWithSheets(
         grupo,
       };
     } catch (err) {
+      if (err instanceof ServerClosedError) {
+        throw err;
+      }
       lastErr = err;
     }
   }
@@ -1013,6 +1272,8 @@ export async function clearAllFinalProjectsInSheets(params: {
 export async function fetchServerStatus(): Promise<{
   ok: boolean;
   servidorActivo?: boolean;
+  serverEpoch?: string;
+  fechaLimite?: string;
   botonProfesorVisible?: boolean;
   unsupportedAction?: boolean;
 }> {
@@ -1023,6 +1284,22 @@ export async function fetchServerStatus(): Promise<{
   if (!res.synced || !res.data) {
     return { ok: false };
   }
+  const activo = res.data.servidorActivo !== false;
+  const epoch = res.data.serverEpoch ? String(res.data.serverEpoch) : undefined;
+  const fechaLimite = res.data.fechaLimite ? String(res.data.fechaLimite) : undefined;
+
+  setLocalServerClosedFlag(!activo);
+  if (epoch) {
+    const prevEpoch = getLocalServerEpoch();
+    if (prevEpoch && prevEpoch !== epoch) {
+      clearAllLocalTeamLocks();
+    }
+    setLocalServerEpoch(epoch);
+  }
+  if (!activo) {
+    clearAllLocalTeamLocks();
+  }
+
   const btnVisible =
     res.data.botonProfesorVisible !== undefined
       ? res.data.botonProfesorVisible !== false
@@ -1030,7 +1307,9 @@ export async function fetchServerStatus(): Promise<{
   setLocalTeacherButtonVisible(btnVisible);
   return {
     ok: true,
-    servidorActivo: res.data.servidorActivo !== false,
+    servidorActivo: activo,
+    serverEpoch: epoch,
+    fechaLimite,
     botonProfesorVisible: btnVisible,
   };
 }
@@ -1073,13 +1352,32 @@ export async function setServerActiveState(params: {
   rol: UserRole;
   token?: string;
   activo: boolean;
-}): Promise<{ ok: boolean; servidorActivo?: boolean; error?: string }> {
-  return callAppsScriptPost({
+}): Promise<{ ok: boolean; servidorActivo?: boolean; serverEpoch?: string; error?: string }> {
+  const res = await callAppsScriptPost<{
+    ok: boolean;
+    servidorActivo?: boolean;
+    serverEpoch?: string;
+    error?: string;
+  }>({
     accion: 'configurarServidorEstado',
     rol: params.rol,
     token: params.token,
     activo: params.activo,
   });
+  if (res.ok) {
+    setLocalServerClosedFlag(!params.activo);
+    if (!params.activo) {
+      clearAllLocalTeamLocks();
+    }
+    if (res.serverEpoch) {
+      const prevEpoch = getLocalServerEpoch();
+      if (prevEpoch && prevEpoch !== res.serverEpoch) {
+        clearAllLocalTeamLocks();
+      }
+      setLocalServerEpoch(res.serverEpoch);
+    }
+  }
+  return res;
 }
 
 export interface RemoteUserAccount {
@@ -1141,15 +1439,30 @@ export async function changeUserPasswordInSheets(params: {
   }
 }
 
+export interface TeamRegistrationResult {
+  ok: boolean;
+  id?: string;
+  actualizado?: boolean;
+  continuandoProgreso?: boolean;
+  registroVigente?: boolean;
+  registroBloqueado?: boolean;
+  fechaLimite?: string;
+  entregasCount?: number;
+  penalizacionPts?: number;
+  jefeRegistrado?: string;
+  unsupportedAction?: boolean;
+  error?: string;
+}
+
 export async function registerTeamSessionInSheets(params: {
   token?: string;
   grupo: string;
   equipo: string;
   jefeEquipo: string;
   integrantes: string;
-}): Promise<{ ok: boolean; id?: string; unsupportedAction?: boolean; error?: string }> {
+}): Promise<TeamRegistrationResult> {
   try {
-    const res = await callAppsScriptPost<{ ok: boolean; id?: string; error?: string }>({
+    const res = await callAppsScriptPost<TeamRegistrationResult>({
       accion: 'registrarEquipoSesion',
       token: params.token,
       grupo: params.grupo,
@@ -1159,6 +1472,9 @@ export async function registerTeamSessionInSheets(params: {
     });
     if (!res.ok && res.error === 'Accion no valida') {
       return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    if (res.ok && typeof res.penalizacionPts === 'number') {
+      setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
     }
     return res;
   } catch (err) {
@@ -1178,7 +1494,13 @@ export async function fetchTeamRegistryFromSheets(token?: string): Promise<TeamS
   if (!res.synced || !res.data || !Array.isArray(res.data.equipos)) {
     return null;
   }
-  return res.data.equipos as TeamSessionRecord[];
+  const list = res.data.equipos as TeamSessionRecord[];
+  list.forEach((eq) => {
+    if (typeof eq.penalizacionPts === 'number') {
+      setLocalTeamPenalty(eq.grupo, eq.equipo, eq.penalizacionPts);
+    }
+  });
+  return list;
 }
 
 export async function resetTeamProgressInSheets(params: {
@@ -1186,14 +1508,64 @@ export async function resetTeamProgressInSheets(params: {
   token?: string;
   grupo: string;
   equipo: string;
-}): Promise<{ ok: boolean; entregasEliminadas?: number; unsupportedAction?: boolean; error?: string }> {
+  justificado: boolean;
+}): Promise<{
+  ok: boolean;
+  entregasEliminadas?: number;
+  justificado?: boolean;
+  penalizacionPts?: number;
+  unsupportedAction?: boolean;
+  error?: string;
+}> {
   try {
     const res = await callAppsScriptPost<{
       ok: boolean;
       entregasEliminadas?: number;
+      justificado?: boolean;
+      penalizacionPts?: number;
       error?: string;
     }>({
       accion: 'reiniciarAvanceEquipo',
+      rol: params.rol,
+      token: params.token,
+      grupo: params.grupo,
+      equipo: params.equipo,
+      justificado: params.justificado,
+    });
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    if (res.ok) {
+      resetLocalTeamLock(params.grupo, params.equipo);
+      if (typeof res.penalizacionPts === 'number') {
+        setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
+      } else if (!params.justificado) {
+        addLocalTeamPenalty(params.grupo, params.equipo, 2);
+      }
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al reiniciar el avance del equipo.',
+    };
+  }
+}
+
+export async function clearTeamPenaltyInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  grupo: string;
+  equipo: string;
+}): Promise<{ ok: boolean; penalizacionPts?: number; unsupportedAction?: boolean; error?: string }> {
+  setLocalTeamPenalty(params.grupo, params.equipo, 0);
+  try {
+    const res = await callAppsScriptPost<{
+      ok: boolean;
+      penalizacionPts?: number;
+      error?: string;
+    }>({
+      accion: 'quitarPenalizacionEquipo',
       rol: params.rol,
       token: params.token,
       grupo: params.grupo,
@@ -1206,7 +1578,7 @@ export async function resetTeamProgressInSheets(params: {
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al reiniciar el avance del equipo.',
+      error: err instanceof Error ? err.message : 'Error de red al retirar penalización.',
     };
   }
 }

@@ -35,20 +35,26 @@ import {
   BookOpen,
   AlertTriangle,
   RotateCcw,
+  Undo2,
+  FlaskConical,
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
+  evaluateTaskAutoScore,
+  extractMemberSet,
   FINAL_PROJECT_CLAVE_BASE,
   FINAL_PROJECT_DOC_PARAMS_BASE100,
   PROJECT_CLAVE_CHECK_ITEMS,
   PROJECT_REFERENCE_PATTERN,
   STUDENT_GROUPS,
   TASK_LMS_CRITERIA,
+  TASK_REFERENCE_PATTERNS,
   UPGRADED_APPS_SCRIPT_CODE,
 } from '../data/cybersecurityCourse';
 import {
   changeUserPasswordInSheets,
   clearAllFinalProjectsInSheets,
+  clearTeamPenaltyInSheets,
   createCourseInSheets,
   deleteFinalProjectInSheets,
   fetchProjectFileFromDrive,
@@ -56,6 +62,7 @@ import {
   fetchUsersFromSheets,
   getAppsScriptUrl,
   getLocalTeacherButtonVisible,
+  getLocalTeamPenalty,
   gradeFinalProjectInSheets,
   isSafeHttpUrl,
   isSafePdfReference,
@@ -125,8 +132,16 @@ interface TeacherPanelProps {
   ) => void;
   onResetTeamProgress?: (
     grupo: string,
-    equipo: string
-  ) => Promise<{ ok: boolean; deletedSubmissions?: number; error?: string }>;
+    equipo: string,
+    justificado: boolean
+  ) => Promise<{
+    ok: boolean;
+    entregasEliminadas?: number;
+    justificado?: boolean;
+    penalizacionPts?: number;
+    error?: string;
+  }>;
+  onEnterTestPreview?: (grupo: string, equipo: string) => void;
   onGradeFinalProject: (
     proyectoId: string,
     notaTeoria: number,
@@ -169,6 +184,7 @@ interface TeamScoreEntryLike {
   tasksCount: number;
   tareasAvg: number | null;
   forumTotal: number;
+  penalizacionPts: number;
 }
 
 function syncTeoriaIntoClave(
@@ -271,6 +287,7 @@ function computeProjectMetrics(
         ),
         promedioTareas: liveTeamEntry.tareasAvg ?? proj.evidencia_moodle.promedioTareas,
         mensajesForo: Math.max(proj.evidencia_moodle.mensajesForo, liveTeamEntry.forumTotal),
+        penalizacionReiniciosPts: liveTeamEntry.penalizacionPts,
       }
     : proj.evidencia_moodle;
 
@@ -371,12 +388,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   onGradeSubmission,
   onModerateQuizAttempt,
   onResetTeamProgress,
+  onEnterTestPreview,
   onGradeFinalProject,
   onSyncFromSheets,
 }) => {
   const [section, setSection] = useState<
-    'cursos' | 'actividades' | 'entregas' | 'proyectos' | 'servidor'
-  >('cursos');
+    'equipos' | 'entregas' | 'proyectos' | 'cursos' | 'servidor'
+  >('equipos');
+  const [cursosSubTab, setCursosSubTab] = useState<'materiales' | 'actividades'>('materiales');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [creatingCourse, setCreatingCourse] = useState(false);
@@ -420,11 +439,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [quizExplanation, setQuizExplanation] = useState('');
   const [savingQuiz, setSavingQuiz] = useState(false);
 
-  // Grading state (LMS tap-to-evaluate for Teams, Tasks & Quizzes)
-  const [entregasSubTab, setEntregasSubTab] = useState<'equipos' | 'tareas' | 'quizzes'>('equipos');
+  // Grading state (LMS tap-to-evaluate for Tasks & Quizzes)
+  const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes'>('tareas');
   const [entregasGroupFilter, setEntregasGroupFilter] = useState<string>('todos');
   const [confirmResetTeamKey, setConfirmResetTeamKey] = useState<string | null>(null);
   const [resettingTeamKey, setResettingTeamKey] = useState<string | null>(null);
+  const [clearingPenaltyKey, setClearingPenaltyKey] = useState<string | null>(null);
+  const [localPenaltyVersion, setLocalPenaltyVersion] = useState(0);
+  const [testPreviewGrupo, setTestPreviewGrupo] = useState<string>(STUDENT_GROUPS[0]);
+  const [testPreviewEquipo, setTestPreviewEquipo] = useState<string>('Equipo 1');
+  const [showTaskPatternsMap, setShowTaskPatternsMap] = useState<Record<string, boolean>>({});
   const [gradeFilter, setGradeFilter] = useState<'pendientes' | 'calificadas' | 'todas'>(
     'pendientes'
   );
@@ -541,6 +565,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       setRemoteUsers(res.usuarios);
     }
   };
+
+  useEffect(() => {
+    void loadServerState();
+  }, []);
 
   useEffect(() => {
     if (section === 'servidor') {
@@ -692,6 +720,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       equipo: string;
       responsable?: string;
       integrantes?: string;
+      totalIntegrantes?: number;
+      fechaRegistro?: string;
+      fechaLimite?: string;
+      ultimoAcceso?: string;
+      reinicios?: number;
+      penalizacionPts: number;
+      ultimoMotivoReinicio?: string;
       tasksMap: Map<string, Submission>;
       quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
       forumCount: number;
@@ -707,6 +742,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           key,
           grupo,
           equipo,
+          penalizacionPts: getLocalTeamPenalty(grupo, equipo),
           tasksMap: new Map(),
           quizzesMap: new Map(),
           forumCount: 0,
@@ -718,12 +754,23 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
     teamRegistry.forEach((tr) => {
       const { grupo, equipo } = parseGroupTeam(`${tr.grupo} · ${tr.equipo}`);
-      const entry = ensureEntry(
-        grupo === 'Sin grupo' ? tr.grupo : grupo,
-        equipo === 'Sin equipo' ? tr.equipo : equipo
-      );
+      const resolvedGrupo = grupo === 'Sin grupo' ? tr.grupo : grupo;
+      const resolvedEquipo = equipo === 'Sin equipo' ? tr.equipo : equipo;
+      const entry = ensureEntry(resolvedGrupo, resolvedEquipo);
       if (tr.jefeEquipo) entry.responsable = tr.jefeEquipo;
       if (tr.integrantes) entry.integrantes = tr.integrantes;
+      if (tr.totalIntegrantes) entry.totalIntegrantes = tr.totalIntegrantes;
+      if (tr.fechaRegistro) entry.fechaRegistro = tr.fechaRegistro;
+      if (tr.fechaLimite) entry.fechaLimite = tr.fechaLimite;
+      if (tr.ultimoAcceso) entry.ultimoAcceso = tr.ultimoAcceso;
+      if (tr.reinicios !== undefined) entry.reinicios = tr.reinicios;
+      if (tr.penalizacionPts !== undefined) {
+        entry.penalizacionPts = Math.max(
+          Number(tr.penalizacionPts) || 0,
+          getLocalTeamPenalty(resolvedGrupo, resolvedEquipo)
+        );
+      }
+      if (tr.ultimoMotivoReinicio) entry.ultimoMotivoReinicio = tr.ultimoMotivoReinicio;
     });
 
     taskSubmissions.forEach((s) => {
@@ -838,10 +885,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           mensajesForo: totalForumMsgs,
           tareasEntregadas: tasksCount,
           promedioTareas: effTareasAvg,
+          penalizacionReiniciosPts: entry.penalizacionPts,
         });
+
+        const memberCount =
+          entry.totalIntegrantes ||
+          extractMemberSet(entry.responsable || '', entry.integrantes || '').length;
 
         return {
           ...entry,
+          memberCount,
           forumTotal: totalForumMsgs,
           tasksCount,
           tareasAvg,
@@ -870,6 +923,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     forumPosts,
     finalProjects,
     entregasGroupFilter,
+    localPenaltyVersion,
   ]);
 
   const gradingStats = useMemo(() => {
@@ -1008,7 +1062,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         setPatternErrors((prev) => ({
           ...prev,
           [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.2 en la pestaña Servidor (o usa "Comparar local" en la ficha).'
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.4 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
             : remote.error || 'No se pudo leer el archivo desde Google Drive.',
         }));
         return;
@@ -1065,7 +1119,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       } else {
         setErrorMsg(
           res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.2 en Apps Script para sincronizar la entrega.'
+            'Guardado localmente. Actualiza Code.gs v2.4 en Apps Script para sincronizar la entrega.'
         );
       }
     } catch {
@@ -1408,66 +1462,123 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             Panel Docente · Prof. Eduardo Sanamé Durán
           </h2>
           <p className="text-xs text-slate-500">
-            Gestiona cursos, sube PDFs, crea tareas o evaluaciones y califica a tus grupos
+            Control de equipos inscritos, calificaciones acumuladas, cursos, evaluaciones y seguridad del servidor
           </p>
         </div>
 
-        <div className="flex flex-wrap rounded-lg bg-slate-100 p-1 self-start">
-          <button
-            type="button"
-            onClick={() => setSection('cursos')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-              section === 'cursos'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {section !== 'equipos' && (
+            <button
+              type="button"
+              onClick={() => setSection('equipos')}
+              title="Retornar sin pérdidas a Equipos y Notas"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap"
+            >
+              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retornar</span>
+            </button>
+          )}
+          <div className="flex flex-wrap rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setSection('equipos')}
+              className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                section === 'equipos'
+                  ? 'bg-white text-[#0F6CBF] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Equipos y Notas ({teamScoreboard.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('entregas')}
+              className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                section === 'entregas'
+                  ? 'bg-white text-[#0F6CBF] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Calificar Entregas ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : taskSubmissions.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('proyectos')}
+              className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                section === 'proyectos'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Proyecto Final ({finalProjects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('cursos')}
+              className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                section === 'cursos'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Cursos y Actividades
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('servidor')}
+              className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                section === 'servidor'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Seguridad y Servidor
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Executive 4-KPI Bar */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-medium text-slate-500">Equipos registrados</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#0F6CBF] tabular-nums">
+            {teamScoreboard.length}
+          </p>
+          <p className="text-[11px] text-slate-500">Con Jefe e integrantes (4–6)</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-medium text-slate-500">Tareas y Quizzes</p>
+          <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
+            {taskSubmissions.length} / {gradingStats.quizzesCount}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {gradingStats.pending} por revisar · Prom. {gradingStats.avg ?? '—'}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-medium text-slate-500">Proyectos Finales</p>
+          <p className="mt-1 font-display text-xl font-bold text-slate-900 tabular-nums">
+            {finalProjects.length}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {projectStats.pending} pendientes de calificar
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-[11px] font-medium text-slate-500">Servidor del curso</p>
+          <p
+            className={`mt-1 font-display text-xl font-bold ${
+              serverActive === false ? 'text-red-700' : 'text-emerald-700'
             }`}
           >
-            Cursos y PDF
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('actividades')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-              section === 'actividades'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tareas y Evaluaciones
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('entregas')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-              section === 'entregas'
-                ? 'bg-white text-[#0F6CBF] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tareas y Quizzes ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : submissions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('proyectos')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-              section === 'proyectos'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Proyecto Final ({finalProjects.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('servidor')}
-            className={`min-h-[38px] rounded-md px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
-              section === 'servidor'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Seguridad y Sheets
-          </button>
+            {serverActive === false ? 'Desconectado' : 'Conectado'}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {serverActive === false
+              ? 'Sesiones estudiantiles anuladas'
+              : 'Sincronización con Google Sheets'}
+          </p>
         </div>
       </div>
 
@@ -1485,9 +1596,442 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 1: CURSOS, CLASES Y PDF */}
+      {/* TAB 1 (DEFAULT): EQUIPOS REGISTRADOS Y TABLA ACUMULADA EN VIVO */}
+      {section === 'equipos' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold text-[#0F6CBF]">
+                Registro Blindado de Equipos y Pregunta 4 Acumulada (20 pts)
+              </p>
+              <p className="mt-0.5 text-xs text-[#1D2125]">
+                Cada equipo registra 4 a 6 integrantes (#1 Jefe). Al reiniciar puedes marcar{' '}
+                <strong>Justificado (0 pts)</strong> o <strong>Injustificado (-2 pts)</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <ModernSelect
+                ariaLabel="Filtrar equipos por grupo"
+                size="sm"
+                align="right"
+                value={entregasGroupFilter}
+                onChange={setEntregasGroupFilter}
+                options={[
+                  { value: 'todos', label: 'Todos los grupos' },
+                  ...STUDENT_GROUPS.map((g) => ({ value: g, label: g })),
+                ]}
+                className="min-w-[165px]"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSyncFromSheets();
+                  setStatusMsg('Tabla de equipos, registros y notas actualizada desde Google Sheets.');
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Actualizar tabla</span>
+              </button>
+            </div>
+          </div>
+
+          {onEnterTestPreview && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 px-4 py-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <FlaskConical className="h-4 w-4 shrink-0 text-[#C85A00]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">
+                    Modo prueba docente en grupo (sin perder tu sesión)
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Entra a probar cualquier grupo o equipo; arriba tendrás el botón{' '}
+                    <strong>Retornar</strong> para volver al Panel Docente sin pérdidas.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <ModernSelect
+                  ariaLabel="Grupo para prueba docente"
+                  size="sm"
+                  value={testPreviewGrupo}
+                  onChange={setTestPreviewGrupo}
+                  options={STUDENT_GROUPS.map((g) => ({ value: g, label: g }))}
+                  className="w-28"
+                />
+                <ModernSelect
+                  ariaLabel="Equipo para prueba docente"
+                  size="sm"
+                  value={testPreviewEquipo}
+                  onChange={setTestPreviewEquipo}
+                  options={[
+                    'Equipo 1',
+                    'Equipo 2',
+                    'Equipo 3',
+                    'Equipo 4',
+                    'Equipo 5',
+                    'Equipo 6',
+                    'Equipo 7',
+                    'Equipo 8',
+                  ].map((eq) => ({ value: eq, label: eq }))}
+                  className="w-32"
+                />
+                <button
+                  type="button"
+                  onClick={() => onEnterTestPreview(testPreviewGrupo, testPreviewEquipo)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Probar grupo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {teamScoreboard.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Aún no hay equipos registrados en este filtro. En cuanto el Jefe de Equipo inicie sesión con sus 4 a 6 integrantes (o envíe un quiz/tarea/foro), la fila se completará aquí en vivo.
+            </div>
+          ) : (
+            <>
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Tabla Acumulada en Vivo por Grupo y Equipo
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      Pregunta 4 (20 pts) = 6 Quizzes (8 pts) + 6 Tareas (8 pts) + Foro (4 pts) − Penalizaciones por reinicio injustificado (-2 pts).
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                    {teamScoreboard.length} equipo(s)
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2.5">Grupo · Equipo</th>
+                        <th className="px-3 py-2.5">Jefe (#1)</th>
+                        <th className="px-3 py-2.5">Integrantes (4–6)</th>
+                        <th className="px-3 py-2.5">Vigencia / Límite</th>
+                        <th className="px-3 py-2.5 tabular-nums">Quizzes (/8)</th>
+                        <th className="px-3 py-2.5 tabular-nums">Tareas (/8)</th>
+                        <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
+                        <th className="px-3 py-2.5 tabular-nums">Preg. 4 (/20)</th>
+                        <th className="px-3 py-2.5 tabular-nums">Proyecto (/100)</th>
+                        <th className="px-3 py-2.5 text-right">Reinicio docente</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {teamScoreboard.map((team) => {
+                        const isConfirmingReset = confirmResetTeamKey === team.key;
+                        const isResetting = resettingTeamKey === team.key;
+                        const isClearingPenalty = clearingPenaltyKey === team.key;
+
+                        const triggerReset = async (justificado: boolean) => {
+                          if (!onResetTeamProgress) return;
+                          clearFeedback();
+                          setResettingTeamKey(team.key);
+                          const res = await onResetTeamProgress(
+                            team.grupo,
+                            team.equipo,
+                            justificado
+                          );
+                          setResettingTeamKey(null);
+                          setConfirmResetTeamKey(null);
+                          setLocalPenaltyVersion((v) => v + 1);
+                          if (res.ok) {
+                            setStatusMsg(
+                              justificado
+                                ? `Reinicio JUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (sin penalización / 0 pts).`
+                                : `Reinicio INJUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (-2 puntos registrados en Pregunta 4).`
+                            );
+                          } else {
+                            setErrorMsg(
+                              res.error ||
+                                `Limpieza local aplicada (${justificado ? 'Justificado: 0 pts' : 'Injustificado: -2 pts'}). Actualiza Code.gs v2.4 para sincronizarlo con Sheets.`
+                            );
+                          }
+                        };
+
+                        return (
+                          <tr key={`row-${team.key}`} className="hover:bg-slate-50/60">
+                            <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                              {team.grupo} · {team.equipo}
+                            </td>
+                            <td className="px-3 py-2.5 text-slate-800 font-medium">
+                              {team.responsable || '—'}
+                            </td>
+                            <td className="px-3 py-2.5 text-[11px] text-slate-600 max-w-[240px]">
+                              {team.memberCount > 0 && (
+                                <span
+                                  className={`mr-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                    team.memberCount >= 4 && team.memberCount <= 6
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  }`}
+                                >
+                                  {team.memberCount} int.
+                                </span>
+                              )}
+                              <span>{team.integrantes || '—'}</span>
+                              {team.reinicios ? (
+                                <span className="ml-1 text-[10px] text-amber-700 font-semibold">
+                                  · Reiniciado {team.reinicios}x
+                                  {team.ultimoMotivoReinicio
+                                    ? ` (${team.ultimoMotivoReinicio})`
+                                    : ''}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">
+                              <p className="font-medium text-slate-700">
+                                {team.fechaLimite || 'Fin del período'}
+                              </p>
+                              {team.fechaRegistro && (
+                                <p className="text-[10px] text-slate-400">
+                                  Reg: {team.fechaRegistro}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                              <strong>{team.quizzesPts8}</strong>/8{' '}
+                              <span className="text-[10px] text-slate-500">
+                                ({team.quizzesCount}/6)
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                              <strong>{team.tareasPts8}</strong>/8{' '}
+                              <span className="text-[10px] text-slate-500">
+                                ({team.tasksCount}/6)
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                              <strong>{team.foroPts4}</strong>/4
+                            </td>
+                            <td className="px-3 py-2.5 font-mono font-bold text-[#0F6CBF] tabular-nums whitespace-nowrap">
+                              <div>{team.preg4Base20}/20</div>
+                              {team.penalizacionPts > 0 && (
+                                <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-red-700">
+                                  <span>-{team.penalizacionPts} pts</span>
+                                  <button
+                                    type="button"
+                                    disabled={isClearingPenalty}
+                                    onClick={async () => {
+                                      setClearingPenaltyKey(team.key);
+                                      await clearTeamPenaltyInSheets({
+                                        rol: user.rol,
+                                        token: user.token,
+                                        grupo: team.grupo,
+                                        equipo: team.equipo,
+                                      });
+                                      setClearingPenaltyKey(null);
+                                      setLocalPenaltyVersion((v) => v + 1);
+                                      await onSyncFromSheets();
+                                      setStatusMsg(
+                                        `Penalización retirada para ${team.grupo} · ${team.equipo}.`
+                                      );
+                                    }}
+                                    title="Retirar penalización de prueba sin borrar entregas"
+                                    className="underline text-slate-500 hover:text-slate-900 font-sans font-semibold"
+                                  >
+                                    {isClearingPenalty ? '...' : 'Quitar'}
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                              {team.project
+                                ? team.project.estado === 'Calificado'
+                                  ? `${team.project.nota_total ?? 0}/100`
+                                  : 'Subido'
+                                : '—'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              {onResetTeamProgress &&
+                                (isConfirmingReset ? (
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={isResetting}
+                                      onClick={() => void triggerReset(true)}
+                                      title="Reiniciar sin penalización (0 pts)"
+                                      className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                                    >
+                                      {isResetting ? '...' : 'Justificado (0)'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isResetting}
+                                      onClick={() => void triggerReset(false)}
+                                      title="Reiniciar con penalización de -2 puntos"
+                                      className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                                    >
+                                      {isResetting ? '...' : 'Injustif. (-2)'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isResetting}
+                                      onClick={() => setConfirmResetTeamKey(null)}
+                                      title="Retornar sin pérdidas ni cambios"
+                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      Retornar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmResetTeamKey(team.key)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                  >
+                                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                    <span>Reiniciar</span>
+                                  </button>
+                                ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Tarjetas detalladas por equipo */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {teamScoreboard.map((team) => (
+                  <div
+                    key={team.key}
+                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            {team.grupo} · {team.equipo}
+                          </h3>
+                        </div>
+                        {team.responsable && (
+                          <p className="mt-0.5 text-[11px] text-slate-600">
+                            <strong>Jefe (#1):</strong> {team.responsable} ({team.memberCount} int.)
+                          </p>
+                        )}
+                        {team.integrantes && (
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            <strong>Integrantes:</strong> {team.integrantes}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                          Preg. 4: {team.preg4Base20}/20
+                        </span>
+                        {team.penalizacionPts > 0 && (
+                          <span className="rounded bg-red-50 border border-red-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-red-700 tabular-nums">
+                            Penalización: -{team.penalizacionPts} pts
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <p className="text-[11px] text-slate-500">Quizzes (8 pts)</p>
+                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                          {team.quizzesCount}/6{' '}
+                          <span className="text-[11px] font-normal text-slate-600">
+                            {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <p className="text-[11px] text-slate-500">Tareas (8 pts)</p>
+                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                          {team.tasksCount}/6{' '}
+                          <span className="text-[11px] font-normal text-slate-600">
+                            {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <p className="text-[11px] text-slate-500">Foro (4 pts)</p>
+                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                          {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                        <p className="text-[11px] text-slate-500">Proyecto</p>
+                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
+                          {team.project
+                            ? team.project.estado === 'Calificado'
+                              ? `${team.project.nota_total ?? 0}/100`
+                              : 'Subido'
+                            : 'Pendiente'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {team.project && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
+                        <span className="truncate text-slate-700">
+                          {team.project.estado === 'Calificado'
+                            ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
+                            : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectGroupFilter(team.grupo);
+                            setSection('proyectos');
+                          }}
+                          className="font-bold text-[#0F6CBF] hover:underline shrink-0"
+                        >
+                          Ir al proyecto →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: CURSOS, PDF Y ACTIVIDADES */}
       {section === 'cursos' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
+          <div className="inline-flex rounded-xl border border-[#DEE2E6] bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setCursosSubTab('materiales')}
+              className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                cursosSubTab === 'materiales'
+                  ? 'bg-[#0F6CBF] text-white'
+                  : 'text-[#1D2125] hover:bg-slate-100'
+              }`}
+            >
+              PDFs, Cursos y Clases
+            </button>
+            <button
+              type="button"
+              onClick={() => setCursosSubTab('actividades')}
+              className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                cursosSubTab === 'actividades'
+                  ? 'bg-[#0F6CBF] text-white'
+                  : 'text-[#1D2125] hover:bg-slate-100'
+              }`}
+            >
+              Crear Tareas y Preguntas Quiz
+            </button>
+          </div>
+
+          {cursosSubTab === 'materiales' && (
+          <div className="space-y-6">
           {/* Upload / Link PDF Card */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1732,12 +2276,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               </form>
             </div>
           </div>
-        </div>
-      )}
+          </div>
+          )}
 
-      {/* TAB 2: CREAR TAREAS Y EVALUACIONES */}
-      {section === 'actividades' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {cursosSubTab === 'actividades' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Create Assignment */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2">
@@ -1955,26 +2498,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               </button>
             </form>
           </div>
+          </div>
+          )}
         </div>
       )}
 
-      {/* TAB 3: CALIFICAR TAREAS Y QUIZZES (SISTEMA LMS POR TOQUES + EDICIÓN DOCENTE) */}
+      {/* TAB 2: CALIFICAR TAREAS Y QUIZZES (PATRONES DE REFERENCIA + EDICIÓN DOCENTE) */}
       {section === 'entregas' && (
         <div className="space-y-5">
-          {/* Sub-tabs: Equipos vs Tareas vs Quizzes */}
+          {/* Sub-tabs: Tareas vs Quizzes */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap rounded-xl border border-[#DEE2E6] bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setEntregasSubTab('equipos')}
-                className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                  entregasSubTab === 'equipos'
-                    ? 'bg-[#0F6CBF] text-white'
-                    : 'text-[#1D2125] hover:bg-slate-100'
-                }`}
-              >
-                Notas por Grupo y Equipo ({teamScoreboard.length})
-              </button>
               <button
                 type="button"
                 onClick={() => setEntregasSubTab('tareas')}
@@ -2026,14 +2560,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           </div>
 
-          {/* Nota Pregunta 4: Interacción con Tareas y Quizzes */}
+          {/* Summary note */}
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-bold text-[#0F6CBF]">
-                Pregunta 4 del Proyecto Final · Interacción evaluada en Quiz, Foro y Tarea (20 pts)
+                Evaluación comparativa automática + reevaluación docente (Pregunta 4)
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                Los 20 puntos de la Pregunta 4 salen de Quizzes (8 pts), Tareas (8 pts) y Foro (4 pts) de cada equipo por grupo.
+                Las tareas se comparan automáticamente con múltiples respuestas patrón del sistema (copia/pega bloqueado), pero puedes inspeccionar los patrones y recalificar cualquier nota cuando quieras.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
@@ -2054,237 +2588,6 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               </span>
             </div>
           </div>
-
-          {entregasSubTab === 'equipos' && (
-            <div className="space-y-4">
-              {teamScoreboard.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                  Aún no hay actividad registrada por equipos en este filtro. Cuando un equipo inicie sesión con su Jefe de Equipo e Integrantes, resuelva un quiz, participe en el foro, envíe una tarea o suba su proyecto, aparecerá aquí acumulado en vivo.
-                </div>
-              ) : (
-                <>
-                  {/* Tabla Acumulada en Vivo por Grupo y Equipo */}
-                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          Tabla Acumulada en Vivo por Grupo y Equipo
-                        </h3>
-                        <p className="text-[11px] text-slate-600">
-                          Pregunta 4 (20 pts) = 5 Quizzes × 1.6 (8 pts) + 5 Tareas × 1.6 (8 pts) + Foro (4 pts). Solo tú puedes reiniciar el avance de un equipo.
-                        </p>
-                      </div>
-                      <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                        {teamScoreboard.length} equipo(s)
-                      </span>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
-                          <tr>
-                            <th className="px-3 py-2.5">Grupo · Equipo</th>
-                            <th className="px-3 py-2.5">Jefe de Equipo</th>
-                            <th className="px-3 py-2.5">Integrantes</th>
-                            <th className="px-3 py-2.5 tabular-nums">Quizzes (/8)</th>
-                            <th className="px-3 py-2.5 tabular-nums">Tareas (/8)</th>
-                            <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
-                            <th className="px-3 py-2.5 tabular-nums">Preg. 4 (/20)</th>
-                            <th className="px-3 py-2.5 tabular-nums">Proyecto (/100)</th>
-                            <th className="px-3 py-2.5 text-right">Acción docente</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {teamScoreboard.map((team) => {
-                            const isConfirmingReset = confirmResetTeamKey === team.key;
-                            const isResetting = resettingTeamKey === team.key;
-                            return (
-                              <tr key={`row-${team.key}`} className="hover:bg-slate-50/60">
-                                <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
-                                  {team.grupo} · {team.equipo}
-                                </td>
-                                <td className="px-3 py-2.5 text-slate-800">
-                                  {team.responsable || '—'}
-                                </td>
-                                <td className="px-3 py-2.5 text-[11px] text-slate-600 max-w-[220px]">
-                                  {team.integrantes || '—'}
-                                </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                                  <strong>{team.quizzesPts8}</strong>/8{' '}
-                                  <span className="text-[10px] text-slate-500">
-                                    ({team.quizzesCount}/6)
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                                  <strong>{team.tareasPts8}</strong>/8{' '}
-                                  <span className="text-[10px] text-slate-500">
-                                    ({team.tasksCount}/6)
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                                  <strong>{team.foroPts4}</strong>/4
-                                </td>
-                                <td className="px-3 py-2.5 font-mono font-bold text-[#0F6CBF] tabular-nums whitespace-nowrap">
-                                  {team.preg4Base20}/20
-                                </td>
-                                <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                                  {team.project
-                                    ? team.project.estado === 'Calificado'
-                                      ? `${team.project.nota_total ?? 0}/100`
-                                      : 'Subido'
-                                    : '—'}
-                                </td>
-                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                                  {onResetTeamProgress &&
-                                    (isConfirmingReset ? (
-                                      <div className="inline-flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          disabled={isResetting}
-                                          onClick={async () => {
-                                            clearFeedback();
-                                            setResettingTeamKey(team.key);
-                                            const res = await onResetTeamProgress(
-                                              team.grupo,
-                                              team.equipo
-                                            );
-                                            setResettingTeamKey(null);
-                                            setConfirmResetTeamKey(null);
-                                            if (res.ok) {
-                                              setStatusMsg(
-                                                `Avance reiniciado para ${team.grupo} · ${team.equipo}. Ya pueden volver a realizar sus cuestionarios y tareas.`
-                                              );
-                                            } else {
-                                              setErrorMsg(
-                                                res.error ||
-                                                  'No se pudo reiniciar en el servidor (verifica Code.gs v2.2); avance local limpiado.'
-                                              );
-                                            }
-                                          }}
-                                          className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                                        >
-                                          {isResetting ? '...' : 'Confirmar'}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setConfirmResetTeamKey(null)}
-                                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600"
-                                        >
-                                          No
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmResetTeamKey(team.key)}
-                                        className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
-                                      >
-                                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                                        <span>Reiniciar avance</span>
-                                      </button>
-                                    ))}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Tarjetas detalladas por equipo */}
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {teamScoreboard.map((team) => (
-                      <div
-                        key={team.key}
-                        className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                              <h3 className="text-sm font-bold text-slate-900">
-                                {team.grupo} · {team.equipo}
-                              </h3>
-                            </div>
-                            {team.responsable && (
-                              <p className="mt-0.5 text-[11px] text-slate-600">
-                                <strong>Jefe:</strong> {team.responsable}
-                              </p>
-                            )}
-                            {team.integrantes && (
-                              <p className="mt-0.5 text-[11px] text-slate-500">
-                                <strong>Integrantes:</strong> {team.integrantes}
-                              </p>
-                            )}
-                          </div>
-                          <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums shrink-0">
-                            Preg. 4: {team.preg4Base20}/20
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                            <p className="text-[11px] text-slate-500">Quizzes (8 pts)</p>
-                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.quizzesCount}/6{' '}
-                              <span className="text-[11px] font-normal text-slate-600">
-                                {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
-                              </span>
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                            <p className="text-[11px] text-slate-500">Tareas (8 pts)</p>
-                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.tasksCount}/6{' '}
-                              <span className="text-[11px] font-normal text-slate-600">
-                                {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
-                              </span>
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                            <p className="text-[11px] text-slate-500">Foro (4 pts)</p>
-                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                            <p className="text-[11px] text-slate-500">Proyecto</p>
-                            <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                              {team.project
-                                ? team.project.estado === 'Calificado'
-                                  ? `${team.project.nota_total ?? 0}/100`
-                                  : 'Subido'
-                                : 'Pendiente'}
-                            </p>
-                          </div>
-                        </div>
-
-                        {team.project && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
-                            <span className="truncate text-slate-700">
-                              {team.project.estado === 'Calificado'
-                                ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
-                                : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProjectGroupFilter(team.grupo);
-                                setSection('proyectos');
-                              }}
-                              className="font-bold text-[#0F6CBF] hover:underline shrink-0"
-                            >
-                              Ir al proyecto →
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
 
           {entregasSubTab === 'tareas' && (
             <>
@@ -2352,58 +2655,25 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   };
                   const tareaLabel =
                     taskLookup.get(String(sub.tarea_id)) || `Tarea (${sub.tarea_id})`;
+                  const taskObj = courses
+                    .flatMap((c) => c.tareas)
+                    .find((t) => String(t.id) === String(sub.tarea_id));
+                  const refPatterns = TASK_REFERENCE_PATTERNS[String(sub.tarea_id)] || [];
+                  const showPatterns = Boolean(showTaskPatternsMap[sub.id]);
 
                   const proposeAutoTaskGrade = () => {
-                    const txt = sub.texto.trim();
-                    const lower = txt.toLowerCase();
-                    const words = txt.split(/\s+/).filter(Boolean).length;
-                    const hasNumbersOrLines = /[123]\)|•|-|\n/.test(txt);
-                    const technicalHits = [
-                      'cifr',
-                      'clave',
-                      'contrase',
-                      'https',
-                      'tls',
-                      'protocolo',
-                      'phishing',
-                      '2fa',
-                      'dns',
-                      'ssh',
-                      'sftp',
-                      'moodle',
-                      'permiso',
-                      'segur',
-                      'privacidad',
-                    ].filter((kw) => lower.includes(kw)).length;
-
-                    const clarityPts = words >= 35 ? 24 : words >= 20 ? 20 : words >= 10 ? 15 : 10;
-                    const domainPts =
-                      technicalHits >= 4 ? 29 : technicalHits >= 2 ? 25 : technicalHits >= 1 ? 19 : 12;
-                    const examplesPts = hasNumbersOrLines && words >= 20 ? 24 : words >= 18 ? 19 : 13;
-                    const compliancePts = words >= 25 ? 19 : words >= 12 ? 15 : 10;
-
-                    const nextCriteria: Record<string, number> = {
-                      claridad: clarityPts,
-                      dominio: domainPts,
-                      ejemplos: examplesPts,
-                      cumplimiento: compliancePts,
-                    };
-                    const total = Object.values(nextCriteria).reduce((a, b) => a + b, 0);
-                    const suggestedRetro =
-                      current.retro.trim() ||
-                      (total >= 90
-                        ? 'Propuesta LMS: Excelente análisis, fundamentos claros y ejemplos concretos.'
-                        : total >= 75
-                        ? 'Propuesta LMS: Buen trabajo; puedes ampliar un poco más cada medida técnica.'
-                        : 'Propuesta LMS: Respuesta breve; conviene desarrollar más ejemplos y conceptos.');
-
+                    const autoEval = evaluateTaskAutoScore(
+                      sub.tarea_id,
+                      sub.texto,
+                      taskObj?.instrucciones
+                    );
                     setGradeInputs((prev) => ({
                       ...prev,
                       [sub.id]: {
                         ...current,
-                        criteria: nextCriteria,
-                        puntos: String(total),
-                        retro: suggestedRetro,
+                        criteria: autoEval.criterios,
+                        puntos: String(autoEval.puntos),
+                        retro: autoEval.retroalimentacion,
                       },
                     }));
                   };
@@ -2435,12 +2705,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
                         <div>
-                          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                          <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
                             <ClipboardCheck
                               className="h-4 w-4 text-[#0F6CBF]"
                               aria-hidden="true"
                             />
                             <span>{sub.estudiante_nombre}</span>
+                            {sub.autoEvaluada && (
+                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Auto-comparada
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500">{tareaLabel}</p>
                         </div>
@@ -2463,15 +2738,54 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         {sub.texto}
                       </div>
 
+                      {refPatterns.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-700">
+                              Patrones de respuesta del sistema ({refPatterns.length} enfoques válidos)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowTaskPatternsMap((prev) => ({
+                                  ...prev,
+                                  [sub.id]: !prev[sub.id],
+                                }))
+                              }
+                              className="text-xs font-bold text-[#0F6CBF] hover:underline"
+                            >
+                              {showPatterns ? 'Ocultar patrones' : 'Ver respuestas patrón para comparar'}
+                            </button>
+                          </div>
+                          {showPatterns && (
+                            <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-2">
+                              {refPatterns.map((pat) => (
+                                <div
+                                  key={pat.id}
+                                  className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5"
+                                >
+                                  <p className="text-[11px] font-bold text-[#0F6CBF]">
+                                    Patrón: {pat.enfoque}
+                                  </p>
+                                  <p className="text-xs leading-relaxed text-slate-700">
+                                    {pat.respuestaModelo}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* LMS Tap-to-Evaluate Criteria Matrix */}
                       <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-xs font-bold text-[#0F6CBF]">
-                              1. Evaluación LMS por toques (base 100 · editable por el profesor)
+                              1. Evaluación comparativa y por toques (base 100 · editable por el profesor)
                             </p>
                             <p className="text-[11px] text-slate-600">
-                              Toca el nivel alcanzado en cada indicador o solicita una propuesta automática.
+                              Toca el nivel alcanzado o compara automáticamente contra los patrones del sistema.
                             </p>
                           </div>
                           <button
@@ -2480,7 +2794,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Proponer nota automática LMS</span>
+                            <span>Comparar con patrón del sistema</span>
                           </button>
                         </div>
 
@@ -4630,10 +4944,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 )}
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Interruptor Maestro del Servidor (Abrir / Cerrar / Desconectar App)
+                    Interruptor Maestro del Servidor (Destrucción de Sesiones y Nuevo Curso)
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                    Si los estudiantes conservan esta app instalada en sus teléfonos al terminar el curso, puedes desconectar el acceso al servidor en un clic. Mientras esté desconectado, ningún estudiante podrá entrar, leer cursos, publicar en el foro ni subir archivos; solo tú podrás iniciar sesión para volver a abrirlo.
+                    Al desconectar el servidor, se rotan las llaves criptográficas y se destruyen las sesiones activas en cualquier dispositivo (con o sin conexión). Quien conserve la app instalada o una contraseña anterior no podrá iniciar sesión ni subir nada. Si vuelves a conectarla en otro curso escolar, iniciará una época nueva limpia.
                   </p>
                 </div>
               </div>
@@ -4662,7 +4976,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para usar el Interruptor Maestro del Servidor, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v1.8</strong> que está abajo.
+                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.4</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -4685,7 +4999,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       setServerActive(true);
                       setConfirmDisconnectServer(false);
                       setStatusMsg(
-                        'Servidor conectado nuevamente. Tus estudiantes ya pueden acceder al Aula Virtual.'
+                        'Servidor conectado con una nueva época escolar. Las sesiones viejas siguen anuladas; solo los grupos con acceso actual podrán entrar.'
                       );
                     } else {
                       setErrorMsg(
@@ -4700,12 +5014,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   ) : (
                     <Power className="h-4 w-4" aria-hidden="true" />
                   )}
-                  <span>Conectar / Abrir app al servidor</span>
+                  <span>Conectar app para nuevo curso escolar</span>
                 </button>
               ) : confirmDisconnectServer ? (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2">
                   <span className="text-xs font-semibold text-red-900">
-                    ¿Desconectar el acceso de estudiantes ahora?
+                    ¿Desconectar app y destruir todas las sesiones estudiantiles ahora?
                   </span>
                   <button
                     type="button"
@@ -4723,12 +5037,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         setServerActive(false);
                         setConfirmDisconnectServer(false);
                         setStatusMsg(
-                          'App desconectada del servidor. El acceso para estudiantes quedó bloqueado en Google Apps Script.'
+                          'App desconectada del servidor y llaves rotadas. Todas las sesiones estudiantiles en cualquier dispositivo quedaron destruidas.'
                         );
                       } else {
                         setErrorMsg(
                           res.error ||
-                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v1.8 en Apps Script.'
+                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.4 en Apps Script.'
                         );
                       }
                     }}
@@ -4823,7 +5137,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   } else {
                     setErrorMsg(
                       res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.2.'
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.4.'
                     );
                   }
                 }}
@@ -4994,7 +5308,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v1.9</strong> que está abajo.
+                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.4</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5048,7 +5362,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.2 en Apps Script para aplicarla en el servidor.`
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.4 en Apps Script para aplicarla en el servidor.`
                   );
                 } else {
                   setErrorMsg(
@@ -5202,10 +5516,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.2)
+                  Código Apps Script blindado (Code.gs v2.4)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye registro en vivo de equipos (<code>equipos_registro</code>), reinicio docente de avance, autocalificación de tareas, tokens dinámicos para tu usuario (ej. <code>enrique</code>), análisis en Drive contra el patrón e Interruptor Maestro. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), reinicio docente de registro/avance, destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button
