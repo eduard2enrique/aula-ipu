@@ -71,6 +71,7 @@ import type {
   QuizAttempt,
   QuizQuestion,
   Submission,
+  TeamResetMode,
   TeamSessionRecord,
   UploadControlConfig,
   UserSession,
@@ -1325,22 +1326,33 @@ export default function App() {
   const handleResetTeamProgress = async (
     grupo: string,
     equipo: string,
-    justificado: boolean
+    modo: TeamResetMode
   ) => {
     const res = await resetTeamProgressInSheets({
       rol: user.rol,
       token: user.token,
       grupo,
       equipo,
-      justificado,
+      modo,
     });
     resetLocalTeamLock(grupo, equipo);
-    if (res.ok && typeof res.penalizacionPts === 'number') {
+    if (modo === 'probando') {
+      setLocalTeamPenalty(grupo, equipo, 0);
+    } else if (res.ok && typeof res.penalizacionPts === 'number') {
       setLocalTeamPenalty(grupo, equipo, res.penalizacionPts);
-    } else if (!justificado && !res.ok) {
+    } else if (modo === 'injustificado' && !res.ok) {
       addLocalTeamPenalty(grupo, equipo, 2);
     }
     const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
+    const matchesTeamLabel = (rawText: string) => {
+      const low = rawText.trim().toLowerCase();
+      if (low === teamLabelLower) return true;
+      const idx = low.indexOf(teamLabelLower);
+      if (idx < 0) return false;
+      const nextCh = low.charAt(idx + teamLabelLower.length);
+      return !nextCh || !/[0-9]/.test(nextCh);
+    };
+
     setSubmissions((prev) =>
       prev.filter((s) => s.estudiante_nombre.trim().toLowerCase() !== teamLabelLower)
     );
@@ -1354,11 +1366,43 @@ export default function App() {
       });
       return next;
     });
-    setPendingSyncQueue((prev) => {
-      const next = prev.filter(
-        (item) =>
-          String(item.payload.estudianteNombre || '').trim().toLowerCase() !== teamLabelLower
+    if (modo === 'probando') {
+      const removedPostIds: string[] = [];
+      setForumPosts((prev) =>
+        prev.filter((fp) => {
+          const isMatch = matchesTeamLabel(fp.autor || '');
+          if (isMatch) removedPostIds.push(fp.id);
+          return !isMatch;
+        })
       );
+      if (removedPostIds.length > 0) {
+        setDeletedForumIds((prev) => Array.from(new Set([...prev, ...removedPostIds])));
+      }
+      setTeamRegistry((prev) =>
+        prev.filter(
+          (row) =>
+            !(
+              row.grupo.trim().toLowerCase() === grupo.trim().toLowerCase() &&
+              row.equipo.trim().toLowerCase() === equipo.trim().toLowerCase()
+            )
+        )
+      );
+    }
+    setPendingSyncQueue((prev) => {
+      const next = prev.filter((item) => {
+        if (String(item.payload.estudianteNombre || '').trim().toLowerCase() === teamLabelLower) {
+          return false;
+        }
+        if (
+          modo === 'probando' &&
+          item.kind === 'extendedAction' &&
+          item.payload.accion === 'publicarForo' &&
+          matchesTeamLabel(String(item.payload.autor || ''))
+        ) {
+          return false;
+        }
+        return true;
+      });
       pendingSyncRef.current = next;
       return next;
     });

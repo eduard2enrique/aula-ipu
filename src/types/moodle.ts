@@ -33,6 +33,8 @@ export interface TeamSessionRecord {
   ultimoMotivoReinicio?: 'justificado' | 'injustificado' | string;
 }
 
+export type TeamResetMode = 'justificado' | 'injustificado' | 'probando';
+
 export interface QuizQuestion {
   id: string;
   pregunta: string;

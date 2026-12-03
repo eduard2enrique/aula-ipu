@@ -1873,8 +1873,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.4)
- * Servidor blindado en Google Apps Script + Drive + Equipos + Reinicio Justificado/Injustificado (-2 pts)
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.5)
+ * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar (Justificado, Injustificado -2 pts, Probando)
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -2641,20 +2641,40 @@ function getEquiposRegistro(p) {
 
 function reiniciarAvanceEquipo(p) {
   if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede reiniciar el avance de un equipo.' };
+    return { ok: false, error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
   }
   const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
   const grupo = String(p.grupo || '').trim();
   const equipo = String(p.equipo || '').trim();
   if (!grupo || !equipo) {
-    return { ok: false, error: 'Indica grupo y equipo para reiniciar.' };
+    return { ok: false, error: 'Indica grupo y equipo.' };
   }
-  const esJustificado = p.justificado === true || String(p.justificado) === 'true';
+  const rawModo = String(p.modo || '').trim().toLowerCase();
+  const esProbando = rawModo === 'probando';
+  const esJustificado =
+    esProbando ||
+    rawModo === 'justificado' ||
+    (rawModo === '' && (p.justificado === true || String(p.justificado) === 'true'));
+  const modoFinal = esProbando ? 'probando' : (esJustificado ? 'justificado' : 'injustificado');
   const deltaPenal = esJustificado ? 0 : 2;
-  const motivoLabel = esJustificado ? 'justificado' : 'injustificado';
+  const motivoLabel = modoFinal;
 
   const etiquetaNorm = norm(grupo + '·' + equipo);
   const etiquetaAltNorm = norm(grupo + equipo);
+  const matchesTeamTag = function (txtNorm) {
+    if (!txtNorm) return false;
+    const idx1 = txtNorm.indexOf(etiquetaNorm);
+    if (idx1 >= 0) {
+      const nextCh = txtNorm.charAt(idx1 + etiquetaNorm.length);
+      if (!nextCh || '0123456789'.indexOf(nextCh) < 0) return true;
+    }
+    const idx2 = txtNorm.indexOf(etiquetaAltNorm);
+    if (idx2 >= 0) {
+      const nextCh2 = txtNorm.charAt(idx2 + etiquetaAltNorm.length);
+      if (!nextCh2 || '0123456789'.indexOf(nextCh2) < 0) return true;
+    }
+    return false;
+  };
 
   const hEnt = ss().getSheetByName('entregas');
   const deletedEntregaIds = {};
@@ -2672,7 +2692,7 @@ function reiniciarAvanceEquipo(p) {
         if (cierre > 1) tag = rawTxt.substring(1, cierre);
       }
       const tagNorm = norm(tag);
-      if (tagNorm && (tagNorm === etiquetaNorm || tagNorm === etiquetaAltNorm || (tagNorm.indexOf(norm(grupo)) >= 0 && tagNorm.indexOf(norm(equipo)) >= 0))) {
+      if (tagNorm && (matchesTeamTag(tagNorm) || (tagNorm.indexOf(norm(grupo)) >= 0 && tagNorm.indexOf(norm(equipo)) >= 0 && !('0123456789'.indexOf(tagNorm.charAt(tagNorm.indexOf(norm(equipo)) + norm(equipo).length)) >= 0)))) {
         const entId = idxId >= 0 ? String(valEnt[i][idxId]) : '';
         if (entId) deletedEntregaIds[entId] = true;
         hEnt.deleteRow(i + 1);
@@ -2694,9 +2714,26 @@ function reiniciarAvanceEquipo(p) {
     }
   }
 
+  if (esProbando) {
+    const hForo = ss().getSheetByName('foro');
+    if (hForo) {
+      const valForo = hForo.getDataRange().getValues();
+      const cabForo = valForo[0] || [];
+      const idxAutor = cabForo.indexOf('autor');
+      if (idxAutor >= 0) {
+        for (let i = valForo.length - 1; i >= 1; i--) {
+          const autorNorm = norm(valForo[i][idxAutor]);
+          if (matchesTeamTag(autorNorm)) {
+            hForo.deleteRow(i + 1);
+          }
+        }
+      }
+    }
+  }
+
   const hEq = asegurarPestanaEquipos();
   const valEq = hEq.getDataRange().getValues();
-  let penalTotal = deltaPenal;
+  let penalTotal = esProbando ? 0 : deltaPenal;
   let encontrado = false;
   if (valEq.length > 1) {
     const cabEq = valEq[0];
@@ -2707,21 +2744,25 @@ function reiniciarAvanceEquipo(p) {
     const idxR = cabEq.indexOf('reinicios');
     const idxPen = cabEq.indexOf('penalizacion_pts');
     const idxMot = cabEq.indexOf('ultimo_motivo');
-    for (let i = 1; i < valEq.length; i++) {
+    for (let i = valEq.length - 1; i >= 1; i--) {
       if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
         encontrado = true;
-        const curR = idxR >= 0 ? (Number(valEq[i][idxR]) || 0) : 0;
-        const curPen = idxPen >= 0 ? (Number(valEq[i][idxPen]) || 0) : 0;
-        penalTotal = curPen + deltaPenal;
-        if (idxJ >= 0) hEq.getRange(i + 1, idxJ + 1).setValue('');
-        if (idxI >= 0) hEq.getRange(i + 1, idxI + 1).setValue('');
-        if (idxR >= 0) hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
-        if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(penalTotal);
-        if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue(motivoLabel);
+        if (esProbando) {
+          hEq.deleteRow(i + 1);
+        } else {
+          const curR = idxR >= 0 ? (Number(valEq[i][idxR]) || 0) : 0;
+          const curPen = idxPen >= 0 ? (Number(valEq[i][idxPen]) || 0) : 0;
+          penalTotal = curPen + deltaPenal;
+          if (idxJ >= 0) hEq.getRange(i + 1, idxJ + 1).setValue('');
+          if (idxI >= 0) hEq.getRange(i + 1, idxI + 1).setValue('');
+          if (idxR >= 0) hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
+          if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(penalTotal);
+          if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue(motivoLabel);
+        }
       }
     }
   }
-  if (!encontrado && deltaPenal > 0) {
+  if (!esProbando && !encontrado && deltaPenal > 0) {
     insertar('equipos_registro', {
       id: 'eq-' + Date.now(),
       grupo: grupo,
@@ -2740,8 +2781,9 @@ function reiniciarAvanceEquipo(p) {
   return {
     ok: true,
     entregasEliminadas: entregasEliminadas,
+    modo: modoFinal,
     justificado: esJustificado,
-    penalizacionPts: penalTotal
+    penalizacionPts: esProbando ? 0 : penalTotal
   };
 }
 

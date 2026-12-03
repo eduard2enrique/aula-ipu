@@ -34,7 +34,6 @@ import {
   FileSearch,
   BookOpen,
   AlertTriangle,
-  RotateCcw,
   Undo2,
   FlaskConical,
 } from 'lucide-react';
@@ -91,6 +90,7 @@ import type {
   QuizAttempt,
   QuizQuestion,
   Submission,
+  TeamResetMode,
   TeamSessionRecord,
   UploadControlConfig,
   UserSession,
@@ -133,10 +133,11 @@ interface TeacherPanelProps {
   onResetTeamProgress?: (
     grupo: string,
     equipo: string,
-    justificado: boolean
+    modo: TeamResetMode
   ) => Promise<{
     ok: boolean;
     entregasEliminadas?: number;
+    modo?: TeamResetMode;
     justificado?: boolean;
     penalizacionPts?: number;
     error?: string;
@@ -1062,7 +1063,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         setPatternErrors((prev) => ({
           ...prev,
           [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.4 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.5 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
             : remote.error || 'No se pudo leer el archivo desde Google Drive.',
         }));
         return;
@@ -1119,7 +1120,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       } else {
         setErrorMsg(
           res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.4 en Apps Script para sincronizar la entrega.'
+            'Guardado localmente. Actualiza Code.gs v2.5 en Apps Script para sincronizar la entrega.'
         );
       }
     } catch {
@@ -1605,8 +1606,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 Registro Blindado de Equipos y Pregunta 4 Acumulada (20 pts)
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                Cada equipo registra 4 a 6 integrantes (#1 Jefe). Al reiniciar puedes marcar{' '}
-                <strong>Justificado (0 pts)</strong> o <strong>Injustificado (-2 pts)</strong>.
+                Cada equipo registra 4 a 6 integrantes (#1 Jefe). En <strong>Eliminar</strong> puedes elegir{' '}
+                <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> o{' '}
+                <strong>Probando</strong> (borra el registro y entregas de prueba sin dejar historial ni penalización).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1721,7 +1723,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
                         <th className="px-3 py-2.5 tabular-nums">Preg. 4 (/20)</th>
                         <th className="px-3 py-2.5 tabular-nums">Proyecto (/100)</th>
-                        <th className="px-3 py-2.5 text-right">Reinicio docente</th>
+                        <th className="px-3 py-2.5 text-right">Eliminar / Reiniciar</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1730,28 +1732,36 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         const isResetting = resettingTeamKey === team.key;
                         const isClearingPenalty = clearingPenaltyKey === team.key;
 
-                        const triggerReset = async (justificado: boolean) => {
+                        const triggerReset = async (modo: TeamResetMode) => {
                           if (!onResetTeamProgress) return;
                           clearFeedback();
                           setResettingTeamKey(team.key);
                           const res = await onResetTeamProgress(
                             team.grupo,
                             team.equipo,
-                            justificado
+                            modo
                           );
                           setResettingTeamKey(null);
                           setConfirmResetTeamKey(null);
                           setLocalPenaltyVersion((v) => v + 1);
                           if (res.ok) {
                             setStatusMsg(
-                              justificado
+                              modo === 'probando'
+                                ? `Registro y entregas de prueba de ${team.grupo} · ${team.equipo} eliminados limpiamente (sin historial ni penalización).`
+                                : modo === 'justificado'
                                 ? `Reinicio JUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (sin penalización / 0 pts).`
                                 : `Reinicio INJUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (-2 puntos registrados en Pregunta 4).`
                             );
                           } else {
+                            const modeLabel =
+                              modo === 'probando'
+                                ? 'Probando: limpieza sin penalización'
+                                : modo === 'justificado'
+                                ? 'Justificado: 0 pts'
+                                : 'Injustificado: -2 pts';
                             setErrorMsg(
                               res.error ||
-                                `Limpieza local aplicada (${justificado ? 'Justificado: 0 pts' : 'Injustificado: -2 pts'}). Actualiza Code.gs v2.4 para sincronizarlo con Sheets.`
+                                `Limpieza local aplicada (${modeLabel}). Actualiza Code.gs v2.5 para sincronizarlo con Sheets.`
                             );
                           }
                         };
@@ -1856,8 +1866,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                     <button
                                       type="button"
                                       disabled={isResetting}
-                                      onClick={() => void triggerReset(true)}
-                                      title="Reiniciar sin penalización (0 pts)"
+                                      onClick={() => void triggerReset('justificado')}
+                                      title="Reiniciar registro por reclamo válido sin penalización (0 pts)"
                                       className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
                                     >
                                       {isResetting ? '...' : 'Justificado (0)'}
@@ -1865,11 +1875,20 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                     <button
                                       type="button"
                                       disabled={isResetting}
-                                      onClick={() => void triggerReset(false)}
-                                      title="Reiniciar con penalización de -2 puntos"
+                                      onClick={() => void triggerReset('injustificado')}
+                                      title="Reiniciar por error o trampa injustificada con -2 puntos"
                                       className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
                                     >
                                       {isResetting ? '...' : 'Injustif. (-2)'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isResetting}
+                                      onClick={() => void triggerReset('probando')}
+                                      title="Eliminar registro, entregas y foro de prueba sin historial ni penalización"
+                                      className="rounded border border-indigo-300 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                                    >
+                                      {isResetting ? '...' : 'Probando'}
                                     </button>
                                     <button
                                       type="button"
@@ -1887,8 +1906,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                     onClick={() => setConfirmResetTeamKey(team.key)}
                                     className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
                                   >
-                                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                                    <span>Reiniciar</span>
+                                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                    <span>Eliminar</span>
                                   </button>
                                 ))}
                             </td>
@@ -4976,7 +4995,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.4</strong> que está abajo.
+                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.5</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5042,7 +5061,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       } else {
                         setErrorMsg(
                           res.error ||
-                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.4 en Apps Script.'
+                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.5 en Apps Script.'
                         );
                       }
                     }}
@@ -5137,7 +5156,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   } else {
                     setErrorMsg(
                       res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.4.'
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.5.'
                     );
                   }
                 }}
@@ -5308,7 +5327,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.4</strong> que está abajo.
+                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.5</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5362,7 +5381,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.4 en Apps Script para aplicarla en el servidor.`
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.5 en Apps Script para aplicarla en el servidor.`
                   );
                 } else {
                   setErrorMsg(
@@ -5516,10 +5535,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.4)
+                  Código Apps Script blindado (Code.gs v2.5)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), reinicio docente de registro/avance, destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
+                  Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), botón Eliminar/Reiniciar con modos <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> y <strong>Probando</strong> (borrado limpio), destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
                 </p>
               </div>
               <button

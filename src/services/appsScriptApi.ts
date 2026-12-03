@@ -13,6 +13,7 @@ import type {
   PdfResource,
   ProjectRubricCriterion,
   QuizQuestion,
+  TeamResetMode,
   TeamSessionRecord,
   UploadControlConfig,
   UserRole,
@@ -618,7 +619,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.4 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.5 e implementa una nueva versión.',
   };
 }
 
@@ -1508,19 +1509,22 @@ export async function resetTeamProgressInSheets(params: {
   token?: string;
   grupo: string;
   equipo: string;
-  justificado: boolean;
+  modo: TeamResetMode;
 }): Promise<{
   ok: boolean;
   entregasEliminadas?: number;
+  modo?: TeamResetMode;
   justificado?: boolean;
   penalizacionPts?: number;
   unsupportedAction?: boolean;
   error?: string;
 }> {
+  const esJustificado = params.modo !== 'injustificado';
   try {
     const res = await callAppsScriptPost<{
       ok: boolean;
       entregasEliminadas?: number;
+      modo?: TeamResetMode;
       justificado?: boolean;
       penalizacionPts?: number;
       error?: string;
@@ -1530,24 +1534,30 @@ export async function resetTeamProgressInSheets(params: {
       token: params.token,
       grupo: params.grupo,
       equipo: params.equipo,
-      justificado: params.justificado,
+      modo: params.modo,
+      justificado: esJustificado,
     });
     if (!res.ok && res.error === 'Accion no valida') {
       return { ok: false, unsupportedAction: true, error: res.error };
     }
     if (res.ok) {
       resetLocalTeamLock(params.grupo, params.equipo);
-      if (typeof res.penalizacionPts === 'number') {
+      if (params.modo === 'probando') {
+        setLocalTeamPenalty(params.grupo, params.equipo, 0);
+      } else if (typeof res.penalizacionPts === 'number') {
         setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
-      } else if (!params.justificado) {
+      } else if (params.modo === 'injustificado') {
         addLocalTeamPenalty(params.grupo, params.equipo, 2);
       }
     }
-    return res;
+    return {
+      ...res,
+      modo: res.modo || params.modo,
+    };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al reiniciar el avance del equipo.',
+      error: err instanceof Error ? err.message : 'Error de red al reiniciar/eliminar el registro del equipo.',
     };
   }
 }
