@@ -145,6 +145,12 @@ interface TeacherPanelProps {
     penalizacionPts?: number;
     error?: string;
   }>;
+  onClearAllRecords?: () => Promise<{
+    ok: boolean;
+    serverVersion?: string;
+    unsupportedAction?: boolean;
+    error?: string;
+  }>;
   onEnterTestPreview?: (grupo: string, equipo: string) => void;
   onGradeFinalProject: (
     proyectoId: string,
@@ -392,6 +398,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   onGradeSubmission,
   onModerateQuizAttempt,
   onResetTeamProgress,
+  onClearAllRecords,
   onEnterTestPreview,
   onGradeFinalProject,
   onSyncFromSheets,
@@ -524,6 +531,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [loadingServerState, setLoadingServerState] = useState(false);
   const [togglingServer, setTogglingServer] = useState(false);
   const [confirmDisconnectServer, setConfirmDisconnectServer] = useState(false);
+  const [confirmClearAllRecords, setConfirmClearAllRecords] = useState(false);
+  const [clearingAllRecords, setClearingAllRecords] = useState(false);
   const [teacherBtnVisible, setTeacherBtnVisible] = useState<boolean>(() =>
     getLocalTeacherButtonVisible()
   );
@@ -1101,7 +1110,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         setPatternErrors((prev) => ({
           ...prev,
           [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.7 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.8 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
             : remote.error || 'No se pudo leer el archivo desde Google Drive.',
         }));
         return;
@@ -1158,7 +1167,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       } else {
         setErrorMsg(
           res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.7 en Apps Script para sincronizar la entrega.'
+            'Guardado localmente. Actualiza Code.gs v2.8 en Apps Script para sincronizar la entrega.'
         );
       }
     } catch {
@@ -1673,8 +1682,86 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Actualizar tabla</span>
               </button>
+              {onClearAllRecords && !confirmClearAllRecords && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearFeedback();
+                    setConfirmClearAllRecords(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 shrink-0"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Borrar todos los registros</span>
+                </button>
+              )}
             </div>
           </div>
+
+          {onClearAllRecords && confirmClearAllRecords && (
+            <div className="rounded-xl border-2 border-red-300 bg-red-50/90 p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-red-900">
+                    ¿Ya terminaste de calificar? Confirmar borrado total de registros
+                  </p>
+                  <p className="text-xs text-red-800 leading-relaxed">
+                    Esta acción eliminará todos los equipos registrados, entregas de tareas y quizzes, proyectos finales (a la papelera de Drive) y mensajes estudiantiles del foro, tanto aquí como en Google Sheets, dejando el aula limpia.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={clearingAllRecords}
+                  onClick={() => setConfirmClearAllRecords(false)}
+                  className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar / Retornar
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingAllRecords}
+                  onClick={async () => {
+                    clearFeedback();
+                    setClearingAllRecords(true);
+                    const res = await onClearAllRecords();
+                    setClearingAllRecords(false);
+                    setConfirmClearAllRecords(false);
+                    setLocalPenaltyVersion((v) => v + 1);
+                    if (res.serverVersion) {
+                      setServerCodeVersion(res.serverVersion);
+                    } else if (res.ok) {
+                      setServerCodeVersion('anterior');
+                    }
+                    if (res.ok) {
+                      setStatusMsg(
+                        'Todos los registros (equipos, tareas, quizzes, proyectos y foro estudiantil) fueron borrados limpiamente en la app y en Google Sheets.'
+                      );
+                    } else if (res.unsupportedAction) {
+                      setErrorMsg(
+                        'Registros limpiados en este dispositivo, pero tu enlace /exec todavía tiene un Code.gs anterior sin borrado masivo. Publica Code.gs v2.8 en script.google.com usando Editar → Nueva versión.'
+                      );
+                    } else {
+                      setErrorMsg(
+                        res.error ||
+                          'Registros limpiados localmente. Actualiza Code.gs v2.8 en Apps Script para borrarlos también en Google Sheets.'
+                      );
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {clearingAllRecords ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Confirmar borrado total</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {onEnterTestPreview && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/60 px-4 py-3">
@@ -1737,12 +1824,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           )}
 
-          {serverCodeVersion && serverCodeVersion !== 'v2.7' && (
+          {serverCodeVersion && serverCodeVersion !== 'v2.8' && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                 <span>
-                  Tu enlace <code>/exec</code> de Apps Script todavía responde con un <strong>Code.gs anterior</strong> ({serverCodeVersion}, no v2.7). Para que <strong>Probando</strong> borre todos los registros en Sheets por ID exacto, pega <strong>Code.gs v2.7</strong> en <code>script.google.com</code> usando <em>Implementar → Gestionar implementaciones → Editar → Nueva versión</em>.
+                  Tu enlace <code>/exec</code> de Apps Script todavía responde con un <strong>Code.gs anterior</strong> ({serverCodeVersion}, no v2.8). Para que <strong>Probando</strong> y <strong>Borrar todos los registros</strong> limpien Sheets al instante, pega <strong>Code.gs v2.8</strong> en <code>script.google.com</code> usando <em>Implementar → Gestionar implementaciones → Editar → Nueva versión</em>.
                 </span>
               </div>
               <button
@@ -1848,7 +1935,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             );
                           } else if (res.ok && modo === 'probando' && res.modo !== 'probando') {
                             setErrorMsg(
-                              `Tu enlace de Apps Script todavía respondió con una versión anterior de Code.gs (no v2.7). En script.google.com asegúrate de usar Implementar → Gestionar implementaciones → Editar → Nueva versión con Code.gs v2.7 (no "Nueva implementación", que cambia la URL).`
+                              `Tu enlace de Apps Script todavía respondió con una versión anterior de Code.gs (no v2.8). En script.google.com asegúrate de usar Implementar → Gestionar implementaciones → Editar → Nueva versión con Code.gs v2.8 (no "Nueva implementación", que cambia la URL).`
                             );
                           } else {
                             const modeLabel =
@@ -1859,7 +1946,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 : 'Injustificado: -2 pts';
                             setErrorMsg(
                               res.error ||
-                                `Limpieza local aplicada (${modeLabel}). Publica Code.gs v2.7 en Apps Script para sincronizarlo con Sheets.`
+                                `Limpieza local aplicada (${modeLabel}). Publica Code.gs v2.8 en Apps Script para sincronizarlo con Sheets.`
                             );
                           }
                         };
@@ -5097,7 +5184,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.7</strong> que está abajo.
+                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.8</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5163,7 +5250,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       } else {
                         setErrorMsg(
                           res.error ||
-                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.7 en Apps Script.'
+                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.8 en Apps Script.'
                         );
                       }
                     }}
@@ -5258,7 +5345,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   } else {
                     setErrorMsg(
                       res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.7.'
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.8.'
                     );
                   }
                 }}
@@ -5429,7 +5516,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.7</strong> que está abajo.
+                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.8</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5483,7 +5570,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.7 en Apps Script para aplicarla en el servidor.`
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.8 en Apps Script para aplicarla en el servidor.`
                   );
                 } else {
                   setErrorMsg(
@@ -5637,7 +5724,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.7)
+                  Código Apps Script blindado (Code.gs v2.8)
                 </h3>
                 <p className="text-xs text-slate-500">
                   Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), botón Eliminar/Reiniciar ultrarrápido con modos <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> y <strong>Probando</strong> (borrado limpio en lote), destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.

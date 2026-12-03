@@ -42,6 +42,8 @@ import {
 import {
   addLocalTeamPenalty,
   clearAllLocalTeamLocks,
+  clearAllLocalTeamPenalties,
+  clearAllRecordsInSheets,
   deleteForumPostFromSheets,
   fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
@@ -1511,6 +1513,36 @@ export default function App() {
     return res;
   };
 
+  const handleClearAllRecords = async () => {
+    const res = await clearAllRecordsInSheets({
+      rol: user.rol,
+      token: user.token,
+    });
+    clearAllLocalTeamLocks();
+    clearAllLocalTeamPenalties();
+    setTeamRegistry([]);
+    setSubmissions([]);
+    setQuizAttempts({});
+    setFinalProjects([]);
+
+    const studentPostIds = forumPosts
+      .filter((fp) => fp.rol !== 'profesor')
+      .map((fp) => fp.id);
+    const initialStudentIds = INITIAL_FORUM_POSTS
+      .filter((fp) => fp.rol !== 'profesor')
+      .map((fp) => fp.id);
+    const toMarkDeleted = Array.from(
+      new Set([...deletedForumRef.current, ...studentPostIds, ...initialStudentIds])
+    );
+    deletedForumRef.current = toMarkDeleted;
+    setDeletedForumIds(toMarkDeleted);
+    setForumPosts((prev) => prev.filter((fp) => fp.rol === 'profesor'));
+
+    setPendingSyncQueue([]);
+    pendingSyncRef.current = [];
+    return res;
+  };
+
   const handleEnterProfessorTestPreview = (grupo: string, equipo: string) => {
     if (user.rol !== 'profesor') return;
     try {
@@ -2761,6 +2793,7 @@ export default function App() {
             onGradeSubmission={handleGradeSubmission}
             onModerateQuizAttempt={handleModerateQuizAttempt}
             onResetTeamProgress={handleResetTeamProgress}
+            onClearAllRecords={handleClearAllRecords}
             onEnterTestPreview={handleEnterProfessorTestPreview}
             onGradeFinalProject={handleGradeFinalProject}
             onSyncFromSheets={syncFromSheets}

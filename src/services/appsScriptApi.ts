@@ -634,7 +634,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.7 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.8 e implementa una nueva versión.',
   };
 }
 
@@ -1617,10 +1617,64 @@ export async function resetTeamProgressInSheets(params: {
     return {
       ok: false,
       error: isAbort
-        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.7 (que es instantáneo) en script.google.com y publica una Nueva versión.'
+        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.8 (que es instantáneo) en script.google.com y publica una Nueva versión.'
         : err instanceof Error
         ? err.message
         : 'Error de red al reiniciar/eliminar el registro del equipo.',
+    };
+  }
+}
+
+export async function clearAllRecordsInSheets(params: {
+  rol: UserRole;
+  token?: string;
+}): Promise<{
+  ok: boolean;
+  serverVersion?: string;
+  serverEpoch?: string;
+  unsupportedAction?: boolean;
+  error?: string;
+}> {
+  if (!params.token) {
+    return {
+      ok: false,
+      error:
+        'Tu sesión docente actual no tiene token del servidor. Cierra sesión y vuelve a entrar como profesor para borrar todos los registros en Google Sheets.',
+    };
+  }
+  try {
+    const res = await callAppsScript<{
+      ok: boolean;
+      serverVersion?: string;
+      serverEpoch?: string;
+      error?: string;
+    }>(
+      {
+        accion: 'limpiarTodosRegistros',
+        rol: params.rol,
+        token: params.token,
+      },
+      20000
+    );
+    if (!res.ok && res.error === 'Accion no valida') {
+      return { ok: false, unsupportedAction: true, error: res.error };
+    }
+    if (res.ok) {
+      clearAllLocalTeamLocks();
+      if (res.serverEpoch) {
+        setLocalServerEpoch(res.serverEpoch);
+      }
+    }
+    return res;
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      error: isAbort
+        ? 'El servidor tardó más de 20 s en responder. Actualiza Code.gs v2.8 en script.google.com y publica una Nueva versión.'
+        : err instanceof Error
+        ? err.message
+        : 'Error de red al borrar todos los registros.',
     };
   }
 }

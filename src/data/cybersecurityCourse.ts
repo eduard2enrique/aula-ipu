@@ -10,7 +10,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.18';
+export const APP_VERSION = 'v1.19';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -1873,8 +1873,8 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
 ];
 
 export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.7)
- * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar exacto por ID y grupo/equipo (Justificado, Injustificado -2 pts, Probando)
+ * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.8)
+ * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar por ID + Limpieza total post-calificación
  * Prof. Eduardo Sanamé Durán
  *************************************************/
 
@@ -1953,6 +1953,7 @@ function responderParametros(p) {
         case 'getEquiposRegistro':       r = getEquiposRegistro(p); break;
         case 'reiniciarAvanceEquipo':    r = reiniciarAvanceEquipo(p); break;
         case 'quitarPenalizacionEquipo': r = quitarPenalizacionEquipo(p); break;
+        case 'limpiarTodosRegistros':    r = limpiarTodosRegistros(p); break;
         case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
         case 'getProyectosFinales':      r = getProyectosFinales(p); break;
         case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
@@ -2009,7 +2010,7 @@ function getServidorEstado() {
   const cfg = getConfigSubidas();
   return {
     ok: true,
-    serverVersion: 'v2.7',
+    serverVersion: 'v2.8',
     servidorActivo: isServidorActivo(),
     botonProfesorVisible: isBotonProfesorVisible(),
     serverEpoch: getServerEpoch(),
@@ -2654,7 +2655,7 @@ function reescribirFilasConservadas(h, cab, filasConservadas) {
 
 function reiniciarAvanceEquipo(p) {
   if (!esProfesorAutorizado(p)) {
-    return { ok: false, serverVersion: 'v2.7', error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
+    return { ok: false, serverVersion: 'v2.8', error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
   }
   const norm = function (s) {
     return String(s || '')
@@ -2686,7 +2687,7 @@ function reiniciarAvanceEquipo(p) {
   const grupo = String(p.grupo || '').trim();
   const equipo = String(p.equipo || '').trim();
   if ((!grupo || !equipo) && !hasExplicitIds) {
-    return { ok: false, serverVersion: 'v2.7', error: 'Indica grupo y equipo.' };
+    return { ok: false, serverVersion: 'v2.8', error: 'Indica grupo y equipo.' };
   }
   const rawModo = String(p.modo || '').trim().toLowerCase();
   const esProbando = rawModo === 'probando';
@@ -2952,7 +2953,7 @@ function reiniciarAvanceEquipo(p) {
   SpreadsheetApp.flush();
   return {
     ok: true,
-    serverVersion: 'v2.7',
+    serverVersion: 'v2.8',
     entregasEliminadas: entregasEliminadas,
     modo: modoFinal,
     justificado: esJustificado,
@@ -2982,7 +2983,106 @@ function quitarPenalizacionEquipo(p) {
       }
     }
   }
-  return { ok: true, serverVersion: 'v2.7', penalizacionPts: 0 };
+  return { ok: true, serverVersion: 'v2.8', penalizacionPts: 0 };
+}
+
+function limpiarTodosRegistros(p) {
+  if (!esProfesorAutorizado(p)) {
+    return { ok: false, serverVersion: 'v2.8', error: 'Solo el profesor autenticado puede borrar todos los registros.' };
+  }
+
+  let eqBorrados = 0;
+  let entBorradas = 0;
+  let notasBorradas = 0;
+  let foroBorrados = 0;
+  let projBorrados = 0;
+
+  const hEq = asegurarPestanaEquipos();
+  const valEq = hEq.getDataRange().getValues();
+  if (valEq.length > 1) {
+    eqBorrados = valEq.length - 1;
+    reescribirFilasConservadas(hEq, valEq[0], []);
+  }
+
+  const hEnt = ss().getSheetByName('entregas');
+  if (hEnt) {
+    const valEnt = hEnt.getDataRange().getValues();
+    if (valEnt.length > 1) {
+      entBorradas = valEnt.length - 1;
+      reescribirFilasConservadas(hEnt, valEnt[0], []);
+    }
+  }
+
+  const hNot = ss().getSheetByName('notas');
+  if (hNot) {
+    const valNot = hNot.getDataRange().getValues();
+    if (valNot.length > 1) {
+      notasBorradas = valNot.length - 1;
+      reescribirFilasConservadas(hNot, valNot[0], []);
+    }
+  }
+
+  const hForo = ss().getSheetByName('foro');
+  if (hForo) {
+    const valForo = hForo.getDataRange().getValues();
+    if (valForo.length > 1) {
+      const cabForo = valForo[0];
+      const idxRol = cabForo.indexOf('rol');
+      const keptForo = [];
+      for (let i = 1; i < valForo.length; i++) {
+        const rolRow = idxRol >= 0 ? String(valForo[i][idxRol] || '').trim().toLowerCase() : '';
+        if (rolRow === 'profesor') {
+          keptForo.push(valForo[i]);
+        } else {
+          foroBorrados++;
+        }
+      }
+      if (foroBorrados > 0) {
+        reescribirFilasConservadas(hForo, cabForo, keptForo);
+      }
+    }
+  }
+
+  const hProj = ss().getSheetByName('proyectos_finales');
+  if (hProj) {
+    const valProj = hProj.getDataRange().getValues();
+    if (valProj.length > 1) {
+      const cabProj = valProj[0];
+      const idxFileId = cabProj.indexOf('archivo_id');
+      projBorrados = valProj.length - 1;
+      if (idxFileId >= 0) {
+        for (let i = 1; i < valProj.length; i++) {
+          const fileId = String(valProj[i][idxFileId] || '');
+          if (fileId) {
+            try {
+              const archivo = DriveApp.getFileById(fileId);
+              if (esArchivoDeCarpetaProyectos(archivo)) {
+                archivo.setTrashed(true);
+              }
+            } catch (err) {
+              // Ignorar si ya fue eliminado en Drive
+            }
+          }
+        }
+      }
+      reescribirFilasConservadas(hProj, cabProj, []);
+    }
+  }
+
+  const nuevoEpoch = rotarSecretosEstudiantes();
+  SpreadsheetApp.flush();
+  return {
+    ok: true,
+    serverVersion: 'v2.8',
+    serverEpoch: nuevoEpoch,
+    limpiados: {
+      equipos: eqBorrados,
+      entregas: entBorradas,
+      notas: notasBorradas,
+      foro: foroBorrados,
+      proyectos: projBorrados
+    }
+  };
 }
 
 /* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
