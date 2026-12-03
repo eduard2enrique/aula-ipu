@@ -35,6 +35,13 @@ export interface TeamSessionRecord {
 
 export type TeamResetMode = 'justificado' | 'injustificado' | 'probando';
 
+export interface TeamResetRecordIds {
+  registryIds?: string[];
+  submissionIds?: string[];
+  forumIds?: string[];
+  projectIds?: string[];
+}
+
 export interface QuizQuestion {
   id: string;
   pregunta: string;

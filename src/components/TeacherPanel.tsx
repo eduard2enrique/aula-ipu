@@ -91,6 +91,7 @@ import type {
   QuizQuestion,
   Submission,
   TeamResetMode,
+  TeamResetRecordIds,
   TeamSessionRecord,
   UploadControlConfig,
   UserSession,
@@ -133,7 +134,8 @@ interface TeacherPanelProps {
   onResetTeamProgress?: (
     grupo: string,
     equipo: string,
-    modo: TeamResetMode
+    modo: TeamResetMode,
+    recordIds?: TeamResetRecordIds
   ) => Promise<{
     ok: boolean;
     serverVersion?: string;
@@ -735,6 +737,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
       forumCount: number;
       project?: FinalProjectSubmission;
+      registryIds: Set<string>;
+      submissionIds: Set<string>;
+      forumIds: Set<string>;
+      projectIds: Set<string>;
     }
 
     const map = new Map<string, TeamEntry>();
@@ -750,6 +756,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           tasksMap: new Map(),
           quizzesMap: new Map(),
           forumCount: 0,
+          registryIds: new Set(),
+          submissionIds: new Set(),
+          forumIds: new Set(),
+          projectIds: new Set(),
         };
         map.set(key, cur);
       }
@@ -761,6 +771,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const resolvedGrupo = grupo === 'Sin grupo' ? tr.grupo : grupo;
       const resolvedEquipo = equipo === 'Sin equipo' ? tr.equipo : equipo;
       const entry = ensureEntry(resolvedGrupo, resolvedEquipo);
+      if (tr.id) entry.registryIds.add(String(tr.id));
       if (tr.jefeEquipo) entry.responsable = tr.jefeEquipo;
       if (tr.integrantes) entry.integrantes = tr.integrantes;
       if (tr.totalIntegrantes) entry.totalIntegrantes = tr.totalIntegrantes;
@@ -781,6 +792,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       const { grupo, equipo } = parseGroupTeam(s.estudiante_nombre);
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
       const entry = ensureEntry(grupo, equipo);
+      if (s.id) entry.submissionIds.add(String(s.id));
       const taskKey = String(s.tarea_id);
       if (!entry.tasksMap.has(taskKey)) {
         entry.tasksMap.set(taskKey, s);
@@ -791,10 +803,20 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       }
     });
 
+    submissions
+      .filter((s) => String(s.tarea_id).startsWith('quiz-'))
+      .forEach((s) => {
+        const { grupo, equipo } = parseGroupTeam(s.estudiante_nombre);
+        if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
+        const entry = ensureEntry(grupo, equipo);
+        if (s.id) entry.submissionIds.add(String(s.id));
+      });
+
     remoteQuizSubmissions.forEach((q) => {
       const { grupo, equipo } = parseGroupTeam(q.studentLabel);
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
       const entry = ensureEntry(grupo, equipo);
+      if (q.submissionId) entry.submissionIds.add(String(q.submissionId));
       entry.quizzesMap.set(q.lessonId, q);
       if (q.responsable && !entry.responsable) {
         entry.responsable = q.responsable;
@@ -806,8 +828,15 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
     forumPosts.forEach((fp) => {
       const { grupo, equipo } = parseGroupTeam(fp.autor);
-      if (grupo === 'Sin grupo' || equipo === 'Sin equipo') return;
+      if (grupo === 'Sin grupo') return;
+      const key = `${grupo.toLowerCase()}::${equipo.toLowerCase()}`;
+      if (equipo === 'Sin equipo') {
+        const existing = map.get(key);
+        if (existing && fp.id) existing.forumIds.add(String(fp.id));
+        return;
+      }
       const entry = ensureEntry(grupo, equipo);
+      if (fp.id) entry.forumIds.add(String(fp.id));
       entry.forumCount += 1;
     });
 
@@ -817,6 +846,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         grupo === 'Sin grupo' ? fp.grupo : grupo,
         equipo === 'Sin equipo' ? fp.equipo : equipo
       );
+      if (fp.id) entry.projectIds.add(String(fp.id));
       entry.project = fp;
       if (fp.subido_por && !entry.responsable) {
         entry.responsable = fp.subido_por;
@@ -898,6 +928,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
         return {
           ...entry,
+          registryIds: Array.from(entry.registryIds),
+          submissionIds: Array.from(entry.submissionIds),
+          forumIds: Array.from(entry.forumIds),
+          projectIds: Array.from(entry.projectIds),
           memberCount,
           forumTotal: totalForumMsgs,
           tasksCount,
@@ -922,6 +956,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       });
   }, [
     teamRegistry,
+    submissions,
     taskSubmissions,
     remoteQuizSubmissions,
     forumPosts,
@@ -1066,7 +1101,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         setPatternErrors((prev) => ({
           ...prev,
           [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.6 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
+            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.7 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
             : remote.error || 'No se pudo leer el archivo desde Google Drive.',
         }));
         return;
@@ -1123,7 +1158,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       } else {
         setErrorMsg(
           res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.6 en Apps Script para sincronizar la entrega.'
+            'Guardado localmente. Actualiza Code.gs v2.7 en Apps Script para sincronizar la entrega.'
         );
       }
     } catch {
@@ -1702,12 +1737,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           )}
 
-          {serverCodeVersion && serverCodeVersion !== 'v2.6' && (
+          {serverCodeVersion && serverCodeVersion !== 'v2.7' && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                 <span>
-                  Tu enlace <code>/exec</code> de Apps Script todavía responde con un <strong>Code.gs anterior</strong> (no v2.6). Para que <strong>Probando</strong> sea rápido y borre en Sheets, pega <strong>Code.gs v2.6</strong> en <code>script.google.com</code> usando <em>Implementar → Gestionar implementaciones → Editar → Nueva versión</em>.
+                  Tu enlace <code>/exec</code> de Apps Script todavía responde con un <strong>Code.gs anterior</strong> ({serverCodeVersion}, no v2.7). Para que <strong>Probando</strong> borre todos los registros en Sheets por ID exacto, pega <strong>Code.gs v2.7</strong> en <code>script.google.com</code> usando <em>Implementar → Gestionar implementaciones → Editar → Nueva versión</em>.
                 </span>
               </div>
               <button
@@ -1740,6 +1775,24 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     {teamScoreboard.length} equipo(s)
                   </span>
                 </div>
+                {(statusMsg || errorMsg) && (
+                  <div
+                    className={`border-b px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+                      errorMsg
+                        ? 'border-red-200 bg-red-50 text-red-800'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    <span>{errorMsg || statusMsg}</span>
+                    <button
+                      type="button"
+                      onClick={clearFeedback}
+                      className="shrink-0 text-[11px] font-semibold underline opacity-80 hover:opacity-100"
+                    >
+                      Ocultar
+                    </button>
+                  </div>
+                )}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
@@ -1769,7 +1822,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           const res = await onResetTeamProgress(
                             team.grupo,
                             team.equipo,
-                            modo
+                            modo,
+                            {
+                              registryIds: team.registryIds,
+                              submissionIds: team.submissionIds,
+                              forumIds: team.forumIds,
+                              projectIds: team.projectIds,
+                            }
                           );
                           setResettingTeamKey(null);
                           setConfirmResetTeamKey(null);
@@ -1789,7 +1848,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             );
                           } else if (res.ok && modo === 'probando' && res.modo !== 'probando') {
                             setErrorMsg(
-                              `Tu enlace de Apps Script todavía respondió con una versión anterior de Code.gs (no v2.6). En script.google.com asegúrate de usar Implementar → Gestionar implementaciones → Editar → Nueva versión con Code.gs v2.6 (no "Nueva implementación", que cambia la URL).`
+                              `Tu enlace de Apps Script todavía respondió con una versión anterior de Code.gs (no v2.7). En script.google.com asegúrate de usar Implementar → Gestionar implementaciones → Editar → Nueva versión con Code.gs v2.7 (no "Nueva implementación", que cambia la URL).`
                             );
                           } else {
                             const modeLabel =
@@ -1800,7 +1859,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 : 'Injustificado: -2 pts';
                             setErrorMsg(
                               res.error ||
-                                `Limpieza local aplicada (${modeLabel}). Publica Code.gs v2.6 en Apps Script para sincronizarlo con Sheets.`
+                                `Limpieza local aplicada (${modeLabel}). Publica Code.gs v2.7 en Apps Script para sincronizarlo con Sheets.`
                             );
                           }
                         };
@@ -1898,54 +1957,58 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                   : 'Subido'
                                 : '—'}
                             </td>
-                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                            <td className={`px-3 py-2.5 text-right ${isConfirmingReset ? 'min-w-[270px]' : 'whitespace-nowrap'}`}>
                               {onResetTeamProgress &&
                                 (isConfirmingReset ? (
-                                  <div className="inline-flex flex-wrap items-center justify-end gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isResetting}
-                                      onClick={() => void triggerReset('justificado')}
-                                      title="Reiniciar registro por reclamo válido sin penalización (0 pts)"
-                                      className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-                                    >
-                                      {isResetting ? '...' : 'Justificado (0)'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isResetting}
-                                      onClick={() => void triggerReset('injustificado')}
-                                      title="Reiniciar por error o trampa injustificada con -2 puntos"
-                                      className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                                    >
-                                      {isResetting ? '...' : 'Injustif. (-2)'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isResetting}
-                                      onClick={() => void triggerReset('probando')}
-                                      title="Eliminar registro, entregas y foro de prueba sin historial ni penalización"
-                                      className="rounded border border-indigo-300 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
-                                    >
-                                      {isResetting ? '...' : 'Probando'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isResetting}
-                                      onClick={() => setConfirmResetTeamKey(null)}
-                                      title="Retornar sin pérdidas ni cambios"
-                                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                                    >
-                                      Retornar
-                                    </button>
+                                  <div className="inline-flex flex-col items-end rounded-lg border border-slate-200 bg-slate-50/90 p-2.5">
+                                    <div className="flex flex-wrap items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        disabled={isResetting}
+                                        onClick={() => void triggerReset('justificado')}
+                                        title="Reiniciar registro por reclamo válido sin penalización (0 pts)"
+                                        className="min-h-[36px] rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        {isResetting ? '...' : 'Justificado (0)'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isResetting}
+                                        onClick={() => void triggerReset('injustificado')}
+                                        title="Reiniciar por error o trampa injustificada con -2 puntos"
+                                        className="min-h-[36px] rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        {isResetting ? '...' : 'Injustif. (-2)'}
+                                      </button>
+                                    </div>
+                                    <div className="mt-2.5 flex w-full flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-2.5">
+                                      <button
+                                        type="button"
+                                        disabled={isResetting}
+                                        onClick={() => void triggerReset('probando')}
+                                        title="Eliminar registro, entregas y foro de prueba sin historial ni penalización"
+                                        className="min-h-[36px] rounded-md border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        {isResetting ? '...' : 'Probando'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isResetting}
+                                        onClick={() => setConfirmResetTeamKey(null)}
+                                        title="Retornar sin pérdidas ni cambios"
+                                        className="min-h-[36px] rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                                      >
+                                        Retornar
+                                      </button>
+                                    </div>
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => setConfirmResetTeamKey(team.key)}
-                                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
                                   >
-                                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Eliminar</span>
                                   </button>
                                 ))}
@@ -5034,7 +5097,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.6</strong> que está abajo.
+                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.7</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5100,7 +5163,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       } else {
                         setErrorMsg(
                           res.error ||
-                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.6 en Apps Script.'
+                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.7 en Apps Script.'
                         );
                       }
                     }}
@@ -5195,7 +5258,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   } else {
                     setErrorMsg(
                       res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.6.'
+                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.7.'
                     );
                   }
                 }}
@@ -5366,7 +5429,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <span>
-                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.6</strong> que está abajo.
+                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.7</strong> que está abajo.
                 </span>
               </div>
             )}
@@ -5420,7 +5483,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.6 en Apps Script para aplicarla en el servidor.`
+                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.7 en Apps Script para aplicarla en el servidor.`
                   );
                 } else {
                   setErrorMsg(
@@ -5574,7 +5637,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.6)
+                  Código Apps Script blindado (Code.gs v2.7)
                 </h3>
                 <p className="text-xs text-slate-500">
                   Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), botón Eliminar/Reiniciar ultrarrápido con modos <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> y <strong>Probando</strong> (borrado limpio en lote), destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.

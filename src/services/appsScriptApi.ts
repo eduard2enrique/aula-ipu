@@ -14,6 +14,7 @@ import type {
   ProjectRubricCriterion,
   QuizQuestion,
   TeamResetMode,
+  TeamResetRecordIds,
   TeamSessionRecord,
   UploadControlConfig,
   UserRole,
@@ -633,7 +634,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     source: 'sheets',
     authNote: res.token
       ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.6 e implementa una nueva versión.',
+      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.7 e implementa una nueva versión.',
   };
 }
 
@@ -1527,6 +1528,7 @@ export async function resetTeamProgressInSheets(params: {
   grupo: string;
   equipo: string;
   modo: TeamResetMode;
+  recordIds?: TeamResetRecordIds;
 }): Promise<{
   ok: boolean;
   serverVersion?: string;
@@ -1545,8 +1547,46 @@ export async function resetTeamProgressInSheets(params: {
     };
   }
   const esJustificado = params.modo !== 'injustificado';
+  const toCsv = (ids?: string[], stripRemotePrefix = false) => {
+    if (!ids || ids.length === 0) return '';
+    return Array.from(
+      new Set(
+        ids
+          .map((x) => {
+            const trimmed = String(x || '').trim();
+            return stripRemotePrefix ? trimmed.replace(/^remote-/, '') : trimmed;
+          })
+          .filter(Boolean)
+      )
+    ).join(',');
+  };
+  const regCsv = toCsv(params.recordIds?.registryIds);
+  const subCsv = toCsv(params.recordIds?.submissionIds);
+  const forumCsv = toCsv(params.recordIds?.forumIds, true);
+  const projCsv = toCsv(params.recordIds?.projectIds);
+
+  const payload: Record<string, string | number | undefined> = {
+    accion: 'reiniciarAvanceEquipo',
+    rol: params.rol,
+    token: params.token,
+    grupo: params.grupo,
+    equipo: params.equipo,
+    modo: params.modo,
+    justificado: esJustificado ? 'true' : 'false',
+    ...(regCsv ? { registryIds: regCsv } : {}),
+    ...(subCsv ? { submissionIds: subCsv } : {}),
+    ...(forumCsv ? { forumIds: forumCsv } : {}),
+    ...(projCsv ? { projectIds: projCsv } : {}),
+  };
+
+  const queryCheck = new URLSearchParams();
+  Object.entries(payload).forEach(([k, v]) => {
+    if (v !== undefined) queryCheck.set(k, String(v));
+  });
+  const usePostFallback = queryCheck.toString().length > 1400;
+
   try {
-    const res = await callAppsScript<{
+    type ResetResp = {
       ok: boolean;
       serverVersion?: string;
       entregasEliminadas?: number;
@@ -1554,18 +1594,10 @@ export async function resetTeamProgressInSheets(params: {
       justificado?: boolean;
       penalizacionPts?: number;
       error?: string;
-    }>(
-      {
-        accion: 'reiniciarAvanceEquipo',
-        rol: params.rol,
-        token: params.token,
-        grupo: params.grupo,
-        equipo: params.equipo,
-        modo: params.modo,
-        justificado: esJustificado ? 'true' : 'false',
-      },
-      15000
-    );
+    };
+    const res = usePostFallback
+      ? await callAppsScriptPost<ResetResp>(payload, 18000)
+      : await callAppsScript<ResetResp>(payload, 15000);
     if (!res.ok && res.error === 'Accion no valida') {
       return { ok: false, unsupportedAction: true, error: res.error };
     }
@@ -1585,7 +1617,7 @@ export async function resetTeamProgressInSheets(params: {
     return {
       ok: false,
       error: isAbort
-        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.6 (que es instantáneo) en script.google.com y publica una Nueva versión.'
+        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.7 (que es instantáneo) en script.google.com y publica una Nueva versión.'
         : err instanceof Error
         ? err.message
         : 'Error de red al reiniciar/eliminar el registro del equipo.',

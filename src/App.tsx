@@ -72,6 +72,7 @@ import type {
   QuizQuestion,
   Submission,
   TeamResetMode,
+  TeamResetRecordIds,
   TeamSessionRecord,
   UploadControlConfig,
   UserSession,
@@ -1324,7 +1325,8 @@ export default function App() {
   const handleResetTeamProgress = async (
     grupo: string,
     equipo: string,
-    modo: TeamResetMode
+    modo: TeamResetMode,
+    recordIds?: TeamResetRecordIds
   ) => {
     const res = await resetTeamProgressInSheets({
       rol: user.rol,
@@ -1332,6 +1334,7 @@ export default function App() {
       grupo,
       equipo,
       modo,
+      recordIds,
     });
     resetLocalTeamLock(grupo, equipo);
     if (modo === 'probando') {
@@ -1342,15 +1345,28 @@ export default function App() {
       addLocalTeamPenalty(grupo, equipo, 2);
     }
 
+    const regIdSet = new Set((recordIds?.registryIds || []).map((id) => String(id).trim()).filter(Boolean));
+    const subIdSet = new Set((recordIds?.submissionIds || []).map((id) => String(id).trim()).filter(Boolean));
+    const forumIdSet = new Set<string>();
+    (recordIds?.forumIds || []).forEach((id) => {
+      const clean = String(id).trim();
+      if (!clean) return;
+      forumIdSet.add(clean);
+      forumIdSet.add(clean.replace(/^remote-/, ''));
+      if (!clean.startsWith('remote-')) forumIdSet.add(`remote-${clean}`);
+    });
+    const projIdSet = new Set((recordIds?.projectIds || []).map((id) => String(id).trim()).filter(Boolean));
+
     const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
     const grupoCompact = compact(grupo);
     const equipoCompact = compact(equipo);
-    const isSinEquipo = equipoCompact === 'sinequipo';
+    const isSinGrupo = !grupoCompact || grupoCompact === 'singrupo';
+    const isSinEquipo = !equipoCompact || equipoCompact === 'sinequipo';
     const etiquetaCompact = compact(`${grupo}·${equipo}`);
     const etiquetaAltCompact = compact(`${grupo}${equipo}`);
     const matchesTeamLabel = (rawText: string) => {
       const txt = compact(rawText);
-      if (!txt) return false;
+      if (!txt || isSinGrupo) return false;
       if (isSinEquipo) {
         const idxG = txt.indexOf(grupoCompact);
         if (idxG < 0) return false;
@@ -1372,9 +1388,26 @@ export default function App() {
       }
       return false;
     };
+    const matchesGroupTeamCols = (gVal: string, eVal: string) => {
+      if (isSinGrupo) return false;
+      if (compact(gVal) !== grupoCompact) return false;
+      const eN = compact(eVal);
+      if (eN === equipoCompact) return true;
+      if (isSinEquipo) return !eN || eN === 'sinequipo' || !/equipo[1-8]/.test(eN);
+      const idxE = eN.indexOf(equipoCompact);
+      if (idxE >= 0) {
+        const nextCh = eN.charAt(idxE + equipoCompact.length);
+        if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+      }
+      return false;
+    };
 
     const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
-    setSubmissions((prev) => prev.filter((s) => !matchesTeamLabel(s.estudiante_nombre)));
+    setSubmissions((prev) =>
+      prev.filter(
+        (s) => !subIdSet.has(String(s.id).trim()) && !matchesTeamLabel(s.estudiante_nombre)
+      )
+    );
     setQuizAttempts((prev) => {
       const next: Record<string, QuizAttempt> = {};
       const prefix = `${teamLabelLower}::`;
@@ -1387,23 +1420,31 @@ export default function App() {
       return next;
     });
     if (modo === 'probando') {
-      const removedPostIds = forumPosts
-        .filter((fp) => matchesTeamLabel(fp.autor || ''))
-        .map((fp) => fp.id);
+      const removedPostIds = Array.from(
+        new Set([
+          ...forumPosts
+            .filter((fp) => forumIdSet.has(fp.id) || matchesTeamLabel(fp.autor || ''))
+            .map((fp) => fp.id),
+          ...Array.from(forumIdSet),
+        ])
+      );
       if (removedPostIds.length > 0) {
         const mergedDeleted = Array.from(new Set([...deletedForumRef.current, ...removedPostIds]));
         deletedForumRef.current = mergedDeleted;
         setDeletedForumIds(mergedDeleted);
       }
-      setForumPosts((prev) => prev.filter((fp) => !matchesTeamLabel(fp.autor || '')));
+      setForumPosts((prev) =>
+        prev.filter((fp) => !forumIdSet.has(fp.id) && !matchesTeamLabel(fp.autor || ''))
+      );
       setFinalProjects((prev) =>
         prev.filter(
-          (fp) => !(compact(fp.grupo) === grupoCompact && compact(fp.equipo) === equipoCompact)
+          (fp) => !projIdSet.has(String(fp.id).trim()) && !matchesGroupTeamCols(fp.grupo, fp.equipo)
         )
       );
       setTeamRegistry((prev) =>
         prev.filter(
-          (row) => !(compact(row.grupo) === grupoCompact && compact(row.equipo) === equipoCompact)
+          (row) =>
+            !regIdSet.has(String(row.id).trim()) && !matchesGroupTeamCols(row.grupo, row.equipo)
         )
       );
     } else {
@@ -1413,14 +1454,10 @@ export default function App() {
           : modo === 'injustificado'
           ? getLocalTeamPenalty(grupo, equipo)
           : undefined;
-      setTeamRegistry((prev) => {
-        const idxFound = prev.findIndex(
-          (row) => compact(row.grupo) === grupoCompact && compact(row.equipo) === equipoCompact
-        );
-        if (idxFound < 0) return prev;
-        return prev
-          .map((row, idx) =>
-            idx !== idxFound
+      setTeamRegistry((prev) =>
+        prev
+          .map((row) =>
+            !regIdSet.has(String(row.id).trim()) && !matchesGroupTeamCols(row.grupo, row.equipo)
               ? row
               : {
                   ...row,
@@ -1435,11 +1472,26 @@ export default function App() {
           .filter(
             (row) =>
               Boolean(row.jefeEquipo?.trim()) || (Number(row.penalizacionPts) || 0) > 0
-          );
-      });
+          )
+      );
     }
     setPendingSyncQueue((prev) => {
       const next = prev.filter((item) => {
+        if (
+          item.kind === 'teamSession' &&
+          matchesGroupTeamCols(
+            String(item.payload.grupo || ''),
+            String(item.payload.equipo || '')
+          )
+        ) {
+          return false;
+        }
+        if (
+          item.localRefId &&
+          subIdSet.has(String(item.localRefId).trim())
+        ) {
+          return false;
+        }
         if (matchesTeamLabel(String(item.payload.estudianteNombre || ''))) {
           return false;
         }
