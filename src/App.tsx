@@ -612,41 +612,39 @@ export default function App() {
 
       const details = await fetchCourseDetailsFromSheets('ciberseguridad-ipu');
       if (details) {
-        if (details.foro.length > 0) {
-          const deletedSet = new Set(deletedForumRef.current);
-          const remoteForoPosts: ForumPost[] = details.foro
-            .map((f) => {
-              const decoded = decodeForumReplyMessage(String(f.mensaje || ''));
-              return {
-                id: `remote-${f.id}`,
-                curso_id: f.curso_id,
-                autor: f.autor,
-                rol: f.rol,
-                fecha: f.fecha,
-                mensaje: decoded.mensaje,
-                ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
-              };
-            })
-            .filter((rp) => !deletedSet.has(rp.id));
-          setForumPosts((prevLocal) => {
-            const pendingForumMsgs = new Set(
-              pendingSyncRef.current
-                .filter(
-                  (item) =>
-                    item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
-                )
-                .map((item) => decodeForumReplyMessage(String(item.payload.mensaje || '')).mensaje)
-            );
-            const unsyncedForum = prevLocal.filter(
-              (lp) =>
-                !deletedSet.has(lp.id) &&
-                pendingForumMsgs.has(lp.mensaje) &&
-                !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
-            );
-            const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id));
-            return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
-          });
-        }
+        const deletedSet = new Set(deletedForumRef.current);
+        const remoteForoPosts: ForumPost[] = details.foro
+          .map((f) => {
+            const decoded = decodeForumReplyMessage(String(f.mensaje || ''));
+            return {
+              id: `remote-${f.id}`,
+              curso_id: f.curso_id,
+              autor: f.autor,
+              rol: f.rol,
+              fecha: f.fecha,
+              mensaje: decoded.mensaje,
+              ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
+            };
+          })
+          .filter((rp) => !deletedSet.has(rp.id));
+        setForumPosts((prevLocal) => {
+          const pendingForumMsgs = new Set(
+            pendingSyncRef.current
+              .filter(
+                (item) =>
+                  item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
+              )
+              .map((item) => decodeForumReplyMessage(String(item.payload.mensaje || '')).mensaje)
+          );
+          const unsyncedForum = prevLocal.filter(
+            (lp) =>
+              !deletedSet.has(lp.id) &&
+              pendingForumMsgs.has(lp.mensaje) &&
+              !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
+          );
+          const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id));
+          return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
+        });
         setRemotePdfs(details.pdfs);
         setRemoteLessons(details.lessons);
         setRemoteQuizzes(details.quizzesByLesson);
@@ -1343,54 +1341,67 @@ export default function App() {
     } else if (modo === 'injustificado' && !res.ok) {
       addLocalTeamPenalty(grupo, equipo, 2);
     }
-    const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
+
+    const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+    const grupoCompact = compact(grupo);
+    const equipoCompact = compact(equipo);
+    const etiquetaCompact = compact(`${grupo}·${equipo}`);
+    const etiquetaAltCompact = compact(`${grupo}${equipo}`);
     const matchesTeamLabel = (rawText: string) => {
-      const low = rawText.trim().toLowerCase();
-      if (low === teamLabelLower) return true;
-      const idx = low.indexOf(teamLabelLower);
-      if (idx < 0) return false;
-      const nextCh = low.charAt(idx + teamLabelLower.length);
-      return !nextCh || !/[0-9]/.test(nextCh);
+      const txt = compact(rawText);
+      if (!txt) return false;
+      for (const pat of [etiquetaCompact, etiquetaAltCompact]) {
+        const idx = txt.indexOf(pat);
+        if (idx >= 0) {
+          const nextCh = txt.charAt(idx + pat.length);
+          if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+        }
+      }
+      const idxE = txt.indexOf(equipoCompact);
+      if (txt.includes(grupoCompact) && idxE >= 0) {
+        const nextCh = txt.charAt(idxE + equipoCompact.length);
+        if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+      }
+      return false;
     };
 
-    setSubmissions((prev) =>
-      prev.filter((s) => s.estudiante_nombre.trim().toLowerCase() !== teamLabelLower)
-    );
+    const teamLabelLower = `${grupo.trim()} · ${equipo.trim()}`.toLowerCase();
+    setSubmissions((prev) => prev.filter((s) => !matchesTeamLabel(s.estudiante_nombre)));
     setQuizAttempts((prev) => {
       const next: Record<string, QuizAttempt> = {};
       const prefix = `${teamLabelLower}::`;
       Object.entries(prev).forEach(([k, v]) => {
-        if (!k.toLowerCase().startsWith(prefix)) {
+        const [kTeam] = k.split('::');
+        if (!k.toLowerCase().startsWith(prefix) && !matchesTeamLabel(kTeam || '')) {
           next[k] = v;
         }
       });
       return next;
     });
     if (modo === 'probando') {
-      const removedPostIds: string[] = [];
-      setForumPosts((prev) =>
-        prev.filter((fp) => {
-          const isMatch = matchesTeamLabel(fp.autor || '');
-          if (isMatch) removedPostIds.push(fp.id);
-          return !isMatch;
-        })
-      );
+      const removedPostIds = forumPosts
+        .filter((fp) => matchesTeamLabel(fp.autor || ''))
+        .map((fp) => fp.id);
       if (removedPostIds.length > 0) {
-        setDeletedForumIds((prev) => Array.from(new Set([...prev, ...removedPostIds])));
+        const mergedDeleted = Array.from(new Set([...deletedForumRef.current, ...removedPostIds]));
+        deletedForumRef.current = mergedDeleted;
+        setDeletedForumIds(mergedDeleted);
       }
+      setForumPosts((prev) => prev.filter((fp) => !matchesTeamLabel(fp.autor || '')));
+      setFinalProjects((prev) =>
+        prev.filter(
+          (fp) => !(compact(fp.grupo) === grupoCompact && compact(fp.equipo) === equipoCompact)
+        )
+      );
       setTeamRegistry((prev) =>
         prev.filter(
-          (row) =>
-            !(
-              row.grupo.trim().toLowerCase() === grupo.trim().toLowerCase() &&
-              row.equipo.trim().toLowerCase() === equipo.trim().toLowerCase()
-            )
+          (row) => !(compact(row.grupo) === grupoCompact && compact(row.equipo) === equipoCompact)
         )
       );
     }
     setPendingSyncQueue((prev) => {
       const next = prev.filter((item) => {
-        if (String(item.payload.estudianteNombre || '').trim().toLowerCase() === teamLabelLower) {
+        if (matchesTeamLabel(String(item.payload.estudianteNombre || ''))) {
           return false;
         }
         if (
@@ -1406,7 +1417,7 @@ export default function App() {
       pendingSyncRef.current = next;
       return next;
     });
-    if (res.ok) {
+    if (res.ok && (modo !== 'probando' || res.modo === 'probando')) {
       await syncFromSheets();
     }
     return res;

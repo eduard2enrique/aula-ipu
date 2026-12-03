@@ -1744,13 +1744,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           setResettingTeamKey(null);
                           setConfirmResetTeamKey(null);
                           setLocalPenaltyVersion((v) => v + 1);
-                          if (res.ok) {
+                          if (res.ok && (modo !== 'probando' || res.modo === 'probando')) {
                             setStatusMsg(
                               modo === 'probando'
                                 ? `Registro y entregas de prueba de ${team.grupo} · ${team.equipo} eliminados limpiamente (sin historial ni penalización).`
                                 : modo === 'justificado'
                                 ? `Reinicio JUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (sin penalización / 0 pts).`
                                 : `Reinicio INJUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (-2 puntos registrados en Pregunta 4).`
+                            );
+                          } else if (res.ok && modo === 'probando' && res.modo !== 'probando') {
+                            setErrorMsg(
+                              `Se limpió aquí en la app, pero tu servidor en script.google.com todavía usa Code.gs anterior y no soporta "Probando". Copia Code.gs v2.5 en Seguridad y Servidor y publica una Nueva versión para borrarlo también en Google Sheets.`
                             );
                           } else {
                             const modeLabel =

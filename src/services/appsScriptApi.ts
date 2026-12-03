@@ -1550,10 +1550,7 @@ export async function resetTeamProgressInSheets(params: {
         addLocalTeamPenalty(params.grupo, params.equipo, 2);
       }
     }
-    return {
-      ...res,
-      modo: res.modo || params.modo,
-    };
+    return res;
   } catch (err) {
     return {
       ok: false,

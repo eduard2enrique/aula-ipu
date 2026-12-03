@@ -10,7 +10,7 @@ import type {
   Submission,
 } from '../types/moodle';
 
-export const APP_VERSION = 'v1.15';
+export const APP_VERSION = 'v1.16';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 export const DEFAULT_APPS_SCRIPT_URL =
@@ -2725,6 +2725,33 @@ function reiniciarAvanceEquipo(p) {
           const autorNorm = norm(valForo[i][idxAutor]);
           if (matchesTeamTag(autorNorm)) {
             hForo.deleteRow(i + 1);
+          }
+        }
+      }
+    }
+
+    const hProj = ss().getSheetByName('proyectos_finales');
+    if (hProj) {
+      const valProj = hProj.getDataRange().getValues();
+      const cabProj = valProj[0] || [];
+      const idxPG = cabProj.indexOf('grupo');
+      const idxPE = cabProj.indexOf('equipo');
+      const idxFileId = cabProj.indexOf('archivo_id');
+      if (idxPG >= 0 && idxPE >= 0) {
+        for (let i = valProj.length - 1; i >= 1; i--) {
+          if (norm(valProj[i][idxPG]) === norm(grupo) && norm(valProj[i][idxPE]) === norm(equipo)) {
+            const fileId = idxFileId >= 0 ? String(valProj[i][idxFileId] || '') : '';
+            if (fileId) {
+              try {
+                const archivo = DriveApp.getFileById(fileId);
+                if (esArchivoDeCarpetaProyectos(archivo)) {
+                  archivo.setTrashed(true);
+                }
+              } catch (err) {
+                // Ignorar si ya fue eliminado en Drive
+              }
+            }
+            hProj.deleteRow(i + 1);
           }
         }
       }
