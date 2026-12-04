@@ -16,6 +16,7 @@ export interface UserSession {
   continuingProgress?: boolean;
   fechaLimite?: string;
   penalizacionPts?: number;
+  needsPasswordChange?: boolean;
 }
 
 export interface TeamSessionRecord {
@@ -50,10 +51,30 @@ export interface QuizQuestion {
   explicacion: string;
 }
 
+export type LessonDiagramType =
+  | 'cia'
+  | 'mitm'
+  | 'protocolos'
+  | 'regla321'
+  | 'moodle'
+  | 'privacidad';
+
 export interface LessonSection {
   subtitulo: string;
   texto: string;
   puntosClave?: string[];
+  ejemploReal?: {
+    titulo: string;
+    escenario: string;
+    riesgo: string;
+    defensa: string;
+  };
+  comparativa?: {
+    encabezadoRiesgo: string;
+    encabezadoDefensa: string;
+    filas: Array<{ riesgo: string; defensa: string }>;
+  };
+  diagrama?: LessonDiagramType;
 }
 
 export interface Lesson {
@@ -63,6 +84,7 @@ export interface Lesson {
   resumen: string;
   duracion: string;
   contenido: LessonSection[];
+  autoevaluacion?: string[];
   tieneLaboratorio?: boolean;
   quiz?: QuizQuestion[];
 }
@@ -145,6 +167,7 @@ export interface QuizAttempt {
   attemptNumber?: number;
   locked?: boolean;
   firstAttemptWrongIds?: string[];
+  timedOutQuestionIds?: string[];
   fecha: string;
   answers: Record<string, number>;
   teacherScore?: number;

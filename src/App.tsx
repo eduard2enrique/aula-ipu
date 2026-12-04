@@ -35,6 +35,7 @@ import {
   INITIAL_SUBMISSIONS,
   INSTITUTION_NAME,
   PREGUNTA4_FORUM_MAX_PTS,
+  PREGUNTA4_FORUM_UNIT_PTS,
   PREGUNTA4_QUIZ_TOTAL,
   PREGUNTA4_TASK_TOTAL,
   PROFESSOR_NAME,
@@ -88,6 +89,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PasswordLab } from './components/PasswordLab';
 import { ProfessorLogo } from './components/ProfessorLogo';
+import { LessonDiagram } from './components/LessonDiagram';
 import { QuizPlayer } from './components/QuizPlayer';
 import { TeacherPanel } from './components/TeacherPanel';
 import { ModernSelect } from './components/ModernSelect';
@@ -221,7 +223,9 @@ export default function App() {
   const [selectedLessonId, setSelectedLessonId] = useState<string>('clase-1');
   const [activePdfPreview, setActivePdfPreview] = useState<PdfResource | null>(null);
   const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
+  const [lessonCheckState, setLessonCheckState] = useState<Record<string, Record<number, boolean>>>({});
   const [syncing, setSyncing] = useState(false);
+  const [gradesRefreshToast, setGradesRefreshToast] = useState<string | null>(null);
 
   const [completedLessons, setCompletedLessons] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.completedLessons, [])
@@ -571,6 +575,7 @@ export default function App() {
                 answers?: Record<string, number>;
                 questionScores?: Record<string, number>;
                 firstAttemptWrongIds?: string[];
+                timedOutQuestionIds?: string[];
               } = {};
               if (row.texto.startsWith('QUIZ_V2:')) {
                 try {
@@ -605,6 +610,8 @@ export default function App() {
                 questionScores: parsed.questionScores || prevAttempt?.questionScores,
                 firstAttemptWrongIds:
                   parsed.firstAttemptWrongIds || prevAttempt?.firstAttemptWrongIds,
+                timedOutQuestionIds:
+                  parsed.timedOutQuestionIds || prevAttempt?.timedOutQuestionIds,
                 ...(row.estado === 'Calificado' && row.puntos !== undefined
                   ? {
                       teacherScore: row.puntos,
@@ -698,6 +705,10 @@ export default function App() {
                 ...prev,
                 serverEpoch: res.serverEpoch || prev.serverEpoch,
                 fechaLimite: res.fechaLimite || prev.fechaLimite,
+                needsPasswordChange:
+                  typeof res.needsPasswordChange === 'boolean'
+                    ? res.needsPasswordChange
+                    : prev.needsPasswordChange,
               }
             : prev
         );
@@ -1033,6 +1044,7 @@ export default function App() {
       answers: attempt.answers,
       questionScores: attempt.questionScores,
       firstAttemptWrongIds: attempt.firstAttemptWrongIds,
+      timedOutQuestionIds: attempt.timedOutQuestionIds,
       responsable: (studentMemberName || user.jefeEquipo || '').trim() || undefined,
       integrantes: user.integrantes || undefined,
     })}`;
@@ -1099,16 +1111,27 @@ export default function App() {
       estudianteNombre: studentSubmitterName,
       grupo: user.grupo || '',
       texto: newSub.texto,
-      puntosAuto: autoEval.puntos,
-      retroAuto: autoEval.retroalimentacion,
     };
 
     const syncRes = await tryExtendedAction(taskPayload);
 
-    if (syncRes.synced && syncRes.data?.id) {
-      const remoteId = String(syncRes.data.id);
+    const serverPts =
+      syncRes.synced && typeof syncRes.data?.puntos === 'number'
+        ? syncRes.data.puntos
+        : autoEval.puntos;
+    const serverRetro =
+      syncRes.synced && typeof syncRes.data?.retroalimentacion === 'string' && syncRes.data.retroalimentacion
+        ? syncRes.data.retroalimentacion
+        : autoEval.retroalimentacion;
+
+    if (syncRes.synced && (syncRes.data?.id || typeof syncRes.data?.puntos === 'number')) {
+      const remoteId = syncRes.data?.id ? String(syncRes.data.id) : newSub.id;
       setSubmissions((prev) =>
-        prev.map((s) => (s.id === newSub.id ? { ...s, id: remoteId } : s))
+        prev.map((s) =>
+          s.id === newSub.id
+            ? { ...s, id: remoteId, puntos: serverPts, retroalimentacion: serverRetro }
+            : s
+        )
       );
     } else if (!syncRes.synced && !syncRes.unsupportedAction) {
       enqueuePendingSync({
@@ -1123,9 +1146,18 @@ export default function App() {
     setAssignmentNotices((prev) => ({
       ...prev,
       [key]: syncRes.synced
-        ? `Tarea entregada (${studentSubmitterName}) · Nota automática: ${autoEval.puntos}/100 (sujeta a recalificación docente).`
+        ? `Tarea entregada (${studentSubmitterName}) · Nota: ${serverPts}/100 (recalificable por el profesor).`
         : `Guardado sin conexión (${autoEval.puntos}/100) para ${studentSubmitterName}. Se enviará automáticamente al volver la señal.`,
     }));
+  };
+
+  const handleRefreshGrades = async () => {
+    setGradesRefreshToast(null);
+    await syncFromSheets();
+    setGradesRefreshToast('Notas actualizadas desde el servidor.');
+    window.setTimeout(() => {
+      setGradesRefreshToast(null);
+    }, 3500);
   };
 
   const handlePostForum = async (
@@ -2426,25 +2458,109 @@ export default function App() {
 
                           <div className="space-y-6">
                             {activeLesson.contenido.map((sec, i) => (
-                              <section key={i} className="space-y-2.5">
+                              <section key={i} className="space-y-3.5">
                                 <h3 className="font-display text-base font-bold text-slate-900">
                                   {sec.subtitulo}
                                 </h3>
                                 <p className="text-sm leading-relaxed text-slate-700">{sec.texto}</p>
+
+                                {sec.diagrama && <LessonDiagram type={sec.diagrama} />}
+
                                 {sec.puntosClave && (
                                   <ul className="space-y-2 pt-1">
                                     {sec.puntosClave.map((pt, j) => (
                                       <li
                                         key={j}
-                                        className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700"
+                                        className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-relaxed text-slate-700"
                                       >
                                         {pt}
                                       </li>
                                     ))}
                                   </ul>
                                 )}
+
+                                {sec.ejemploReal && (
+                                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-2">
+                                    <p className="text-xs font-bold text-amber-950">
+                                      {sec.ejemploReal.titulo}
+                                    </p>
+                                    <p className="text-xs leading-relaxed text-slate-700">
+                                      <strong>Escenario:</strong> {sec.ejemploReal.escenario}
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
+                                      <div className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs text-red-900">
+                                        <strong>Riesgo real:</strong> {sec.ejemploReal.riesgo}
+                                      </div>
+                                      <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-900">
+                                        <strong>Defensa recomendada:</strong> {sec.ejemploReal.defensa}
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {sec.comparativa && (
+                                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                                    <table className="w-full text-left text-xs">
+                                      <thead className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-700">
+                                        <tr>
+                                          <th className="px-3.5 py-2.5 text-red-800">
+                                            {sec.comparativa.encabezadoRiesgo}
+                                          </th>
+                                          <th className="px-3.5 py-2.5 text-emerald-800">
+                                            {sec.comparativa.encabezadoDefensa}
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-200 bg-white">
+                                        {sec.comparativa.filas.map((fila, fIdx) => (
+                                          <tr key={fIdx}>
+                                            <td className="px-3.5 py-2.5 text-slate-700">{fila.riesgo}</td>
+                                            <td className="px-3.5 py-2.5 font-medium text-slate-900">
+                                              {fila.defensa}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
                               </section>
                             ))}
+
+                            {activeLesson.autoevaluacion && activeLesson.autoevaluacion.length > 0 && (
+                              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-2.5">
+                                <p className="text-xs font-bold text-[#0F6CBF]">
+                                  Comprueba antes de abrir el cuestionario
+                                </p>
+                                <div className="space-y-2">
+                                  {activeLesson.autoevaluacion.map((item, idx) => {
+                                    const checked = Boolean(lessonCheckState[activeLesson.id]?.[idx]);
+                                    return (
+                                      <label
+                                        key={idx}
+                                        className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-800"
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={(e) =>
+                                            setLessonCheckState((prev) => ({
+                                              ...prev,
+                                              [activeLesson.id]: {
+                                                ...(prev[activeLesson.id] || {}),
+                                                [idx]: e.target.checked,
+                                              },
+                                            }))
+                                          }
+                                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-[#0F6CBF]"
+                                        />
+                                        <span>{item}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
@@ -2704,7 +2820,8 @@ export default function App() {
                 groupFinalProjects={myGroupFinalProjects}
                 moodleEvidence={moodleEvidence}
                 syncing={syncing}
-                onRefresh={() => void syncFromSheets()}
+                refreshNotice={gradesRefreshToast}
+                onRefresh={() => void handleRefreshGrades()}
               />
             )}
 
@@ -2787,12 +2904,12 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => void syncFromSheets()}
+                onClick={() => void handleRefreshGrades()}
                 disabled={syncing}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[40px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span>Actualizar notas</span>
+                <span>{syncing ? 'Refrescando...' : 'Refrescar notas'}</span>
               </button>
             </div>
             <GradesSection
@@ -2804,6 +2921,9 @@ export default function App() {
               submissions={submissions}
               groupFinalProjects={myGroupFinalProjects}
               moodleEvidence={moodleEvidence}
+              syncing={syncing}
+              refreshNotice={gradesRefreshToast}
+              onRefresh={() => void handleRefreshGrades()}
             />
           </div>
         )}
@@ -2950,8 +3070,10 @@ const ForumSection: React.FC<ForumSectionProps> = ({
   const [replyDraft, setReplyDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const myForumPts =
-    myForumCount >= 2 ? PREGUNTA4_FORUM_MAX_PTS : myForumCount === 1 ? 2.5 : 0;
+  const myForumPts = Math.min(
+    PREGUNTA4_FORUM_MAX_PTS,
+    Math.max(0, myForumCount) * PREGUNTA4_FORUM_UNIT_PTS
+  );
 
   const postIds = new Set(posts.map((p) => p.id));
   const rootPosts = posts.filter((p) => !p.parentId || !postIds.has(p.parentId));
@@ -2981,10 +3103,10 @@ const ForumSection: React.FC<ForumSectionProps> = ({
             <p className="font-semibold text-slate-800">
               Puntos de tu equipo en Pregunta 4 (Foro):{' '}
               <span className="font-mono text-[#0F6CBF] tabular-nums">
-                {myForumPts.toFixed(1)} / {PREGUNTA4_FORUM_MAX_PTS}.0 pts
+                {myForumPts} / {PREGUNTA4_FORUM_MAX_PTS} pts
               </span>{' '}
               <span className="font-normal text-slate-600">
-                ({myForumCount} aporte(s) · 1 aporte = 2.5 pts · 2+ aportes = 4.0 pts máximos)
+                ({myForumCount} aporte(s) · 2 pts por aporte · máx. 2 aportes = 4 pts)
               </span>
             </p>
           )}
@@ -3227,6 +3349,7 @@ interface GradesSectionProps {
   groupFinalProjects: FinalProjectSubmission[];
   moodleEvidence: MoodleEvidenceSnapshot;
   syncing?: boolean;
+  refreshNotice?: string | null;
   onRefresh?: () => void;
 }
 
@@ -3240,15 +3363,16 @@ const GradesSection: React.FC<GradesSectionProps> = ({
   groupFinalProjects,
   moodleEvidence,
   syncing,
+  refreshNotice,
   onRefresh,
 }) => {
   const effectiveSubmitter = (submitterName || user.nombre).trim().toLowerCase();
   const rows: Array<{
     actividad: string;
     estado: string;
+    detalle?: string;
     retro?: string;
-    score: number | null;
-    max: number;
+    scoreLabel: string;
   }> = [];
 
   course.clases.forEach((lesson) => {
@@ -3256,16 +3380,17 @@ const GradesSection: React.FC<GradesSectionProps> = ({
       rows.push({
         actividad: `Laboratorio · Detector de Phishing (${lesson.titulo.split(':')[0]})`,
         estado: labCompleted ? 'Completado' : 'Pendiente',
-        score: labCompleted ? 100 : null,
-        max: 100,
+        scoreLabel: labCompleted ? 'Completado' : '—',
       });
     }
     if (lesson.quiz && lesson.quiz.length > 0) {
       const att = quizAttempts[lesson.id];
-      const autoPct = att
-        ? Math.round(((att.effectiveScore ?? att.score) / att.total) * 100)
-        : null;
-      const pct = att?.gradedByTeacher && att.teacherScore !== undefined ? att.teacherScore : autoPct;
+      const earnedPts = att ? att.effectiveScore ?? att.score : null;
+      const scoreLabel = att
+        ? att.gradedByTeacher && att.teacherScore !== undefined
+          ? `${att.teacherScore} / 100 pts (docente)`
+          : `${earnedPts} / ${att.total} pts`
+        : '—';
       rows.push({
         actividad: `Cuestionario · ${lesson.titulo}`,
         estado: att
@@ -3273,9 +3398,9 @@ const GradesSection: React.FC<GradesSectionProps> = ({
             ? `Revisado por docente (${att.fecha})`
             : `Completado (${att.fecha})`
           : 'Pendiente',
+        detalle: 'Aporta al bloque Quizzes (máx. 8 pts de Pregunta 4)',
         retro: att?.teacherFeedback,
-        score: pct,
-        max: 100,
+        scoreLabel,
       });
     }
   });
@@ -3289,56 +3414,55 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     rows.push({
       actividad: tarea.titulo,
       estado: sub ? sub.estado : 'Sin entregar',
+      detalle: 'Aporta al bloque Tareas (máx. 8 pts de Pregunta 4)',
       retro: sub?.retroalimentacion,
-      score: sub?.puntos ?? null,
-      max: tarea.puntos || 100,
+      scoreLabel:
+        sub?.puntos !== undefined && sub?.puntos !== null
+          ? `${sub.puntos} / ${tarea.puntos || 100} pts`
+          : '—',
     });
   });
 
-  const foroPts =
-    moodleEvidence.mensajesForo >= 2 ? 4 : moodleEvidence.mensajesForo === 1 ? 2.5 : 0;
+  const foroPts = Math.min(
+    PREGUNTA4_FORUM_MAX_PTS,
+    Math.max(0, moodleEvidence.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS
+  );
   rows.push({
     actividad: 'Foro de Debate · Participación (Pregunta 4)',
     estado:
       moodleEvidence.mensajesForo >= 2
         ? `${moodleEvidence.mensajesForo} aportes (Máximo alcanzado)`
         : moodleEvidence.mensajesForo === 1
-        ? '1 aporte publicado (falta 1 para el máximo)'
+        ? '1 aporte publicado (falta 1 para los 4 pts)'
         : 'Sin aportes aún',
-    score: moodleEvidence.mensajesForo > 0 ? foroPts : null,
-    max: PREGUNTA4_FORUM_MAX_PTS,
+    detalle: '2 pts por aporte (máx. 2 aportes = 4 pts)',
+    scoreLabel: moodleEvidence.mensajesForo > 0 ? `${foroPts} / ${PREGUNTA4_FORUM_MAX_PTS} pts` : '—',
   });
 
   if (groupFinalProjects.length === 0) {
     rows.push({
-      actividad: 'Proyecto Final (100→40 Archivo + Preg. 4 + 60 Exposición Oral)',
+      actividad: 'Proyecto Final',
       estado: 'Sin entregar',
-      score: null,
-      max: 100,
+      detalle: '40 pts Informe digital (incl. 20 pts Preg. 4) + 60 pts Exposición oral',
+      scoreLabel: '—',
     });
   } else {
     groupFinalProjects.forEach((fp) => {
       rows.push({
-        actividad: `Proyecto Final · ${fp.grupo} · ${fp.equipo} (${fp.integrantes})`,
+        actividad: `Proyecto Final · ${fp.grupo} · ${fp.equipo}`,
         estado: fp.estado,
+        detalle: '40 pts Informe + 60 pts Defensa oral',
         retro:
           fp.estado === 'Calificado'
-            ? `Archivo + Preg. 4: ${fp.nota_teoria ?? 0}/40 · Exposición Oral: ${fp.nota_practica ?? 0}/60${
+            ? `Informe: ${fp.nota_teoria ?? 0}/40 · Oral: ${fp.nota_practica ?? 0}/60${
                 fp.retroalimentacion ? ` — ${fp.retroalimentacion}` : ''
               }`
             : undefined,
-        score: fp.nota_total ?? null,
-        max: 100,
+        scoreLabel:
+          fp.nota_total !== undefined && fp.nota_total !== null ? `${fp.nota_total} / 100 pts` : '—',
       });
     });
   }
-
-  const pctRows = rows
-    .filter((r) => r.score !== null && r.max > 0)
-    .map((r) => Math.round(((r.score as number) / r.max) * 100));
-  const average = pctRows.length
-    ? Math.round(pctRows.reduce((a, b) => a + b, 0) / pctRows.length)
-    : null;
 
   const quizPts8 =
     Math.round(
@@ -3361,37 +3485,77 @@ const GradesSection: React.FC<GradesSectionProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5">
+      {refreshNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+          {refreshNotice}
+        </div>
+      )}
+
+      {/* Desglose claro en 3 barras visuales: Quizzes /8 + Tareas /8 + Foro /4 = Pregunta 4 /20 */}
+      <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-bold text-[#0F6CBF]">
-              Acumulado en Moodle para la Pregunta 4 del Proyecto Final
+              Pregunta 4 del Proyecto Final · Puntos ganados en Moodle
             </h4>
             <p className="text-xs text-slate-600">
-              Se suman automáticamente tus 6 quizzes (8 pts), 6 tareas (8 pts) y aportes en el foro
-              (4 pts) = <strong>20 puntos del proyecto escrito</strong>.
+              Suma directa de tres bloques: <strong>Quizzes (8)</strong> + <strong>Tareas (8)</strong> + <strong>Foro (4)</strong> = <strong>20 puntos máximos</strong>.
             </p>
           </div>
-          <span className="rounded-lg bg-[#0F6CBF] px-3 py-1.5 font-mono text-sm font-bold text-white tabular-nums">
+          <span className="rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 font-mono text-sm font-bold text-white tabular-nums shrink-0">
             {preg4Total} / 20 pts
           </span>
         </div>
-        <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
-            <span className="text-slate-500">Quizzes ({moodleEvidence.cuestionariosHechos}/6):</span>{' '}
-            <strong className="font-mono text-slate-900">{quizPts8} / 8.0 pts</strong>
+
+        <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+          <div className="rounded-xl border border-blue-200/80 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700">
+                Quizzes ({moodleEvidence.cuestionariosHechos}/6)
+              </span>
+              <strong className="font-mono text-slate-900 tabular-nums">{quizPts8} / 8 pts</strong>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-[#0F6CBF]"
+                style={{ width: `${Math.min(100, Math.round((quizPts8 / 8) * 100))}%` }}
+              />
+            </div>
           </div>
-          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
-            <span className="text-slate-500">Tareas ({moodleEvidence.tareasEntregadas}/6):</span>{' '}
-            <strong className="font-mono text-slate-900">{taskPts8} / 8.0 pts</strong>
+
+          <div className="rounded-xl border border-blue-200/80 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700">
+                Tareas ({moodleEvidence.tareasEntregadas}/6)
+              </span>
+              <strong className="font-mono text-slate-900 tabular-nums">{taskPts8} / 8 pts</strong>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-emerald-600"
+                style={{ width: `${Math.min(100, Math.round((taskPts8 / 8) * 100))}%` }}
+              />
+            </div>
           </div>
-          <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 tabular-nums">
-            <span className="text-slate-500">Foro ({moodleEvidence.mensajesForo} aportes):</span>{' '}
-            <strong className="font-mono text-slate-900">{foroPts.toFixed(1)} / 4.0 pts</strong>
+
+          <div className="rounded-xl border border-blue-200/80 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-700">
+                Foro ({moodleEvidence.mensajesForo} aportes)
+              </span>
+              <strong className="font-mono text-slate-900 tabular-nums">{foroPts} / 4 pts</strong>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-amber-500"
+                style={{ width: `${Math.min(100, Math.round((foroPts / 4) * 100))}%` }}
+              />
+            </div>
           </div>
         </div>
+
         {(moodleEvidence.penalizacionReiniciosPts || 0) > 0 && (
-          <p className="mt-2.5 text-xs font-semibold text-red-700">
+          <p className="text-xs font-semibold text-red-700">
             Penalización aplicada por reinicio injustificado: -{moodleEvidence.penalizacionReiniciosPts} pts en Pregunta 4.
           </p>
         )}
@@ -3401,10 +3565,10 @@ const GradesSection: React.FC<GradesSectionProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Resumen de calificaciones · {course.titulo}
+              Detalle por actividad · {course.titulo}
             </h3>
             <p className="text-xs text-slate-500">
-              Estudiante / Equipo: {submitterName || user.nombre} · Solo lectura (evaluado por el profesor)
+              Estudiante / Equipo: {submitterName || user.nombre} · Recalificable únicamente por el profesor
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -3413,16 +3577,16 @@ const GradesSection: React.FC<GradesSectionProps> = ({
                 type="button"
                 onClick={onRefresh}
                 disabled={syncing}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="inline-flex min-h-[38px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                <span>Actualizar</span>
+                <span>{syncing ? 'Refrescando...' : 'Refrescar notas'}</span>
               </button>
             )}
             <div className="text-right">
-              <p className="text-xs text-slate-500">Promedio acumulado</p>
+              <p className="text-[11px] text-slate-500">Pregunta 4 acumulada</p>
               <p className="font-mono text-lg font-bold text-[#0F6CBF] tabular-nums">
-                {average !== null ? `${average} / 100` : 'Sin notas aún'}
+                {preg4Total} / 20 pts
               </p>
             </div>
           </div>
@@ -3432,9 +3596,9 @@ const GradesSection: React.FC<GradesSectionProps> = ({
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
               <tr>
-                <th className="px-5 py-3">Actividad evaluable</th>
+                <th className="px-5 py-3">Actividad</th>
                 <th className="px-5 py-3">Estado</th>
-                <th className="px-5 py-3 text-right">Calificación</th>
+                <th className="px-5 py-3 text-right">Puntos</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -3442,15 +3606,18 @@ const GradesSection: React.FC<GradesSectionProps> = ({
                 <tr key={r.actividad} className="hover:bg-slate-50">
                   <td className="px-5 py-3.5">
                     <p className="font-medium text-slate-900">{r.actividad}</p>
+                    {r.detalle && (
+                      <p className="mt-0.5 text-[11px] text-slate-500">{r.detalle}</p>
+                    )}
                     {r.retro && (
-                      <p className="mt-1 text-xs text-slate-600">
-                        <strong>Docente:</strong> {r.retro}
+                      <p className="mt-1 text-xs text-slate-700">
+                        <strong>Nota / Retroalimentación:</strong> {r.retro}
                       </p>
                     )}
                   </td>
                   <td className="px-5 py-3.5 text-xs text-slate-600">{r.estado}</td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                    {r.score !== null ? `${r.score} / ${r.max}` : '—'}
+                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                    {r.scoreLabel}
                   </td>
                 </tr>
               ))}

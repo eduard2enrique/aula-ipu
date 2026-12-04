@@ -12,6 +12,10 @@ import {
   tasks,
   teamRegistry,
 } from './schema.ts';
+import {
+  DEFAULT_TASK_INSTRUCTIONS,
+  evaluateTaskAutoScore,
+} from '../lib/taskScoring.ts';
 import type {
   TeamResetMode,
   TeamResetRecordIds,
@@ -20,7 +24,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.0';
+const DEFAULT_SERVER_VERSION = 'pg-v2.1';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -173,12 +177,13 @@ export async function ensureClassroomInitialized(): Promise<void> {
           ])
           .onConflictDoNothing();
 
+        const initialProfPassword = process.env.ADMIN_INITIAL_PASSWORD?.trim() || '1234';
         const initialAccounts = [
           {
             usuario: 'enrique',
             nombre: 'Prof. Eduardo Sanamé Durán',
             rol: 'profesor',
-            passwordHash: hashPasswordScrypt('1234'),
+            passwordHash: hashPasswordScrypt(initialProfPassword),
           },
           {
             usuario: '12mo 1',
@@ -347,6 +352,21 @@ export async function saveUploadConfigRecord(
   }
 }
 
+export async function isProfessorUsingDefaultPassword(): Promise<boolean> {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db
+      .select({ passwordHash: classroomAccounts.passwordHash })
+      .from(classroomAccounts)
+      .where(eq(classroomAccounts.usuario, 'enrique'))
+      .limit(1);
+    if (!rows[0]) return false;
+    return verifyPasswordScrypt('1234', rows[0].passwordHash);
+  } catch {
+    return false;
+  }
+}
+
 export async function authenticateClassroomAccount(
   usuarioInput: string,
   claveInput: string
@@ -356,6 +376,7 @@ export async function authenticateClassroomAccount(
   error?: string;
   serverEpoch?: string;
   fechaLimite?: string;
+  needsPasswordChange?: boolean;
   usuario?: {
     id: number;
     nombre: string;
@@ -394,10 +415,14 @@ export async function authenticateClassroomAccount(
       return { ok: false, error: 'Contraseña incorrecta.' };
     }
 
+    const needsPasswordChange =
+      rol === 'profesor' ? verifyPasswordScrypt('1234', matched.passwordHash) : false;
+
     return {
       ok: true,
       serverEpoch: status.serverEpoch,
       fechaLimite: status.fechaLimite,
+      needsPasswordChange,
       usuario: {
         id: matched.id,
         nombre: matched.nombre,
@@ -647,6 +672,29 @@ export async function getSubmissionsList(params: {
   }
 }
 
+function parseQuizSubmissionPayload(raw: string): {
+  prefix: 'QUIZ_V2:' | 'QUIZ_V1:' | null;
+  data: Record<string, unknown>;
+} {
+  if (raw.startsWith('QUIZ_V2:')) {
+    try {
+      const data = JSON.parse(raw.slice('QUIZ_V2:'.length)) as Record<string, unknown>;
+      return { prefix: 'QUIZ_V2:', data };
+    } catch {
+      return { prefix: 'QUIZ_V2:', data: {} };
+    }
+  }
+  if (raw.startsWith('QUIZ_V1:')) {
+    try {
+      const data = JSON.parse(raw.slice('QUIZ_V1:'.length)) as Record<string, unknown>;
+      return { prefix: 'QUIZ_V1:', data };
+    } catch {
+      return { prefix: 'QUIZ_V1:', data: {} };
+    }
+  }
+  return { prefix: null, data: {} };
+}
+
 export async function upsertSubmissionRecord(params: {
   cursoId: string;
   tareaId: string;
@@ -654,42 +702,121 @@ export async function upsertSubmissionRecord(params: {
   estudianteNombre: string;
   grupo: string;
   texto: string;
-  puntosAuto?: number;
-  retroAuto?: string;
 }) {
   try {
     await ensureClassroomInitialized();
     const fecha = formatEsTimestamp();
-    const isQuiz = String(params.tareaId).startsWith('quiz-');
+    const tareaKey = String(params.tareaId);
+    const isQuiz = tareaKey.startsWith('quiz-');
     const cleanName = params.estudianteNombre.trim();
 
     const existingRows = await db
       .select()
       .from(submissions)
-      .where(eq(submissions.tareaId, String(params.tareaId)));
+      .where(eq(submissions.tareaId, tareaKey));
 
     const match = existingRows.find(
       (r) => r.estudianteNombre.trim().toLowerCase() === cleanName.toLowerCase()
     );
 
-    const hasAutoScore =
-      !isQuiz && typeof params.puntosAuto === 'number' && !Number.isNaN(params.puntosAuto);
+    if (isQuiz) {
+      let sanitizedText = params.texto;
+      const incomingParsed = parseQuizSubmissionPayload(params.texto);
+      const existingParsed = match ? parseQuizSubmissionPayload(match.texto) : { prefix: null, data: {} };
+
+      if (match && existingParsed.data.locked === true) {
+        throw new Error('QUIZ_LOCKED:Este cuestionario ya completó sus 2 intentos y está bloqueado.');
+      }
+
+      if (incomingParsed.prefix) {
+        const total = Math.max(1, Math.min(30, Math.round(Number(incomingParsed.data.total) || 1)));
+        const rawEffective = Number(incomingParsed.data.effectiveScore ?? incomingParsed.data.score ?? 0);
+        const safeEffective = Number.isFinite(rawEffective)
+          ? Math.max(0, Math.min(total, Math.round(rawEffective * 10) / 10))
+          : 0;
+        const rawScore = Number(incomingParsed.data.score ?? safeEffective);
+        const safeScore = Number.isFinite(rawScore)
+          ? Math.max(0, Math.min(total, Math.round(rawScore * 10) / 10))
+          : safeEffective;
+        const prevAttemptNum = Number(existingParsed.data.attemptNumber) || 0;
+        const reqAttemptNum = Number(incomingParsed.data.attemptNumber) || 1;
+        const safeAttemptNum = Math.max(prevAttemptNum >= 2 ? 2 : 1, Math.min(2, Math.round(reqAttemptNum)));
+        const locked = Boolean(incomingParsed.data.locked) || safeAttemptNum >= 2;
+
+        sanitizedText = `${incomingParsed.prefix}${JSON.stringify({
+          ...incomingParsed.data,
+          total,
+          score: safeScore,
+          effectiveScore: safeEffective,
+          attemptNumber: safeAttemptNum,
+          locked,
+        })}`;
+      }
+
+      if (match) {
+        const [updated] = await db
+          .update(submissions)
+          .set({
+            texto: sanitizedText,
+            fecha,
+            grupo: params.grupo.trim(),
+          })
+          .where(eq(submissions.id, match.id))
+          .returning();
+        return updated;
+      }
+
+      const [inserted] = await db
+        .insert(submissions)
+        .values({
+          cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+          tareaId: tareaKey,
+          estudianteId: String(params.estudianteId || '1'),
+          estudianteNombre: cleanName,
+          grupo: params.grupo.trim(),
+          texto: sanitizedText,
+          fecha,
+          estado: 'Enviado para calificar',
+          puntos: null,
+          retroalimentacion: '',
+          autoEvaluada: false,
+        })
+        .returning();
+      return inserted;
+    }
+
+    // Non-quiz task: compute authoritative score on the server (ignore client-supplied puntosAuto)
+    let instructionsRef = DEFAULT_TASK_INSTRUCTIONS[tareaKey] || '';
+    const numericTaskId = Number(tareaKey);
+    if (Number.isInteger(numericTaskId) && numericTaskId > 0) {
+      const dbTask = await db
+        .select({ instrucciones: tasks.instrucciones })
+        .from(tasks)
+        .where(eq(tasks.id, numericTaskId))
+        .limit(1);
+      if (dbTask[0]?.instrucciones) {
+        instructionsRef = dbTask[0].instrucciones;
+      }
+    }
+
+    const autoEval = evaluateTaskAutoScore(tareaKey, params.texto, instructionsRef);
 
     if (match) {
+      const preserveManualTeacherGrade = match.estado === 'Calificado' && match.autoEvaluada === false;
       const [updated] = await db
         .update(submissions)
         .set({
           texto: params.texto,
           fecha,
           grupo: params.grupo.trim(),
-          ...(hasAutoScore && match.estado !== 'Calificado'
-            ? {
+          ...(preserveManualTeacherGrade
+            ? {}
+            : {
                 estado: 'Calificado',
-                puntos: Math.max(0, Math.min(100, Math.round(params.puntosAuto as number))),
-                retroalimentacion: params.retroAuto || match.retroalimentacion,
+                puntos: autoEval.puntos,
+                retroalimentacion: autoEval.retroalimentacion,
                 autoEvaluada: true,
-              }
-            : {}),
+              }),
         })
         .where(eq(submissions.id, match.id))
         .returning();
@@ -700,23 +827,24 @@ export async function upsertSubmissionRecord(params: {
       .insert(submissions)
       .values({
         cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
-        tareaId: String(params.tareaId),
+        tareaId: tareaKey,
         estudianteId: String(params.estudianteId || '1'),
         estudianteNombre: cleanName,
         grupo: params.grupo.trim(),
         texto: params.texto,
         fecha,
-        estado: hasAutoScore ? 'Calificado' : 'Enviado para calificar',
-        puntos: hasAutoScore
-          ? Math.max(0, Math.min(100, Math.round(params.puntosAuto as number)))
-          : null,
-        retroalimentacion: params.retroAuto || '',
-        autoEvaluada: hasAutoScore,
+        estado: 'Calificado',
+        puntos: autoEval.puntos,
+        retroalimentacion: autoEval.retroalimentacion,
+        autoEvaluada: true,
       })
       .returning();
 
     return inserted;
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('QUIZ_LOCKED:')) {
+      throw error;
+    }
     console.error('Database query failed in upsertSubmissionRecord:', error);
     throw new Error('No se pudo registrar la entrega.', { cause: error });
   }

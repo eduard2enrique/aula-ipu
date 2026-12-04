@@ -35,6 +35,9 @@ import {
   AlertTriangle,
   Undo2,
   FlaskConical,
+  Search,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
@@ -449,6 +452,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   // Grading state (LMS tap-to-evaluate for Tasks & Quizzes)
   const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes'>('tareas');
   const [entregasGroupFilter, setEntregasGroupFilter] = useState<string>('todos');
+  const [teamSearchQuery, setTeamSearchQuery] = useState<string>('');
+  const [expandedTeamKeys, setExpandedTeamKeys] = useState<Record<string, boolean>>({});
+  const [refreshingNotes, setRefreshingNotes] = useState(false);
+  const [dismissedPassWarn, setDismissedPassWarn] = useState(false);
   const [confirmResetTeamKey, setConfirmResetTeamKey] = useState<string | null>(null);
   const [resettingTeamKey, setResettingTeamKey] = useState<string | null>(null);
   const [clearingPenaltyKey, setClearingPenaltyKey] = useState<string | null>(null);
@@ -643,6 +650,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         answers?: Record<string, number>;
         questionScores?: Record<string, number>;
         firstAttemptWrongIds?: string[];
+        timedOutQuestionIds?: string[];
         responsable?: string;
         integrantes?: string;
       } = {};
@@ -673,6 +681,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         answers: parsed.answers || {},
         questionScores: parsed.questionScores,
         firstAttemptWrongIds: parsed.firstAttemptWrongIds,
+        timedOutQuestionIds: parsed.timedOutQuestionIds,
         ...(s.estado === 'Calificado' && s.puntos !== undefined
           ? {
               teacherScore: Number(s.puntos),
@@ -935,7 +944,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   10
               ) / 10
             : 0;
-        const foroPts4 = totalForumMsgs >= 2 ? 4 : totalForumMsgs === 1 ? 2.5 : 0;
+        const foroPts4 = Math.min(4, totalForumMsgs * 2);
 
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
@@ -1015,21 +1024,50 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     localPenaltyVersion,
   ]);
 
+  const visibleTeamScoreboard = useMemo(() => {
+    const q = teamSearchQuery.trim().toLowerCase();
+    if (!q) return teamScoreboard;
+    return teamScoreboard.filter(
+      (t) =>
+        t.grupo.toLowerCase().includes(q) ||
+        t.equipo.toLowerCase().includes(q) ||
+        (t.responsable || '').toLowerCase().includes(q) ||
+        (t.integrantes || '').toLowerCase().includes(q)
+    );
+  }, [teamScoreboard, teamSearchQuery]);
+
   const scoreboardByGroup = useMemo(() => {
-    const groups: Array<{ grupo: string; teams: typeof teamScoreboard }> = [];
+    const groups: Array<{ grupo: string; teams: typeof teamScoreboard; avgPreg4: number }> = [];
     const byGrupo = new Map<string, typeof teamScoreboard>();
-    teamScoreboard.forEach((team) => {
+    visibleTeamScoreboard.forEach((team) => {
       const list = byGrupo.get(team.grupo);
       if (list) {
         list.push(team);
       } else {
         const nextList = [team];
         byGrupo.set(team.grupo, nextList);
-        groups.push({ grupo: team.grupo, teams: nextList });
+        groups.push({ grupo: team.grupo, teams: nextList, avgPreg4: 0 });
       }
     });
+    groups.forEach((g) => {
+      g.avgPreg4 = g.teams.length
+        ? Math.round((g.teams.reduce((sum, t) => sum + t.preg4Base20, 0) / g.teams.length) * 10) /
+          10
+        : 0;
+    });
     return groups;
-  }, [teamScoreboard]);
+  }, [visibleTeamScoreboard]);
+
+  const handleRefreshNotes = async (msg: string) => {
+    clearFeedback();
+    setRefreshingNotes(true);
+    try {
+      await onSyncFromSheets();
+      setStatusMsg(msg);
+    } finally {
+      setRefreshingNotes(false);
+    }
+  };
 
   const gradingStats = useMemo(() => {
     const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
@@ -1742,21 +1780,65 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         </div>
       )}
 
+      {user.needsPasswordChange && !dismissedPassWarn && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-bold">
+                Recomendación de seguridad: actualiza la clave inicial de docente
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-900">
+                Tu cuenta sigue usando la contraseña inicial predeterminada. Cambia tu contraseña personal desde la pestaña de Seguridad para proteger el acceso administrativo.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSection('servidor')}
+              className="min-h-[36px] rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800 whitespace-nowrap"
+            >
+              Cambiar clave ahora
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedPassWarn(true)}
+              className="min-h-[36px] rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap"
+            >
+              Ocultar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* TAB 1 (DEFAULT): EQUIPOS REGISTRADOS Y TABLA ACUMULADA EN VIVO */}
       {section === 'equipos' && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
-            <div className="max-w-2xl">
+          <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="max-w-xl">
               <p className="text-xs font-bold text-[#0F6CBF]">
-                Registro Blindado de Equipos y Pregunta 4 Acumulada (20 pts)
+                Control de Equipos y Pregunta 4 Acumulada (20 pts)
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                Cada equipo registra 4 a 6 integrantes (#1 Jefe). En <strong>Eliminar</strong> puedes elegir{' '}
-                <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> o{' '}
-                <strong>Probando</strong> (borra el registro y entregas de prueba sin dejar historial ni penalización).
+                <strong>Pregunta 4 (20 pts):</strong> 6 Quizzes (<strong>8 pts</strong>) + 6 Tareas (<strong>8 pts</strong>) + Foro (<strong>4 pts</strong>, 2 pts por aporte). Toca cualquier fila para ver los integrantes y el detalle completo.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={teamSearchQuery}
+                  onChange={(e) => setTeamSearchQuery(e.target.value)}
+                  placeholder="Buscar equipo, jefe o integrante..."
+                  aria-label="Buscar equipo, jefe o integrante"
+                  className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0F6CBF] focus:outline-none"
+                />
+              </div>
               <ModernSelect
                 ariaLabel="Filtrar equipos por grupo"
                 size="sm"
@@ -1767,27 +1849,32 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   { value: 'todos', label: 'Todos los grupos' },
                   ...STUDENT_GROUPS.map((g) => ({ value: g, label: g })),
                 ]}
-                className="min-w-[165px]"
+                className="min-w-[155px]"
               />
               <button
                 type="button"
-                onClick={async () => {
-                  await onSyncFromSheets();
-                  setStatusMsg('Tabla de equipos, registros y notas actualizada desde el servidor.');
-                }}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+                disabled={refreshingNotes}
+                onClick={() =>
+                  void handleRefreshNotes(
+                    'Notas, equipos y entregas actualizadas desde el servidor.'
+                  )
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Actualizar tabla</span>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingNotes ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{refreshingNotes ? 'Actualizando...' : 'Refrescar notas'}</span>
               </button>
-              {teamScoreboard.length > 0 && (
+              {visibleTeamScoreboard.length > 0 && (
                 <button
                   type="button"
                   onClick={handleExportScoreboardCsv}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0 whitespace-nowrap"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Exportar notas (CSV)</span>
+                  <span>Exportar CSV</span>
                 </button>
               )}
               {onClearAllRecords && !confirmClearAllRecords && (
@@ -1797,10 +1884,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     clearFeedback();
                     setConfirmClearAllRecords(true);
                   }}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 shrink-0 whitespace-nowrap"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Borrar todos los registros</span>
+                  <span>Borrar todo</span>
                 </button>
               )}
             </div>
@@ -1922,79 +2009,88 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           )}
 
-          {teamScoreboard.length === 0 ? (
+          {visibleTeamScoreboard.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-              Aún no hay equipos registrados en este filtro. En cuanto el Jefe de Equipo inicie sesión con sus 4 a 6 integrantes (o envíe un quiz/tarea/foro), la fila se completará aquí en vivo.
+              {teamSearchQuery.trim()
+                ? `No se encontraron equipos que coincidan con "${teamSearchQuery.trim()}".`
+                : 'Aún no hay equipos registrados en este filtro. En cuanto el Jefe de Equipo inicie sesión con sus 4 a 6 integrantes (o envíe un quiz/tarea/foro), la fila aparecerá aquí en vivo.'}
             </div>
           ) : (
-            <>
-              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Tabla Acumulada en Vivo por Grupo y Equipo
-                    </h3>
-                    <p className="text-[11px] text-slate-600">
-                      Pregunta 4 (20 pts) = 6 Quizzes (8 pts) + 6 Tareas (8 pts) + Foro (4 pts) − Penalizaciones por reinicio injustificado (-2 pts).
-                    </p>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                    {teamScoreboard.length} equipo(s)
-                  </span>
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Cuadro Acumulado de Calificaciones por Grupo y Equipo
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Cada fila muestra el resumen numérico exacto; abre <strong>Detalles</strong> para ver integrantes, fechas y acceder directo al proyecto.
+                  </p>
                 </div>
-                {(statusMsg || errorMsg) && (
-                  <div
-                    className={`border-b px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
-                      errorMsg
-                        ? 'border-red-200 bg-red-50 text-red-800'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    }`}
+                <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                  {visibleTeamScoreboard.length} equipo(s)
+                </span>
+              </div>
+              {(statusMsg || errorMsg) && (
+                <div
+                  className={`border-b px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
+                    errorMsg
+                      ? 'border-red-200 bg-red-50 text-red-800'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <span>{errorMsg || statusMsg}</span>
+                  <button
+                    type="button"
+                    onClick={clearFeedback}
+                    className="shrink-0 text-[11px] font-semibold underline opacity-80 hover:opacity-100"
                   >
-                    <span>{errorMsg || statusMsg}</span>
-                    <button
-                      type="button"
-                      onClick={clearFeedback}
-                      className="shrink-0 text-[11px] font-semibold underline opacity-80 hover:opacity-100"
-                    >
-                      Ocultar
-                    </button>
-                  </div>
-                )}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
-                      <tr>
-                        <th className="px-3 py-2.5">Grupo · Equipo</th>
-                        <th className="px-3 py-2.5">Jefe (#1)</th>
-                        <th className="px-3 py-2.5">Integrantes (4–6)</th>
-                        <th className="px-3 py-2.5">Fecha de registro / Límite</th>
-                        <th className="px-3 py-2.5 tabular-nums">Quizzes (/8)</th>
-                        <th className="px-3 py-2.5 tabular-nums">Tareas (/8)</th>
-                        <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
-                        <th className="px-3 py-2.5 tabular-nums">Preg. 4 (/20)</th>
-                        <th className="px-3 py-2.5 tabular-nums">Proyecto (/100)</th>
-                        <th className="px-3 py-2.5 text-right">Eliminar / Reiniciar</th>
-                      </tr>
-                    </thead>
-                    {scoreboardByGroup.map((groupBlock) => (
-                      <tbody key={`grp-${groupBlock.grupo}`} className="divide-y divide-slate-100">
-                        <tr className="border-y border-blue-200 bg-blue-50/80">
-                          <td colSpan={10} className="px-3 py-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F6CBF]">
-                                <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Grupo {groupBlock.grupo}</span>
-                              </span>
-                              <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
-                                {groupBlock.teams.length} registro(s) ordenado(s) por fecha
+                    Ocultar
+                  </button>
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold text-slate-600">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Equipo</th>
+                      <th className="px-3.5 py-2.5">Registro</th>
+                      <th className="px-3 py-2.5 tabular-nums">Quizzes /8</th>
+                      <th className="px-3.5 py-2.5 tabular-nums">Tareas /8</th>
+                      <th className="px-3.5 py-2.5 tabular-nums">Foro /4</th>
+                      <th className="px-3.5 py-2.5 tabular-nums">Preg. 4 /20</th>
+                      <th className="px-3.5 py-2.5 tabular-nums">Proyecto /100</th>
+                      <th className="px-3.5 py-2.5 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  {scoreboardByGroup.map((groupBlock) => (
+                    <tbody key={`grp-${groupBlock.grupo}`} className="divide-y divide-slate-100">
+                      <tr className="border-y border-blue-200 bg-blue-50/80">
+                        <td colSpan={8} className="px-3.5 py-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F6CBF]">
+                              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Grupo {groupBlock.grupo}</span>
+                            </span>
+                            <div className="flex items-center gap-3 font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
+                              <span>{groupBlock.teams.length} equipo(s)</span>
+                              <span className="rounded bg-white px-2 py-0.5 border border-blue-200 text-[#0F6CBF]">
+                                Prom. Preg. 4: {groupBlock.avgPreg4}/20
                               </span>
                             </div>
-                          </td>
-                        </tr>
-                        {groupBlock.teams.map((team) => {
+                          </div>
+                        </td>
+                      </tr>
+                      {groupBlock.teams.map((team) => {
                         const isConfirmingReset = confirmResetTeamKey === team.key;
                         const isResetting = resettingTeamKey === team.key;
                         const isClearingPenalty = clearingPenaltyKey === team.key;
+                        const isExpanded = !!expandedTeamKeys[team.key];
+
+                        const toggleExpanded = () =>
+                          setExpandedTeamKeys((prev) => ({
+                            ...prev,
+                            [team.key]: !prev[team.key],
+                          }));
 
                         const triggerReset = async (modo: TeamResetMode) => {
                           if (!onResetTeamProgress) return;
@@ -2037,259 +2133,294 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         };
 
                         return (
-                          <tr key={`row-${team.key}`} className="hover:bg-slate-50/60">
-                            <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
-                              {team.grupo} · {team.equipo}
-                            </td>
-                            <td className="px-3 py-2.5 text-slate-800 font-medium">
-                              {team.responsable || '—'}
-                            </td>
-                            <td className="px-3 py-2.5 text-[11px] text-slate-600 max-w-[240px]">
-                              {team.memberCount > 0 && (
-                                <span
-                                  className={`mr-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                                    team.memberCount >= 4 && team.memberCount <= 6
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : 'bg-amber-50 text-amber-800 border border-amber-200'
-                                  }`}
+                          <React.Fragment key={`row-${team.key}`}>
+                            <tr
+                              className={`transition-colors ${
+                                isExpanded ? 'bg-blue-50/30' : 'hover:bg-slate-50/70'
+                              }`}
+                            >
+                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={toggleExpanded}
+                                  className="inline-flex items-center gap-1.5 text-left font-bold text-slate-900 hover:text-[#0F6CBF]"
+                                  aria-expanded={isExpanded}
                                 >
-                                  {team.memberCount} int.
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                  )}
+                                  <span>{team.equipo}</span>
+                                  {team.memberCount > 0 && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                        team.memberCount >= 4 && team.memberCount <= 6
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      }`}
+                                    >
+                                      {team.memberCount} int.
+                                    </span>
+                                  )}
+                                </button>
+                              </td>
+                              <td className="px-3.5 py-2.5 max-w-[200px]">
+                                <p className="truncate font-semibold text-slate-800">
+                                  {team.responsable || 'Sin jefe registrado'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 whitespace-nowrap">
+                                  {team.displayDate || 'Fecha pendiente'}
+                                </p>
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                <strong className="text-slate-900">{team.quizzesPts8}</strong>
+                                <span className="text-slate-400">/8</span>{' '}
+                                <span className="text-[10px] text-slate-500">
+                                  ({team.quizzesCount}/6)
                                 </span>
-                              )}
-                              <span>{team.integrantes || '—'}</span>
-                              {team.reinicios ? (
-                                <span className="ml-1 text-[10px] text-amber-700 font-semibold">
-                                  · Reiniciado {team.reinicios}x
-                                  {team.ultimoMotivoReinicio
-                                    ? ` (${team.ultimoMotivoReinicio})`
-                                    : ''}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                <strong className="text-slate-900">{team.tareasPts8}</strong>
+                                <span className="text-slate-400">/8</span>{' '}
+                                <span className="text-[10px] text-slate-500">
+                                  ({team.tasksCount}/6)
                                 </span>
-                              ) : null}
-                            </td>
-                            <td className="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">
-                              <p className="font-semibold text-slate-800">
-                                {team.displayDate || 'Fecha pendiente'}
-                              </p>
-                              <p className="text-[10px] text-slate-500">
-                                Límite: {team.fechaLimite || 'Fin del período'}
-                              </p>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                              <strong>{team.quizzesPts8}</strong>/8{' '}
-                              <span className="text-[10px] text-slate-500">
-                                ({team.quizzesCount}/6)
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                              <strong>{team.tareasPts8}</strong>/8{' '}
-                              <span className="text-[10px] text-slate-500">
-                                ({team.tasksCount}/6)
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                              <strong>{team.foroPts4}</strong>/4
-                            </td>
-                            <td className="px-3 py-2.5 font-mono font-bold text-[#0F6CBF] tabular-nums whitespace-nowrap">
-                              <div>{team.preg4Base20}/20</div>
-                              {team.penalizacionPts > 0 && (
-                                <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-red-700">
-                                  <span>-{team.penalizacionPts} pts</span>
-                                  <button
-                                    type="button"
-                                    disabled={isClearingPenalty}
-                                    onClick={async () => {
-                                      setClearingPenaltyKey(team.key);
-                                      await clearTeamPenaltyInSheets({
-                                        rol: user.rol,
-                                        token: user.token,
-                                        grupo: team.grupo,
-                                        equipo: team.equipo,
-                                      });
-                                      setClearingPenaltyKey(null);
-                                      setLocalPenaltyVersion((v) => v + 1);
-                                      await onSyncFromSheets();
-                                      setStatusMsg(
-                                        `Penalización retirada para ${team.grupo} · ${team.equipo}.`
-                                      );
-                                    }}
-                                    title="Retirar penalización de prueba sin borrar entregas"
-                                    className="underline text-slate-500 hover:text-slate-900 font-sans font-semibold"
-                                  >
-                                    {isClearingPenalty ? '...' : 'Quitar'}
-                                  </button>
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                <strong className="text-slate-900">{team.foroPts4}</strong>
+                                <span className="text-slate-400">/4</span>{' '}
+                                <span className="text-[10px] text-slate-500">
+                                  ({team.forumTotal} ap.)
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono font-bold text-[#0F6CBF] tabular-nums whitespace-nowrap">
+                                <span>{team.preg4Base20}/20</span>
+                                {team.penalizacionPts > 0 && (
+                                  <span className="ml-1.5 rounded bg-red-50 border border-red-200 px-1 py-0.5 text-[10px] font-bold text-red-700">
+                                    -{team.penalizacionPts}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                                {team.project ? (
+                                  team.project.estado === 'Calificado' ? (
+                                    <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bold text-emerald-700">
+                                      {team.project.nota_total ?? 0}/100
+                                    </span>
+                                  ) : (
+                                    <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                      Subido
+                                    </span>
+                                  )
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td
+                                className={`px-3.5 py-2.5 text-right ${
+                                  isConfirmingReset ? 'min-w-[260px]' : 'whitespace-nowrap'
+                                }`}
+                              >
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  {!isConfirmingReset && (
+                                    <button
+                                      type="button"
+                                      onClick={toggleExpanded}
+                                      className="min-h-[34px] rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                                    >
+                                      {isExpanded ? 'Cerrar' : 'Detalles'}
+                                    </button>
+                                  )}
+                                  {onResetTeamProgress &&
+                                    (isConfirmingReset ? (
+                                      <div className="inline-flex flex-col items-end rounded-lg border border-slate-200 bg-slate-50/90 p-2.5">
+                                        <div className="flex flex-wrap items-center justify-end gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={isResetting}
+                                            onClick={() => void triggerReset('justificado')}
+                                            title="Reiniciar registro por reclamo válido sin penalización (0 pts)"
+                                            className="min-h-[34px] rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap"
+                                          >
+                                            {isResetting ? '...' : 'Justificado (0)'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isResetting}
+                                            onClick={() => void triggerReset('injustificado')}
+                                            title="Reiniciar por error o trampa injustificada con -2 puntos"
+                                            className="min-h-[34px] rounded-md bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
+                                          >
+                                            {isResetting ? '...' : 'Injustif. (-2)'}
+                                          </button>
+                                        </div>
+                                        <div className="mt-2 flex w-full flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-2">
+                                          <button
+                                            type="button"
+                                            disabled={isResetting}
+                                            onClick={() => void triggerReset('probando')}
+                                            title="Eliminar registro, entregas y foro de prueba sin historial ni penalización"
+                                            className="min-h-[34px] rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
+                                          >
+                                            {isResetting ? '...' : 'Probando'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={isResetting}
+                                            onClick={() => setConfirmResetTeamKey(null)}
+                                            title="Retornar sin pérdidas ni cambios"
+                                            className="min-h-[34px] rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                                          >
+                                            Retornar
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmResetTeamKey(team.key)}
+                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+                                      >
+                                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                        <span>Eliminar</span>
+                                      </button>
+                                    ))}
                                 </div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
-                              {team.project
-                                ? team.project.estado === 'Calificado'
-                                  ? `${team.project.nota_total ?? 0}/100`
-                                  : 'Subido'
-                                : '—'}
-                            </td>
-                            <td className={`px-3 py-2.5 text-right ${isConfirmingReset ? 'min-w-[270px]' : 'whitespace-nowrap'}`}>
-                              {onResetTeamProgress &&
-                                (isConfirmingReset ? (
-                                  <div className="inline-flex flex-col items-end rounded-lg border border-slate-200 bg-slate-50/90 p-2.5">
-                                    <div className="flex flex-wrap items-center justify-end gap-2.5">
-                                      <button
-                                        type="button"
-                                        disabled={isResetting}
-                                        onClick={() => void triggerReset('justificado')}
-                                        title="Reiniciar registro por reclamo válido sin penalización (0 pts)"
-                                        className="min-h-[36px] rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 whitespace-nowrap"
-                                      >
-                                        {isResetting ? '...' : 'Justificado (0)'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={isResetting}
-                                        onClick={() => void triggerReset('injustificado')}
-                                        title="Reiniciar por error o trampa injustificada con -2 puntos"
-                                        className="min-h-[36px] rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 whitespace-nowrap"
-                                      >
-                                        {isResetting ? '...' : 'Injustif. (-2)'}
-                                      </button>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="bg-slate-50/75">
+                                <td colSpan={8} className="px-4 py-3.5">
+                                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">
+                                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
+                                      <p className="font-bold text-slate-900">
+                                        Integrantes y Registro
+                                      </p>
+                                      <p className="text-[11px] text-slate-700">
+                                        <strong>Jefe (#1):</strong> {team.responsable || '—'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                                        <strong>Lista:</strong> {team.integrantes || '—'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500">
+                                        <strong>Límite:</strong> {team.fechaLimite || 'Fin del período'}
+                                        {team.reinicios
+                                          ? ` · Reiniciado ${team.reinicios}x (${team.ultimoMotivoReinicio || 'sin motivo'})`
+                                          : ''}
+                                      </p>
                                     </div>
-                                    <div className="mt-2.5 flex w-full flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-2.5">
-                                      <button
-                                        type="button"
-                                        disabled={isResetting}
-                                        onClick={() => void triggerReset('probando')}
-                                        title="Eliminar registro, entregas y foro de prueba sin historial ni penalización"
-                                        className="min-h-[36px] rounded-md border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 whitespace-nowrap"
-                                      >
-                                        {isResetting ? '...' : 'Probando'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={isResetting}
-                                        onClick={() => setConfirmResetTeamKey(null)}
-                                        title="Retornar sin pérdidas ni cambios"
-                                        className="min-h-[36px] rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-                                      >
-                                        Retornar
-                                      </button>
+
+                                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
+                                      <p className="font-bold text-slate-900">
+                                        Desglose Pregunta 4 ({team.preg4Base20}/20 pts)
+                                      </p>
+                                      <div className="grid grid-cols-3 gap-2 pt-0.5 text-[11px] font-mono tabular-nums">
+                                        <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                                          <span className="block text-[10px] font-sans text-slate-500">Quizzes</span>
+                                          <strong className="text-slate-900">{team.quizzesPts8}/8</strong>
+                                          <span className="block text-[10px] text-slate-500">
+                                            {team.quizzesAvg !== null ? `${team.quizzesAvg}% prom.` : '—'}
+                                          </span>
+                                        </div>
+                                        <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                                          <span className="block text-[10px] font-sans text-slate-500">Tareas</span>
+                                          <strong className="text-slate-900">{team.tareasPts8}/8</strong>
+                                          <span className="block text-[10px] text-slate-500">
+                                            {team.tareasAvg !== null ? `${team.tareasAvg}% prom.` : '—'}
+                                          </span>
+                                        </div>
+                                        <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
+                                          <span className="block text-[10px] font-sans text-slate-500">Foro</span>
+                                          <strong className="text-slate-900">{team.foroPts4}/4</strong>
+                                          <span className="block text-[10px] text-slate-500">
+                                            {team.forumTotal} aporte(s)
+                                          </span>
+                                        </div>
+                                      </div>
+                                      {team.penalizacionPts > 0 && (
+                                        <div className="flex items-center justify-between gap-2 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-800">
+                                          <span>Penalización activa: -{team.penalizacionPts} pts</span>
+                                          <button
+                                            type="button"
+                                            disabled={isClearingPenalty}
+                                            onClick={async () => {
+                                              setClearingPenaltyKey(team.key);
+                                              await clearTeamPenaltyInSheets({
+                                                rol: user.rol,
+                                                token: user.token,
+                                                grupo: team.grupo,
+                                                equipo: team.equipo,
+                                              });
+                                              setClearingPenaltyKey(null);
+                                              setLocalPenaltyVersion((v) => v + 1);
+                                              await onSyncFromSheets();
+                                              setStatusMsg(
+                                                `Penalización retirada para ${team.grupo} · ${team.equipo}.`
+                                              );
+                                            }}
+                                            className="underline text-red-900 hover:text-red-700"
+                                          >
+                                            {isClearingPenalty ? 'Quitando...' : 'Quitar penalización'}
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="rounded-lg border border-slate-200 bg-white p-3 flex flex-col justify-between gap-2">
+                                      <div className="space-y-1">
+                                        <p className="font-bold text-slate-900">
+                                          Proyecto Final y Acciones Rápidas
+                                        </p>
+                                        {team.project ? (
+                                          <p className="text-[11px] text-slate-600">
+                                            {team.project.estado === 'Calificado'
+                                              ? `Informe: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60 · Total: ${team.project.nota_total ?? 0}/100`
+                                              : `Archivo entregado: ${team.project.archivo_nombre} (por evaluar)`}
+                                          </p>
+                                        ) : (
+                                          <p className="text-[11px] text-slate-500">
+                                            Aún no ha subido el Proyecto Final.
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {team.project && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setProjectGroupFilter(team.grupo);
+                                              setSection('proyectos');
+                                            }}
+                                            className="min-h-[34px] rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap"
+                                          >
+                                            Ir al proyecto →
+                                          </button>
+                                        )}
+                                        {onEnterTestPreview && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onEnterTestPreview(team.grupo, team.equipo)}
+                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                                          >
+                                            <FlaskConical className="h-3 w-3 text-[#C85A00]" aria-hidden="true" />
+                                            <span>Vista del equipo</span>
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmResetTeamKey(team.key)}
-                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Eliminar</span>
-                                  </button>
-                                ))}
-                            </td>
-                          </tr>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
                         );
-                        })}
-                      </tbody>
-                    ))}
-                  </table>
-                </div>
+                      })}
+                    </tbody>
+                  ))}
+                </table>
               </div>
-
-              {/* Tarjetas detalladas por equipo */}
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {teamScoreboard.map((team) => (
-                  <div
-                    key={team.key}
-                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Users className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                          <h3 className="text-sm font-bold text-slate-900">
-                            {team.grupo} · {team.equipo}
-                          </h3>
-                        </div>
-                        {team.responsable && (
-                          <p className="mt-0.5 text-[11px] text-slate-600">
-                            <strong>Jefe (#1):</strong> {team.responsable} ({team.memberCount} int.)
-                          </p>
-                        )}
-                        {team.integrantes && (
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            <strong>Integrantes:</strong> {team.integrantes}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span className="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                          Preg. 4: {team.preg4Base20}/20
-                        </span>
-                        {team.penalizacionPts > 0 && (
-                          <span className="rounded bg-red-50 border border-red-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-red-700 tabular-nums">
-                            Penalización: -{team.penalizacionPts} pts
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <p className="text-[11px] text-slate-500">Quizzes (8 pts)</p>
-                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                          {team.quizzesCount}/6{' '}
-                          <span className="text-[11px] font-normal text-slate-600">
-                            {team.quizzesAvg !== null ? `(${team.quizzesAvg}%)` : ''}
-                          </span>
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <p className="text-[11px] text-slate-500">Tareas (8 pts)</p>
-                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                          {team.tasksCount}/6{' '}
-                          <span className="text-[11px] font-normal text-slate-600">
-                            {team.tareasAvg !== null ? `(${team.tareasAvg}%)` : ''}
-                          </span>
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <p className="text-[11px] text-slate-500">Foro (4 pts)</p>
-                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                          {team.forumTotal} {team.forumTotal === 1 ? 'aporte' : 'aportes'}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <p className="text-[11px] text-slate-500">Proyecto</p>
-                        <p className="mt-0.5 font-mono font-bold text-slate-900 tabular-nums">
-                          {team.project
-                            ? team.project.estado === 'Calificado'
-                              ? `${team.project.nota_total ?? 0}/100`
-                              : 'Subido'
-                            : 'Pendiente'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {team.project && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FA] px-3 py-2 text-[11px]">
-                        <span className="truncate text-slate-700">
-                          {team.project.estado === 'Calificado'
-                            ? `Archivo: ${team.project.nota_teoria ?? 0}/40 · Oral: ${team.project.nota_practica ?? 0}/60`
-                            : `Archivo: ${team.project.archivo_nombre} (por evaluar)`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProjectGroupFilter(team.grupo);
-                            setSection('proyectos');
-                          }}
-                          className="font-bold text-[#0F6CBF] hover:underline shrink-0"
-                        >
-                          Ir al proyecto →
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -2840,14 +2971,19 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               />
               <button
                 type="button"
-                onClick={async () => {
-                  await onSyncFromSheets();
-                  setStatusMsg('Notas de equipos, tareas y quizzes actualizadas desde el servidor.');
-                }}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+                disabled={refreshingNotes}
+                onClick={() =>
+                  void handleRefreshNotes(
+                    'Notas de equipos, tareas y quizzes actualizadas desde el servidor.'
+                  )
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Actualizar todo</span>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingNotes ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{refreshingNotes ? 'Actualizando...' : 'Refrescar notas'}</span>
               </button>
             </div>
           </div>
@@ -3402,15 +3538,23 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               const qPts =
                                 currentScores[q.id] ?? (chosenIdx === q.correcta ? 100 : 0);
                               const isAutoRight = chosenIdx === q.correcta;
+                              const isTimedOut = attempt.timedOutQuestionIds?.includes(q.id);
                               return (
                                 <div
                                   key={q.id}
                                   className="rounded-lg border border-slate-200 bg-[#F8F9FA] p-3.5 space-y-2"
                                 >
                                   <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <p className="text-xs font-semibold text-[#1D2125]">
-                                      {idx + 1}. {q.pregunta}
-                                    </p>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <p className="text-xs font-semibold text-[#1D2125]">
+                                        {idx + 1}. {q.pregunta}
+                                      </p>
+                                      {isTimedOut && (
+                                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                          Tiempo agotado (-1 pt)
+                                        </span>
+                                      )}
+                                    </div>
                                     <span
                                       className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
                                         qPts >= 100
@@ -3939,14 +4083,19 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
               <button
                 type="button"
-                onClick={async () => {
-                  await onSyncFromSheets();
-                  setStatusMsg('Proyectos finales actualizados desde el buzón del profesor.');
-                }}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
+                disabled={refreshingNotes}
+                onClick={() =>
+                  void handleRefreshNotes(
+                    'Proyectos finales y notas actualizados desde el servidor.'
+                  )
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Actualizar proyectos</span>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingNotes ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{refreshingNotes ? 'Actualizando...' : 'Refrescar notas'}</span>
               </button>
             </div>
           </div>
@@ -5488,6 +5637,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 setSavingPass(false);
                 setNewProfPass('');
                 setConfirmProfPass('');
+                setDismissedPassWarn(true);
                 if (sync.synced) {
                   setStatusMsg('Contraseña actualizada en el servidor del aula y en este dispositivo.');
                 } else {
@@ -5613,6 +5763,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 if (res.ok) {
                   setNewUserPass('');
                   setConfirmUserPass('');
+                  if (isProfTarget) setDismissedPassWarn(true);
                   setStatusMsg(
                     `Contraseña actualizada en el servidor para "${targetUserLogin}". Comparte la nueva clave únicamente con ese grupo.`
                   );
@@ -5702,7 +5853,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     type="button"
                     onClick={() => {
                       const cleanTag = targetUserLogin.replace(/\s+/g, '').toUpperCase().slice(0, 6);
-                      const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+                      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                      const bytes = new Uint8Array(6);
+                      window.crypto.getRandomValues(bytes);
+                      const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
                       const generated = `IPU-${cleanTag}#${suffix}`;
                       setNewUserPass(generated);
                       setConfirmUserPass(generated);

@@ -1,20 +1,34 @@
 import type {
   Course,
   ForumPost,
-  MoodleEvidenceSnapshot,
   Participant,
   ProjectRubricCheckItem,
   ProjectRubricCriterion,
-  ReferenceAnswerPattern,
   ReferencePatternSection,
   Submission,
 } from '../types/moodle';
+import type { LmsTapCriterion } from '../lib/taskScoring';
 
-export const APP_VERSION = 'v2.0';
+export {
+  type LmsTapCriterion,
+  PREGUNTA4_QUIZ_TOTAL,
+  PREGUNTA4_TASK_TOTAL,
+  PREGUNTA4_QUIZ_MAX_PTS,
+  PREGUNTA4_TASK_MAX_PTS,
+  PREGUNTA4_FORUM_MAX_PTS,
+  PREGUNTA4_FORUM_UNIT_PTS,
+  PREGUNTA4_QUIZ_UNIT_PTS,
+  PREGUNTA4_TASK_UNIT_PTS,
+  calculatePregunta4Base20,
+  TASK_LMS_CRITERIA,
+  TASK_REFERENCE_PATTERNS,
+  DEFAULT_TASK_INSTRUCTIONS,
+  evaluateTaskAutoScore,
+} from '../lib/taskScoring';
+
+export const APP_VERSION = 'v2.1';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
-export const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbw8ncl503ru4RIuIfXw6j3EHyoAmW7G4lbzgsGEbzPec1WRW61TtxhfH_HbC1mzkV0YQQ/exec';
 
 export const GRADE_LEVELS = [
   {
@@ -38,13 +52,6 @@ export const GRADE_LEVELS = [
 ];
 
 export const STUDENT_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
-
-export const GROUP_DEFAULT_PASSWORDS: Record<string, string> = {
-  '12mo 1': 'ipu121',
-  '12mo 2': 'ipu122',
-  '12mo 3': 'ipu123',
-  '12mo 4': 'ipu124',
-};
 
 export const TEAM_MIN_MEMBERS = 4;
 export const TEAM_STANDARD_MEMBERS = 5;
@@ -176,40 +183,6 @@ export function teamRostersMatch(
   return setA.every((val, idx) => val === setB[idx]);
 }
 
-export interface LmsTapCriterion {
-  id: string;
-  label: string;
-  detail: string;
-  maxPuntos: number;
-}
-
-export const TASK_LMS_CRITERIA: LmsTapCriterion[] = [
-  {
-    id: 'claridad',
-    label: 'Claridad y redacción',
-    detail: 'Expresa ideas ordenadas y sin ambigüedades.',
-    maxPuntos: 25,
-  },
-  {
-    id: 'dominio',
-    label: 'Dominio conceptual',
-    detail: 'Aplica correctamente conceptos de ciberseguridad o protocolos.',
-    maxPuntos: 30,
-  },
-  {
-    id: 'ejemplos',
-    label: 'Ejemplos y aplicación práctica',
-    detail: 'Incluye medidas o casos concretos reales.',
-    maxPuntos: 25,
-  },
-  {
-    id: 'cumplimiento',
-    label: 'Cumplimiento de consigna',
-    detail: 'Responde todos los incisos solicitados en la tarea.',
-    maxPuntos: 20,
-  },
-];
-
 export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
   {
     id: 'portada',
@@ -250,7 +223,7 @@ export const FINAL_PROJECT_DOC_PARAMS_BASE100: LmsTapCriterion[] = [
     id: 'preg4',
     label: '6. Pregunta 4: Interacción en Moodle (Quiz, Foro y Tarea)',
     detail:
-      'Vale 20 puntos automáticos exclusivos de 6 Quizzes (~1.33 pts c/u = 8 pts), 6 Tareas (~1.33 pts c/u = 8 pts) y Foro (4 pts) en el Aula Virtual (recalificable por el docente).',
+      'Vale 20 puntos exactos dentro del documento: Quizzes (8 pts) + Tareas (8 pts) + Foro (4 pts: 2 pts por aporte, máx. 2 aportes), recalificable por el docente.',
     maxPuntos: 20,
   },
   {
@@ -358,12 +331,12 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
     titulo: '6. Pregunta 4: Interacción real en Moodle — Quiz, Foro y Tarea (20 pts)',
     maxPuntos: 20,
     obligatorio: [
-      'Quizzes 1–6 completados (~1.33 pts c/u = hasta 8 pts; fallar en intento 1 resta 1 pt y reintento recupera máx. 0.5 pt)',
-      'Tareas 1–6 entregadas y evaluadas (~1.33 pts c/u = hasta 8 pts; autoevaluadas por la app y recalificables por el profesor)',
-      'Participación activa del equipo en el Foro de debate (hasta 4 pts)',
+      'Quizzes 1–6 completados (hasta 8 pts; fallar o agotar el tiempo pierde 1 pt, el reintento recupera máx. 0.5 pts)',
+      'Tareas 1–6 entregadas y evaluadas (hasta 8 pts; autoevaluadas y recalificables por el profesor)',
+      'Participación activa en el Foro de debate (2 pts por aporte · máx. 2 aportes = 4 pts)',
     ],
     criterioCompleto:
-      'Los 20 puntos salen directamente de la interacción del equipo en 6 Quizzes (8), 6 Tareas (8) y Foro (4), recalificable por el profesor.',
+      'Los 20 puntos salen de forma directa y transparente de Quizzes (8) + Tareas (8) + Foro (4), recalificable por el profesor.',
     alertaSuperficial:
       'Falta completar quizzes, entregar tareas o participar en el foro dentro del Aula Virtual.',
     ejemploModelo:
@@ -403,419 +376,11 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
   },
 ];
 
-export const PREGUNTA4_QUIZ_TOTAL = 6;
-export const PREGUNTA4_TASK_TOTAL = 6;
-export const PREGUNTA4_QUIZ_UNIT_PTS = 8 / 6; // 6 * 1.333... = 8.0 pts
-export const PREGUNTA4_TASK_UNIT_PTS = 8 / 6; // 6 * 1.333... = 8.0 pts
-export const PREGUNTA4_FORUM_MAX_PTS = 4; // 4.0 pts
-
-export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
-  if (typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)) {
-    return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20 * 10) / 10));
-  }
-  const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, ev.totalClases || PREGUNTA4_QUIZ_TOTAL);
-  const completedQuizzesRatio = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef);
-  const quizPerformance = (ev.promedioCuestionarios ?? 0) / 100;
-  // Cada quiz vale ~1.33 pts (8 pts total con 6 quizzes al 100%)
-  const quizPts = completedQuizzesRatio * quizPerformance * 8;
-
-  const completedTasksRatio = Math.min(1, ev.tareasEntregadas / PREGUNTA4_TASK_TOTAL);
-  // Cada tarea vale ~1.33 pts (8 pts total con 6 tareas al 100%)
-  const taskPts =
-    ev.promedioTareas !== undefined && ev.promedioTareas !== null
-      ? completedTasksRatio * (ev.promedioTareas / 100) * 8
-      : completedTasksRatio * 4;
-
-  const foroPts = ev.mensajesForo >= 2 ? 4 : ev.mensajesForo >= 1 ? 2.5 : 0;
-  const penalty = Math.max(0, Number(ev.penalizacionReiniciosPts) || 0);
-
-  return Math.max(
-    0,
-    Math.min(20, Math.round((quizPts + taskPts + foroPts - penalty) * 10) / 10)
-  );
-}
-
-const TASK_SPECIFIC_KEYWORDS: Record<string, string[]> = {
-  'tarea-cib-1': ['permiso', 'clave', 'contrase', '2fa', 'privacidad', 'apk', 'riesgo', 'bloqueo'],
-  'tarea-cib-2': ['phishing', 'urgencia', 'enlace', 'sms', 'whatsapp', 'correo', 'ingenieria social', 'estafa'],
-  'tarea-cib-3': ['https', 'tls', 'cifr', 'dns', 'ip', 'ssh', 'sftp', 'ftp', 'telnet'],
-  'tarea-cib-4': ['2fa', 'doble', 'codigo', 'frase', 'gestor', 'caracter', 'cuenta', 'clave'],
-  'tarea-cib-5': ['3-2-1', 'copia', 'respaldo', 'nube', 'desconect', 'incidente', 'sesion', 'cambiar'],
-  'tarea-cib-6': ['privacidad', 'huella', 'perfil', 'doxing', 'ciberacoso', 'geolocaliz', 'redes', 'oversharing', 'sharenting', '2fa'],
-};
-
-const GENERAL_TECH_KEYWORDS = [
-  'cifr',
-  'clave',
-  'contrase',
-  'https',
-  'tls',
-  'protocolo',
-  'phishing',
-  '2fa',
-  'dns',
-  'ssh',
-  'sftp',
-  'moodle',
-  'permiso',
-  'segur',
-  'privacidad',
-  'respaldo',
-  'riesgo',
-  'brecha',
-  'red',
-  'huella',
-  'redes',
-  'perfil',
-  'acoso',
-];
-
-export const TASK_REFERENCE_PATTERNS: Record<string, ReferenceAnswerPattern[]> = {
-  'tarea-cib-1': [
-    {
-      id: 'pat-1a',
-      enfoque: 'Revisión de permisos, bloqueo y tienda oficial',
-      conceptosClave: [
-        ['permiso', 'acceso', 'camara', 'ubicacion', 'microfono', 'contactos'],
-        ['bloqueo', 'pin', 'huella', 'clave', 'contrasena', 'patron'],
-        ['tienda oficial', 'play store', 'apk', 'desconocid', 'verificar'],
-        ['2fa', 'verificacion', 'doble', 'whatsapp', 'correo'],
-      ],
-      respuestaModelo:
-        'Para proteger el teléfono reviso los permisos de las apps en Ajustes y revoco acceso a cámara o ubicación innecesaria. Configuro bloqueo de pantalla fuerte con PIN largo o huella, instalo solo desde la tienda oficial evitando archivos APK desconocidos y activo verificación en dos pasos en correo y WhatsApp.',
-    },
-    {
-      id: 'pat-1b',
-      enfoque: 'Cifrado, actualizaciones y resguardo del correo principal',
-      conceptosClave: [
-        ['actualiz', 'parche', 'sistema', 'android', 'ios'],
-        ['correo', 'cuenta principal', 'recuperacion', 'sesion'],
-        ['respaldo', 'copia', 'nube', 'fotos', 'datos'],
-        ['permiso', 'riesgo', 'app', 'instalar'],
-      ],
-      respuestaModelo:
-        'Mantengo actualizado el sistema operativo para corregir vulnerabilidades, protejo la cuenta de correo principal que controla el teléfono con contraseña única y segundo factor, reviso permisos excesivos de apps y realizo copias de seguridad periódicas por si el equipo se pierde.',
-    },
-  ],
-  'tarea-cib-2': [
-    {
-      id: 'pat-2a',
-      enfoque: 'Análisis de señales de phishing y verificación independiente',
-      conceptosClave: [
-        ['urgencia', 'premio', 'bloqueo', 'miedo', 'amenaza', 'ingenieria social'],
-        ['enlace', 'dominio', 'url', 'falso', 'remitente', 'http'],
-        ['no abrir', 'no pulsar', 'verificar', 'canal oficial', 'llamar'],
-        ['contrasena', 'codigo', 'sms', 'whatsapp', 'banco', 'datos'],
-      ],
-      respuestaModelo:
-        'El mensaje usa urgencia artificial e ingeniería social para que entregue datos o pulse un enlace falso con dominio alterado. No hago clic ni comparto códigos SMS; verifico directamente entrando al sitio o teléfono oficial y reporto o bloqueo al remitente sospechoso.',
-    },
-    {
-      id: 'pat-2b',
-      enfoque: 'Respuesta ante intento de suplantación por WhatsApp o SMS',
-      conceptosClave: [
-        ['suplantacion', 'phishing', 'smishing', 'estafa', 'engano'],
-        ['codigo', 'otp', 'pin', 'seis digitos', 'credencial'],
-        ['confirmar', 'contacto', 'llamada', 'oficial'],
-        ['bloquear', 'reportar', 'alertar', 'grupo'],
-      ],
-      respuestaModelo:
-        'Es un intento de suplantación o smishing buscando robar códigos de verificación o credenciales. Nunca reenvío códigos de seis dígitos aunque parezca un conocido; confirmo por llamada directa o canal oficial, bloqueo el número y aviso al grupo para evitar víctimas.',
-    },
-  ],
-  'tarea-cib-3': [
-    {
-      id: 'pat-3a',
-      enfoque: 'Diferencia HTTP vs HTTPS y uso de SFTP/SSH frente a Telnet/FTP',
-      conceptosClave: [
-        ['https', 'tls', 'cifrado', 'texto plano', 'http'],
-        ['certificado', 'candado', 'autentic', 'interceptar', 'mitm'],
-        ['ssh', 'sftp', 'scp', 'seguro'],
-        ['ftp', 'telnet', 'inseguro', 'contrasena'],
-      ],
-      respuestaModelo:
-        'HTTP viaja en texto plano y cualquiera en la red puede leer contraseñas, mientras HTTPS usa TLS para cifrar los datos y verificar el certificado del servidor. Por la misma razón sustituyo FTP y Telnet por SFTP y SSH para administrar o transferir archivos cifrados.',
-    },
-    {
-      id: 'pat-3b',
-      enfoque: 'Riesgos en redes Wi-Fi públicas y protección mediante cifrado y DNS',
-      conceptosClave: [
-        ['wifi public', 'red abierta', 'intercept', 'sniffer', 'espionaje'],
-        ['https', 'tls', 'cifr'],
-        ['dns', 'ip', 'suplantacion', 'dominio'],
-        ['ssh', 'sftp', 'vpn', 'cerrar sesion'],
-      ],
-      respuestaModelo:
-        'En redes Wi-Fi abiertas el tráfico sin cifrar como HTTP, FTP o Telnet queda expuesto a interceptación. Al exigir HTTPS con TLS válido, comprobar la dirección del dominio resuelto por DNS y usar protocolos cifrados como SSH o SFTP se evita la captura de credenciales.',
-    },
-  ],
-  'tarea-cib-4': [
-    {
-      id: 'pat-4a',
-      enfoque: 'Frases de paso únicas, gestor y autenticación en dos pasos',
-      conceptosClave: [
-        ['frase', 'larga', '12', 'caracter', 'unica', 'reutiliz'],
-        ['2fa', 'doble factor', 'codigo', 'aplicacion', 'autenticador'],
-        ['gestor', 'bitwarden', 'keepass', 'almacenar'],
-        ['correo', 'recuperacion', 'respaldo'],
-      ],
-      respuestaModelo:
-        'Cambio las contraseñas repetidas por frases de paso largas y únicas de más de 12 caracteres para cada servicio importante. Uso un gestor seguro como Bitwarden o KeePass para recordarlas y activo 2FA con aplicación autenticadora, guardando los códigos de recuperación fuera del teléfono.',
-    },
-    {
-      id: 'pat-4b',
-      enfoque: 'Prevención de relleno de credenciales y protección de cuentas críticas',
-      conceptosClave: [
-        ['filtracion', 'reutiliz', 'credential stuffing', 'brecha'],
-        ['unica', 'distinta', 'complej', 'frase'],
-        ['2fa', 'verificacion', 'segundo factor'],
-        ['sms', 'app autenticadora', 'llave'],
-      ],
-      respuestaModelo:
-        'Reutilizar la misma clave permite que una sola filtración comprometa todas mis cuentas. Aplico contraseñas únicas y extensas por plataforma y añado segundo factor mediante app autenticadora (mejor que SMS) en correo, Moodle y redes sociales.',
-    },
-  ],
-  'tarea-cib-5': [
-    {
-      id: 'pat-5a',
-      enfoque: 'Regla 3-2-1 de copias de seguridad y protocolo ante infección',
-      conceptosClave: [
-        ['3-2-1', 'tres copias', 'dos soportes', 'externa', 'nube', 'pendrive'],
-        ['desconect', 'aislar', 'wifi', 'datos', 'red'],
-        ['cambiar', 'contrasena', 'cerrar sesion', 'dispositivo limpio'],
-        ['restaurar', 'formatear', 'antivirus', 'verificar'],
-      ],
-      respuestaModelo:
-        'Aplico la regla 3-2-1 manteniendo tres copias en dos soportes distintos y una copia desconectada o en la nube para resistir ransomware o fallos. Ante un incidente desconecto el equipo de la red de inmediato, cambio contraseñas y cierro sesiones desde un dispositivo limpio antes de restaurar archivos verificados.',
-    },
-    {
-      id: 'pat-5b',
-      enfoque: 'Contención de cuenta hackeada y recuperación segura de evidencias',
-      conceptosClave: [
-        ['contencion', 'desconect', 'aislar', 'red'],
-        ['revocar', 'cerrar sesion', 'cambiar clave', '2fa'],
-        ['copia', 'respaldo', 'verificar', 'no pagar'],
-        ['reportar', 'informar', 'docente', 'evidencia'],
-      ],
-      respuestaModelo:
-        'Primero aíslo el dispositivo desconectando Wi-Fi y datos para frenar la propagación, luego desde otro equipo limpio cambio claves, cierro todas las sesiones activas y reviso 2FA. Finalmente analizo el sistema y recupero los documentos desde una copia de seguridad limpia y verificada.',
-    },
-  ],
-  'tarea-cib-6': [
-    {
-      id: 'pat-6a',
-      enfoque: 'Reducción de huella digital, privacidad de perfil y metadatos',
-      conceptosClave: [
-        ['huella digital', 'rastro', 'publicacion', 'permanente'],
-        ['privacidad', 'perfil privado', 'etiquet', 'audiencia', 'revisar'],
-        ['ubicacion', 'geolocaliz', 'rutina', 'domicilio', 'oversharing'],
-        ['2fa', 'doxing', 'acoso', 'bloquear', 'captura'],
-      ],
-      respuestaModelo:
-        'Configuro mis redes sociales con perfil privado, aprobación manual de etiquetas y sin publicar ubicación en tiempo real, horarios ni documentos sensibles para evitar oversharing y doxing. Activo 2FA en cada red y, frente a ciberacoso, guardo capturas como evidencia, bloqueo al agresor y reporto sin responder provocaciones.',
-    },
-    {
-      id: 'pat-6b',
-      enfoque: 'Protección frente a sharenting, ingeniería social y suplantación',
-      conceptosClave: [
-        ['oversharing', 'sharenting', 'informacion personal', 'uniforme', 'escuela'],
-        ['perfil', 'privacidad', 'desconocid', 'solicitud'],
-        ['suplantacion', 'ciberacoso', 'evidencia', 'reportar'],
-        ['contrasena', '2fa', 'sesiones'],
-      ],
-      respuestaModelo:
-        'Evito compartir fotos con datos escolares, direcciones o rutinas familiares que faciliten ingeniería social o suplantación. Restrinjo quién puede ver mis listas de amigos y enviarme mensajes, reviso sesiones abiertas periódicamente y uso contraseñas únicas con doble verificación.',
-    },
-  ],
-};
-
-const SPANISH_STOPWORDS = new Set([
-  'para', 'como', 'sobre', 'entre', 'desde', 'hasta', 'esta', 'este', 'esto', 'estos',
-  'estas', 'unos', 'unas', 'donde', 'cuando', 'porque', 'pero', 'sino', 'solo', 'tiene',
-  'tienen', 'hacer', 'debe', 'deben', 'cada', 'todo', 'toda', 'todos', 'todas', 'paso',
-  'pasos', 'explica', 'explicar', 'menciona', 'indica', 'describe', 'redacta', 'escribe',
-  'mediante', 'ejemplo', 'ejemplos', 'caso', 'casos', 'forma', 'manera', 'equipo',
-]);
-
-function normalizeAndTokenize(raw: string): { normalized: string; words: string[]; contentTokens: string[] } {
-  const normalized = raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  const words = normalized.split(/[^a-z0-9-]+/).filter(Boolean);
-  const contentTokens = words.filter((w) => w.length >= 4 && !SPANISH_STOPWORDS.has(w));
-  return { normalized, words, contentTokens };
-}
-
-export function evaluateTaskAutoScore(
-  tareaId: string | number,
-  rawText: string,
-  taskInstructions?: string
-): {
-  puntos: number;
-  retroalimentacion: string;
-  criterios: Record<string, number>;
-  patronCoincidente?: string;
-} {
-  const cleanText = rawText
-    .replace(/^\[Responsable:[^\]]+\]\s*/i, '')
-    .replace(/^\[Autoría verificada\]\s*/i, '')
-    .trim();
-  const { normalized, words, contentTokens } = normalizeAndTokenize(cleanText);
-  const wordCount = words.length;
-  const uniqueWordCount = new Set(words).size;
-
-  if (wordCount < 10 || uniqueWordCount < 7) {
-    const pts = wordCount >= 5 && uniqueWordCount >= 4 ? 25 : 0;
-    return {
-      puntos: pts,
-      retroalimentacion:
-        'Evaluación automática: Respuesta demasiado breve o sin desarrollo técnico suficiente (sujeta a recalificación del profesor).',
-      criterios: {
-        claridad: Math.round(pts * 0.25),
-        dominio: Math.round(pts * 0.3),
-        ejemplos: Math.round(pts * 0.25),
-        cumplimiento: Math.round(pts * 0.2),
-      },
-    };
-  }
-
-  // Anti-copia de la propia consigna de la tarea
-  if (taskInstructions) {
-    const promptTokens = new Set(normalizeAndTokenize(taskInstructions).contentTokens);
-    if (contentTokens.length > 0 && promptTokens.size > 0) {
-      const novelTokens = contentTokens.filter((t) => !promptTokens.has(t));
-      const overlapRatio = 1 - novelTokens.length / contentTokens.length;
-      if (overlapRatio > 0.72 && novelTokens.length < 6) {
-        return {
-          puntos: 20,
-          retroalimentacion:
-            'Evaluación automática (20/100): El texto repite casi textualmente las palabras de la consigna sin aportar explicación propia. Redacta argumentos y soluciones originales (recalificable por el profesor).',
-          criterios: { claridad: 8, dominio: 4, ejemplos: 4, cumplimiento: 4 },
-        };
-      }
-    }
-  }
-
-  const patterns = TASK_REFERENCE_PATTERNS[String(tareaId)] || [];
-  let bestPatternLabel = '';
-  let bestConceptRatio = 0;
-  let bestModelOverlap = 0;
-
-  if (patterns.length > 0) {
-    for (const pat of patterns) {
-      const matchedClusters = pat.conceptosClave.filter((cluster) =>
-        cluster.some((kw) => normalized.includes(kw))
-      ).length;
-      const conceptRatio = matchedClusters / Math.max(1, pat.conceptosClave.length);
-
-      const modelTokens = new Set(normalizeAndTokenize(pat.respuestaModelo).contentTokens);
-      const studentSet = new Set(contentTokens);
-      let shared = 0;
-      modelTokens.forEach((mt) => {
-        if (
-          studentSet.has(mt) ||
-          Array.from(studentSet).some((st) => st.startsWith(mt.slice(0, 5)) || mt.startsWith(st.slice(0, 5)))
-        ) {
-          shared += 1;
-        }
-      });
-      const modelOverlap = shared / Math.max(1, Math.min(12, modelTokens.size));
-
-      const combinedScore = conceptRatio * 0.75 + Math.min(1, modelOverlap) * 0.25;
-      const prevCombined = bestConceptRatio * 0.75 + Math.min(1, bestModelOverlap) * 0.25;
-      if (combinedScore >= prevCombined) {
-        bestConceptRatio = conceptRatio;
-        bestModelOverlap = Math.min(1, modelOverlap);
-        bestPatternLabel = pat.enfoque;
-      }
-    }
-  } else {
-    const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
-    const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
-    const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
-    bestConceptRatio = Math.min(1, Math.max(specificHits / 4, generalHits / 5));
-    bestModelOverlap = Math.min(1, generalHits / 6);
-    bestPatternLabel = 'Criterios técnicos generales';
-  }
-
-  const hasStructure = /(?:1[.)]|2[.)]|3[.)]|•|-|\n|porque|primero|segundo|ademas|ejemplo|medida)/i.test(
-    cleanText
-  );
-  const exampleSignals = /(?:ejemplo|ej\.|caso|whatsapp|correo|telefono|cuenta|sitio|app|red|perfil|copia)/i.test(
-    normalized
-  );
-
-  const clarityPts =
-    wordCount >= 45 && uniqueWordCount >= 30
-      ? 25
-      : wordCount >= 28 && uniqueWordCount >= 20
-      ? 22
-      : wordCount >= 16
-      ? 17
-      : 12;
-
-  const domainBlend = bestConceptRatio * 0.78 + bestModelOverlap * 0.22;
-  const domainPts =
-    domainBlend >= 0.78
-      ? 30
-      : domainBlend >= 0.58
-      ? 25
-      : domainBlend >= 0.35
-      ? 19
-      : domainBlend >= 0.18
-      ? 12
-      : 6;
-
-  const examplesPts =
-    hasStructure && exampleSignals && wordCount >= 28
-      ? 25
-      : (hasStructure || exampleSignals) && wordCount >= 18
-      ? 20
-      : wordCount >= 15
-      ? 14
-      : 8;
-
-  const compliancePts =
-    wordCount >= 32 && bestConceptRatio >= 0.5
-      ? 20
-      : wordCount >= 20 && bestConceptRatio >= 0.25
-      ? 16
-      : 10;
-
-  const total = Math.max(
-    0,
-    Math.min(100, clarityPts + domainPts + examplesPts + compliancePts)
-  );
-  const aportado = Math.round((total / 100) * PREGUNTA4_TASK_UNIT_PTS * 100) / 100;
-  const maxUnitLabel = (Math.round(PREGUNTA4_TASK_UNIT_PTS * 100) / 100).toFixed(2);
-
-  const patternNote = bestPatternLabel ? ` [Patrón comparado: ${bestPatternLabel}]` : '';
-  const retro =
-    total >= 90
-      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Respuesta completa, bien argumentada y alineada con las medidas clave.`
-      : total >= 70
-      ? `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Respuesta sólida; puedes precisar aún más los mecanismos técnicos concretos.`
-      : `Evaluación automática (${total}/100 · +${aportado}/${maxUnitLabel} pts Preg. 4)${patternNote}: Desarrollo parcial o superficial frente a los criterios esperados (recalificable por el docente).`;
-
-  return {
-    puntos: total,
-    retroalimentacion: retro,
-    criterios: {
-      claridad: clarityPts,
-      dominio: domainPts,
-      ejemplos: examplesPts,
-      cumplimiento: compliancePts,
-    },
-    patronCoincidente: bestPatternLabel,
-  };
-}
-
 export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
   titulo: 'Ciberseguridad',
   descripcion:
-    'Curso teórico-práctico de seguridad informática, privacidad en redes sociales y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 6 clases ampliadas, casos reales, laboratorio de phishing, tareas autoevaluables y preparación para el Proyecto Final Moodle.',
+    'Curso teórico-práctico de seguridad informática, privacidad en redes sociales y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 6 clases ampliadas, esquemas interactivos, laboratorio de contraseñas y preparación para el Proyecto Final Moodle.',
   profesor: PROFESSOR_NAME,
   profesor_id: 1,
   codigo: 'CIB-101',
@@ -827,7 +392,7 @@ export const CYBERSECURITY_COURSE: Course = {
       curso_id: 'ciberseguridad-ipu',
       titulo: 'Orientaciones Oficiales · Proyecto Final Teórico-Práctico (12mo)',
       descripcion:
-        'Guía oficial del proyecto "Moodle: plataforma de teleformación" (100 pts → base 40 con 20 pts de Pregunta 4 + 60 pts exposición oral).',
+        'Guía oficial del proyecto "Moodle: plataforma de teleformación" (100 pts totales: Informe 40 + Exposición oral 60; Pregunta 4 = 20 pts en Moodle).',
       url: './assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf',
       origen: 'enlace',
       tamano: 'PDF Oficial',
@@ -840,45 +405,78 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 1,
       titulo: 'Clase 1: Fundamentos de Ciberseguridad, Tríada CIA y Amenazas Reales',
       resumen:
-        'Domina la Tríada CIA (Confidencialidad, Integridad y Disponibilidad), diferencia tipos de malware, evalúa permisos de aplicaciones y resuelve casos reales de ataque.',
-      duracion: '40 min',
+        'Domina la Tríada CIA, evalúa la superficie de ataque del teléfono móvil, distingue malware cotidiano y aplica el principio de mínimo privilegio en casos reales.',
+      duracion: '45 min',
       contenido: [
         {
-          subtitulo: '1. La Tríada CIA: los 3 pilares de la seguridad',
+          subtitulo: '1. La Tríada CIA: cómo se sostiene cualquier sistema seguro',
           texto:
-            'Todo sistema informático —desde tu teléfono hasta un Aula Virtual como Moodle— se protege equilibrando tres propiedades fundamentales conocidas como la Tríada CIA. Cuando falla una sola, todo el sistema queda comprometido.',
+            'La ciberseguridad no consiste en instalar un antivirus y olvidarse: es la práctica continua de proteger dispositivos, redes, aplicaciones y datos frente a accesos indebidos, alteraciones o interrupciones. Todo sistema confiable —desde tu teléfono personal hasta una plataforma educativa como Moodle— se apoya en tres pilares complementarios conocidos como la Tríada CIA. Cuando falla uno solo de esos pilares, los atacantes aprovechan la grieta para comprometer toda la cuenta o institución.',
+          diagrama: 'cia',
           puntosClave: [
-            'Confidencialidad: Solo las personas autorizadas ven tus datos (ej. tu contraseña privada, mensajes o borradores de examen). Se protege con cifrado y control de acceso.',
-            'Integridad: La información no puede ser alterada ni falsificada sin permiso (ej. tus calificaciones finales o la fecha de entrega de un proyecto).',
-            'Disponibilidad: Los recursos, servidores y clases deben funcionar de forma estable cuando estudiantes y docentes los necesitan.',
+            'Confidencialidad: Garantiza que la información sensible (contraseñas, mensajes privados, borradores del proyecto o códigos SMS) solo sea visible para quienes tienen autorización explícita. Se logra mediante cifrado, contraseñas únicas y permisos bien cerrados.',
+            'Integridad: Asegura que los datos no sean alterados, falsificados ni manipulados durante su envío o almacenamiento. Por ejemplo, impide que un estudiante modifique sus propias notas o altere las preguntas de un cuestionario en el navegador.',
+            'Disponibilidad: Garantiza que las clases, entregas, servidores y archivos sigan accesibles cuando estudiantes y profesores los necesiten, resistiendo caídas, saturación de tráfico o borrados accidentales.',
           ],
         },
         {
-          subtitulo: '2. Amenazas cotidianas en el móvil y en la escuela',
+          subtitulo: '2. Amenazas cotidianas en teléfonos Android/iOS y redes estudiantiles',
           texto:
-            'La mayoría de los incidentes entre estudiantes ocurren al instalar archivos APK descargados de grupos no oficiales o al caer en engaños emocionales que explotan la prisa o la curiosidad.',
+            'En el entorno preuniversitario la mayoría de los incidentes no ocurre por ataques sofisticados de laboratorio, sino por descuidos cotidianos: instalar paquetes APK reenviados por chats, aceptar todos los permisos sin leer o confiar en mensajes urgentes de desconocidos. Cada programa adicional que instalas amplía tu superficie de ataque, es decir, la cantidad de puertas posibles que un intruso puede probar para entrar a tu equipo.',
           puntosClave: [
-            'Troyanos y Spyware: Apps aparentemente útiles (juegos modificados o supuestos bonos) que leen tus contactos, micrófono o fotos en segundo plano.',
-            'Ransomware: Malware que cifra documentos o el equipo completo y exige dinero o favores para devolver el acceso.',
-            'Ingeniería Social: Manipulación psicológica (miedo, urgencia falsa o premios) para lograr que entregues tus credenciales voluntariamente.',
-            'Principio de Mínimo Privilegio: Cada usuario o app solo debe contar con los permisos estrictamente indispensables para realizar su tarea.',
+            'Troyanos y Spyware: Programas que prometen utilidades atractivas (juegos modificados, calculadoras gratuitas, supuestos "bonos" de datos) mientras en segundo plano leen contactos, micrófono, SMS o historial sin consentimiento.',
+            'Ransomware: Software dañino que cifra todos tus documentos, fotos y trabajos académicos, bloqueando el acceso y exigiendo pagos o rescates para liberarlos.',
+            'Adware intrusivo y stalkerware: Aplicaciones que bombardean con ventanas publicitarias engañosas o rastrean ubicación y actividad diaria desde cuentas ajenas.',
+            'Principio de Mínimo Privilegio: Toda aplicación o usuario debe disponer únicamente de los permisos indispensables para cumplir su función real. Una calculadora jamás necesita leer tus mensajes SMS ni acceder a tu cámara.',
           ],
         },
         {
-          subtitulo: '3. Caso práctico de análisis en el IPU',
+          subtitulo: '3. Caso práctico del IPU y análisis comparativo',
           texto:
-            'Imagina que en el grupo circula una app llamada "CalculadoraCientíficaPro.apk" que pesa 18 MB y al instalarla exige acceso a SMS, Contactos y Almacenamiento completo. Aunque funcione como calculadora, está violando el principio de mínimo privilegio y actúa como potencial spyware capaz de interceptar códigos 2FA enviados por SMS.',
+            'Analicemos cómo un incidente real empieza con una acción aparentemente inofensiva dentro de un grupo estudiantil y cómo diferenciar una práctica vulnerable de una defensa profesional.',
+          ejemploReal: {
+            titulo: 'Caso real: la falsa "CalculadoraPro.apk" en el grupo de aula',
+            escenario:
+              'Un contacto reenvía por WhatsApp un archivo "CalculadoraCientíficaPro.apk" de 18 MB asegurando que resuelve ecuaciones sin internet. Al instalarla, el teléfono muestra un aviso pidiendo activar "Fuentes desconocidas" y luego solicita permiso a SMS, Contactos y Almacenamiento.',
+            riesgo:
+              'Aunque la interfaz calcula sumas reales para disimular, un módulo oculto lee los SMS entrantes con códigos de verificación (WhatsApp, correo o banca móvil) y copia la agenda de contactos para seguir propagándose.',
+            defensa:
+              'Desconfiar de archivos APK fuera de tiendas oficiales, mantener bloqueada la instalación desde orígenes desconocidos y negar permisos incoherentes antes de abrir la aplicación.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Hábito riesgoso frecuente',
+            encabezadoDefensa: 'Defensa correcta (Mínimo Privilegio)',
+            filas: [
+              {
+                riesgo: 'Instalar APK enviados por chats anónimos o enlaces acortados',
+                defensa: 'Descargar solo desde tiendas verificadas y comprobar el desarrollador real',
+              },
+              {
+                riesgo: 'Pulsar "Permitir a todo" al abrir una app por primera vez',
+                defensa: 'Conceder cámara, ubicación o archivos solo "Mientras se usa" o denegar si no aplica',
+              },
+              {
+                riesgo: 'Postergar meses las actualizaciones del sistema y navegador',
+                defensa: 'Aplicar parches de seguridad periódicos para cerrar fallos conocidos',
+              },
+            ],
+          },
         },
         {
-          subtitulo: '4. Lista rápida de defensa diaria antes de instalar o compartir',
+          subtitulo: '4. Higiene preventiva diaria antes de compartir o instalar',
           texto:
-            'En la práctica diaria dentro del preuniversitario, aplicar la ciberseguridad no depende de herramientas costosas sino de hábitos verificables cada vez que descargas o abres un archivo.',
+            'Proteger un equipo no requiere conocimientos avanzados de programación, sino disciplina sistemática: revisar qué aplicaciones corren en segundo plano, vigilar qué sesiones siguen abiertas en el navegador y mantener actualizada la base del sistema operativo. Cuando el teléfono pierde rendimiento de repente, se calienta sin uso o envía mensajes que no redactaste, suele existir una señal temprana de compromiso.',
           puntosClave: [
-            'Superficie de ataque: Cada aplicación extra, enlace abierto o sesión olvidada amplía las puertas posibles para un atacante; menos apps innecesarias = menor riesgo.',
-            'Higiene de permisos en Android/iOS: Revisa en Ajustes -> Aplicaciones qué apps tienen acceso a Cámara, Micrófono, Ubicación o SMS y revoca todo permiso injustificado.',
-            'Actualizaciones de seguridad: Mantener actualizado el navegador y el sistema corrige vulnerabilidades conocidas antes de que sean explotadas.',
+            'Audita cada mes tu lista de aplicaciones instaladas y elimina las que no uses hace más de 30 días.',
+            'Verifica el uso de batería y datos en Ajustes para detectar apps ocultas enviando información en segundo plano.',
+            'Mantén separado tu correo principal de recuperación respecto a registros temporales en juegos o páginas de prueba.',
           ],
         },
+      ],
+      autoevaluacion: [
+        'Sé diferenciar con ejemplos propios qué protege Confidencialidad, Integridad y Disponibilidad.',
+        'Entiendo por qué el principio de mínimo privilegio me obliga a negar permisos injustificados.',
+        'Identifico señales de un troyano o archivo APK malicioso antes de instalarlo en mi móvil.',
       ],
       quiz: [
         {
@@ -936,7 +534,7 @@ export const CYBERSECURITY_COURSE: Course = {
         },
         {
           id: 'q1-7',
-          pregunta: 'Una aplicación de linterna pide acceso a tus SMS y lista de contactos. ¿Qué principio de ciberseguridad aplicas al negarle esos permisos?',
+          pregunta: 'Una aplicación de linterna pide acceso a tus SMS y lista de contactos. ¿Qué principio aplicas al negarle esos permisos?',
           opciones: [
             'Principio de mínimo privilegio',
             'Sobreexposición de datos',
@@ -949,16 +547,42 @@ export const CYBERSECURITY_COURSE: Course = {
         },
         {
           id: 'q1-8',
-          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante instala una app pirata que intercepta sus SMS (integridad OK, servidor escolar disponible), logrando leer códigos bancarios enviados por mensaje. ¿Por qué el problema principal afecta primero a la Confidencialidad y luego puede habilitar fraude?',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante instala una app pirata que intercepta sus SMS sin alterar notas ni tumbar el servidor escolar, logrando leer códigos bancarios. ¿Qué pilar se rompe primero?',
           opciones: [
-            'Porque acelera el procesador del móvil',
-            'Porque un tercero no autorizado accede a información secreta (códigos 2FA) diseñada solo para el titular, rompiendo la confidencialidad',
-            'Porque desactiva el brillo automático',
-            'Porque convierte los SMS en archivos PDF',
+            'Acelera el procesador del móvil',
+            'La Confidencialidad, porque un tercero no autorizado accede a información secreta destinada solo al titular',
+            'Desactiva el brillo automático',
+            'Convierte los SMS en archivos PDF',
           ],
           correcta: 1,
           explicacion:
-            'Leer códigos secretos sin autorización vulnera directamente la confidencialidad y compromete cuentas protegidas por 2FA vía SMS.',
+            'Leer códigos secretos sin autorización vulnera directamente la confidencialidad y habilita fraudes posteriores.',
+        },
+        {
+          id: 'q1-9',
+          pregunta: '¿Qué significa reducir la "superficie de ataque" en tu teléfono o computadora personal?',
+          opciones: [
+            'Aumentar el tamaño de la pantalla',
+            'Eliminar aplicaciones innecesarias, cerrar puertos o cuentas olvidadas para dejar menos puntos vulnerables',
+            'Compartir tu clave con todo tu equipo',
+            'Desactivar las actualizaciones del sistema',
+          ],
+          correcta: 1,
+          explicacion:
+            'Cuantas menos apps, servicios y accesos innecesarios existan, menos vías tendrá un atacante para comprometer el dispositivo.',
+        },
+        {
+          id: 'q1-10',
+          pregunta: 'En el Aula Virtual, las entregas autocalificadas se recalculan en el servidor para evitar que alguien edite su nota en el navegador. ¿Qué pilar de la Tríada CIA protege esta medida?',
+          opciones: [
+            'Integridad de las calificaciones',
+            'Bluetooth de corto alcance',
+            'Compresión multimedia',
+            'Brillo adaptativo',
+          ],
+          correcta: 0,
+          explicacion:
+            'Validar la nota en el servidor protege la integridad evaluativa frente a manipulaciones en el cliente.',
         },
       ],
     },
@@ -967,40 +591,68 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 2,
       titulo: 'Clase 2: Contraseñas Seguras, Phishing y Protección en Redes',
       resumen:
-        'Construye claves resistentes por entropía, activa 2FA, comprende los ataques Hombre en el Medio (MitM) y entrena con el detector interactivo de phishing.',
-      duracion: '45 min',
+        'Comprende la entropía real de las contraseñas, frena ataques Credential Stuffing y MitM, detecta suplantación por SMS/WhatsApp y entrena en el Laboratorio interactivo.',
+      duracion: '50 min',
       tieneLaboratorio: true,
       contenido: [
         {
-          subtitulo: '1. Cómo crear contraseñas que resistan ataques reales',
+          subtitulo: '1. Entropía de contraseñas y el peligro de repetir claves',
           texto:
-            'Fechas de nacimiento, nombres propios o secuencias como "123456" se descifran en milisegundos con ataques de diccionario y tablas arcoíris. La longitud y falta de patrones previsibles determinan la resistencia real (entropía).',
+            'Muchas personas creen que cambiar una letra por un número ("eduardo2008" o "Pass123!") hace segura su cuenta. Hoy los programas automatizados prueban miles de millones de combinaciones por segundo usando diccionarios filtrados, fechas comunes y nombres propios. La seguridad real nace de la entropía: longitud amplia (mínimo 12 a 14 caracteres), variedad impredecible y ausencia total de reutilización entre servicios.',
           puntosClave: [
-            'Usa mínimo 12–14 caracteres combinando mayúsculas, minúsculas, números y símbolos.',
-            'Jamás reutilices la misma clave entre el Aula Virtual, tu correo y mensajería: si filtran una base de datos, prueban esa clave en todas partes (Credential Stuffing).',
-            'Emplea frases clave personales mnemotécnicas (ej. "Cafe!Caliente#IPU2026") o gestores de contraseñas confiables.',
+            'Frases clave mnemotécnicas: Combinar 3 o 4 palabras no relacionadas con símbolos y números ("Rio!Verde#Café48") supera ampliamente en resistencia a claves cortas difíciles de recordar.',
+            'Credential Stuffing (relleno de credenciales): Si utilizas la misma clave en un juego secundario y en tu correo personal, cuando filtran el juego los atacantes automatizan esa misma pareja usuario/clave en correo, Moodle y redes.',
+            'Gestores de contraseñas (Bitwarden, KeePass): Permiten guardar claves largas y únicas para cada plataforma recordando únicamente una frase maestra robusta.',
           ],
         },
         {
-          subtitulo: '2. Phishing, Typosquatting y Redes Wi-Fi Abiertas',
+          subtitulo: '2. Phishing, Typosquatting y ataques Hombre en el Medio (MitM)',
           texto:
-            'El phishing combina dominio falso (typosquatting, ej. "m00dle-ipu.com" con ceros) y falsa urgencia ("tu cuenta cierra hoy") para capturar tus datos. En Wi-Fi públicas sin cifrado, además, un atacante en la misma red puede intentar interceptar sesiones (Hombre en el Medio / MitM).',
+            'Incluso la mejor contraseña cae en segundos si la escribes voluntariamente en una página imitada (phishing) o si la envías sin cifrado en una red inalámbrica comprometida. Los atacantes suelen aprovechar el typosquatting —registrar dominios visualmente casi iguales cambiando una "l" por un "1" o una "o" por un "0"— junto a mensajes alarmantes que exigen actuar de inmediato para evitar el cierre de una cuenta.',
+          diagrama: 'mitm',
           puntosClave: [
-            'Revisa letra por letra el dominio antes de escribir usuario y contraseña.',
-            'Desconfía de enlaces acortados enviados por supuestos premios o bloqueos urgentes.',
-            'Activa Verificación en Dos Pasos (2FA) preferiblemente con app autenticadora antes que SMS cuando sea posible.',
+            'Verifica siempre el dominio exacto en la barra del navegador antes de pulsar "Entrar", aunque veas el icono de candado HTTPS.',
+            'Desconfía de enlaces acortados (bit.ly, tinyurl) que ocultan la dirección real del servidor final.',
+            'Autenticación en Dos Pasos (2FA): Actívala primero en tu correo principal y mensajería. Una aplicación autenticadora (código TOTP cada 30 segundos) es más resistente que el SMS ante interceptación o clonación de SIM.',
           ],
         },
         {
-          subtitulo: '3. Smishing, Vishing y estafas frecuentes por WhatsApp',
+          subtitulo: '3. Smishing, Vishing y robo de cuentas por WhatsApp',
           texto:
-            'En el contexto móvil actual, gran parte de los robos de cuentas ocurren sin correos electrónicos: llegan por SMS (smishing), llamadas engañosas (vishing) o mensajes reenviados en grupos estudiantiles prometiendo recargas, bonos de datos o becas urgentes.',
-          puntosClave: [
-            'Nunca reenvíes enlaces de supuestos "bonos" a tus grupos: la viralización multiplica las víctimas entre tus propios compañeros.',
-            'Si un supuesto amigo te pide por mensaje el código de 6 dígitos que acaba de llegar a tu SMS "porque te lo envió por error", NO lo entregues: es el código de secuestro de tu cuenta de WhatsApp o Telegram.',
-            'Desactiva los datos o usa VPN confiable cuando necesites navegar desde puntos Wi-Fi públicos abiertos y evita iniciar sesión bancaria o académica allí.',
-          ],
+            'El fraude digital actual rara vez llega en inglés o con errores evidentes: circula en español perfecto por SMS (smishing), llamadas falsas haciéndose pasar por soporte técnico (vishing) o mensajes desde el número ya secuestrado de un compañero pidiendo dinero o códigos de verificación.',
+          ejemploReal: {
+            titulo: 'Caso real: el "código enviado por error" en WhatsApp',
+            escenario:
+              'Un amigo te escribe por WhatsApp: "Oye, me bloqueé el teléfono y puse tu número sin querer, pásame el código de 6 dígitos que te acaba de llegar por SMS para recuperar mi cuenta".',
+            riesgo:
+              'Ese código NO es de tu amigo: el atacante está registrando TU número en su teléfono y si le entregas los 6 dígitos tomará posesión inmediata de tu WhatsApp y escribirá a tus contactos.',
+            defensa:
+              'Jamás compartas códigos OTP o de 6 dígitos con nadie, llama por voz tradicional para confirmar si es real y activa el PIN interno de verificación en dos pasos en Ajustes.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Señal de engaño (Phishing/Smishing)',
+            encabezadoDefensa: 'Acción correcta de verificación',
+            filas: [
+              {
+                riesgo: '"Tu cuenta será eliminada en 2 horas, entra ya"',
+                defensa: 'Ignorar el enlace y abrir manualmente la app o web oficial',
+              },
+              {
+                riesgo: 'Dominio "m00dle-escuela-login.xyz" con candado verde',
+                defensa: 'Leer la dirección completa; un atacante también puede tener candado en su dominio falso',
+              },
+              {
+                riesgo: 'Wi-Fi pública "Gratis_Parque" para abrir tu correo principal',
+                defensa: 'Usar datos móviles o evitar cuentas sensibles en redes abiertas sin confianza',
+              },
+            ],
+          },
         },
+      ],
+      autoevaluacion: [
+        'Entiendo por qué la longitud (>12 caracteres) y no repetir claves frena el Credential Stuffing.',
+        'Sé comprobar tanto el candado HTTPS como el dominio real letra por letra.',
+        'Identifico el robo de códigos de 6 dígitos en WhatsApp/SMS antes de responder.',
       ],
       quiz: [
         {
@@ -1022,7 +674,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 2,
           explicacion:
-            'Los atacantes usan urgencia artificial y enlaces acortados o falsos; siempre se verifica en el sitio o app oficial.',
+            'Los atacantes usan urgencia artificial y enlaces acortados o falsos; siempre se verifica en el sitio oficial.',
         },
         {
           id: 'q2-3',
@@ -1048,7 +700,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'En redes abiertas sin contraseña un atacante puede intentar espiar conexiones no cifradas (sin HTTPS).',
+            'En redes abiertas un atacante puede intentar espiar conexiones no cifradas o montar portales falsos.',
         },
         {
           id: 'q2-5',
@@ -1061,7 +713,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 0,
           explicacion:
-            'En un ataque Man-in-the-Middle (MitM) el atacante intercepta el tráfico en tránsito entre dos puntos sin que las víctimas lo noten.',
+            'En un ataque Man-in-the-Middle (MitM) el atacante intercepta el tráfico en tránsito entre dos puntos.',
         },
         {
           id: 'q2-6',
@@ -1081,13 +733,52 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: 'ANÁLISIS CRÍTICO: Un sitio falso tiene candado HTTPS válido pero la dirección dice "aulavirtua1-ipu.com" (con un número 1 en lugar de l). ¿Es seguro iniciar sesión ahí?',
           opciones: [
             'Sí, porque cualquier candado HTTPS garantiza que el sitio pertenece a mi escuela',
-            'No: HTTPS solo cifra el viaje del dato, pero el dominio imita el nombre real (typosquatting/phishing) para robar tu clave cifrada al servidor del atacante',
+            'No: HTTPS cifra el viaje del dato, pero el dominio imita el nombre real (typosquatting) para enviar tu clave cifrada al servidor del atacante',
             'Sí, si activo el modo avión antes de pulsar Enviar',
             'Sí, porque los números en los enlaces aumentan la seguridad',
           ],
           correcta: 1,
           explicacion:
-            'Un sitio fraudulento puede obtener un certificado HTTPS para su propio dominio falso; siempre se verifica tanto el candado como el dominio exacto.',
+            'Un sitio fraudulento puede tener certificado HTTPS propio para su dominio falso; hay que validar siempre dominio y candado.',
+        },
+        {
+          id: 'q2-8',
+          pregunta: 'Un conocido te escribe por chat pidiendo el código de 6 dígitos que acaba de llegar por SMS a tu número porque "lo envió por error". ¿Qué está ocurriendo realmente?',
+          opciones: [
+            'Un error inofensivo de la compañía telefónica',
+            'Un ataque para secuestrar tu cuenta de mensajería usando ese código único de activación',
+            'Una actualización automática de seguridad',
+            'Un regalo de datos móviles',
+          ],
+          correcta: 1,
+          explicacion:
+            'Los códigos de 6 dígitos por SMS son de uso personal exclusivo para verificar tu dispositivo; compartirlos entrega tu cuenta.',
+        },
+        {
+          id: 'q2-9',
+          pregunta: '¿Qué ataque ocurre cuando los delincuentes toman pares usuario/clave filtrados de una web y los prueban automáticamente en correos, Moodle o bancos?',
+          opciones: [
+            'Credential Stuffing (relleno de credenciales)',
+            'Defragmentación de disco',
+            'Copia de seguridad diferencial',
+            'Navegación de incógnito',
+          ],
+          correcta: 0,
+          explicacion:
+            'El Credential Stuffing explota la mala costumbre de reutilizar la misma contraseña en múltiples servicios.',
+        },
+        {
+          id: 'q2-10',
+          pregunta: '¿Cuál opción ofrece un segundo factor (2FA) más robusto frente a ataques donde interceptan mensajes telefónicos?',
+          opciones: [
+            'Usar el año de nacimiento como PIN',
+            'Una aplicación autenticadora que genera códigos temporales cada 30 segundos o llave física',
+            'Escribir la contraseña en un estado temporal',
+            'Desactivar el bloqueo de pantalla',
+          ],
+          correcta: 1,
+          explicacion:
+            'Las apps autenticadoras (TOTP) generan los códigos localmente sin viajar por la red SMS vulnerable.',
         },
       ],
     },
@@ -1096,39 +787,67 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 3,
       titulo: 'Clase 3: Protocolos de Red Seguros y Defensa en Internet',
       resumen:
-        'Comprende TCP/IP, HTTP/HTTPS, DNS, SSH, SFTP y correo (SMTP/IMAP/POP3), identifica ataques por texto claro y analiza cómo viajan las peticiones seguras.',
+        'Comprende TCP/IP, HTTP vs. HTTPS/TLS, DNS Spoofing, SSH, SFTP y correo seguro, y analiza qué sucede técnicamente desde que envías una tarea hasta que se guarda en el servidor.',
       duracion: '45 min',
       contenido: [
         {
-          subtitulo: '1. ¿Qué es un protocolo de red y qué riesgo tienen los protocolos sin cifrado?',
+          subtitulo: '1. Qué es un protocolo y por qué el texto plano es peligroso',
           texto:
-            'Un protocolo es el conjunto de reglas técnicas que permite a dos computadoras o teléfonos intercambiar información de forma ordenada. Cuando un protocolo envía datos en texto plano, cualquier equipo intermedio en la ruta (router comprometido o sniffer) puede leer contraseñas y archivos tal cual.',
+            'Un protocolo de red es el conjunto estandarizado de reglas que permite a dispositivos distintos entenderse, solicitar páginas, enviar archivos o autenticar sesiones. Los primeros protocolos de Internet fueron diseñados confiando en que todos en la red cooperaban; por eso enviaban contraseñas y mensajes en texto plano (legible directamente por cualquier equipo intermedio que capture los paquetes). Hoy la regla profesional es cifrar de extremo a servidor cualquier comunicación académica o personal.',
+          diagrama: 'protocolos',
           puntosClave: [
-            'HTTP (puerto 80) transmite páginas web sin cifrado; HTTPS (puerto 443) añade cifrado TLS para proteger contraseñas y sesiones.',
-            'Telnet y FTP envían usuario y clave sin cifrar; sus equivalentes seguros son SSH y SFTP.',
-            'TCP/IP organiza el transporte en paquetes verificados y direcciones IP para que los datos lleguen íntegros a destino.',
+            'TCP/IP es la base del transporte: divide la información en paquetes numerados (TCP) y los enruta mediante direcciones numéricas únicas (IP) hasta su destino sin pérdida silenciosa.',
+            'HTTP (puerto 80) transmite texto y formularios sin cifrado; HTTPS (puerto 443) añade cifrado TLS y verifica la identidad del servidor mediante certificados digitales.',
+            'Telnet (puerto 23) y FTP clásico (puerto 21) transmiten usuario y contraseña totalmente legibles; deben reemplazarse siempre por SSH y SFTP (puerto 22).',
           ],
         },
         {
-          subtitulo: '2. Protocolos clave en el uso diario: DNS, Correo y Tokens',
+          subtitulo: '2. DNS, correo electrónico y validación de identidad por tokens',
           texto:
-            'Cada vez que abres el Aula Virtual o envías un correo intervienen varios protocolos trabajando en capas coordinadas.',
+            'Cada vez que entras a una plataforma educativa o envías una consulta ocurren varias negociaciones invisibles antes de ver la pantalla de inicio. Entenderlas permite reconocer alertas tempranas cuando alguien intenta interceptar la ruta de red.',
           puntosClave: [
-            'DNS (Sistema de Nombres de Dominio): Traduce nombres legibles a direcciones IP numéricas. Manipular esta respuesta hacia un servidor falso se llama DNS Spoofing.',
-            'SMTP, IMAP y POP3: SMTP envía correos salientes; IMAP/POP3 reciben y sincronizan mensajes (protegidos hoy con TLS/STARTTLS).',
-            'Tokens firmados (HMAC): Incluso sobre HTTPS, las plataformas modernas verifican la identidad mediante tokens temporales con firma criptográfica para impedir suplantaciones.',
+            'DNS (Sistema de Nombres de Dominio): Traduce nombres fáciles de recordar (ej. aula.escuela.cu) en direcciones IP numéricas. Un ataque de DNS Spoofing intenta responder una IP falsa para llevarte a una página clonada.',
+            'Correo electrónico (SMTP, IMAP, POP3): SMTP se encarga de enviar correos salientes; IMAP y POP3 sincronizan o descargan la bandeja de entrada. Hoy deben operar con cifrado STARTTLS o SSL/TLS para evitar lectura en tránsito.',
+            'Tokens de sesión firmados (HMAC) y cookies seguras: Tras iniciar sesión, el navegador no reenvía tu contraseña en cada clic; utiliza un token temporal firmado criptográficamente en el servidor y marcado como HttpOnly para que ningún script malicioso pueda leerlo.',
           ],
         },
         {
-          subtitulo: '3. Firewall, puertos de red y cómo viaja una entrega en Moodle',
+          subtitulo: '3. Firewall, puertos estándar y caso real de certificado inválido',
           texto:
-            'Cuando subes una tarea o respondes un cuestionario en nuestra Aula Virtual, tu navegador resuelve el dominio vía DNS, abre un túnel cifrado TLS sobre el puerto 443 (HTTPS) y envía los datos autenticados por tu token de sesión.',
-          puntosClave: [
-            'Firewall (cortafuegos): Filtra qué puertos y direcciones tienen permiso para entrar o salir de un servidor o dispositivo, cerrando servicios innecesarios.',
-            'Certificado TLS inválido: Si el navegador muestra advertencia roja de "Su conexión no es privada", significa que el certificado no coincide con el sitio real o alguien intercepta la red; nunca fuerces el acceso.',
-            'Puertos clásicos para recordar: HTTP (80), HTTPS (443), SSH/SFTP (22), FTP clásico inseguro (21), SMTP (25/587).',
-          ],
+            'Cuando el navegador muestra una pantalla roja advirtiendo "Su conexión no es privada", no es una molestia estética: significa que la firma criptográfica del servidor no coincide con el dominio real o fue alterada en el camino.',
+          ejemploReal: {
+            titulo: 'Caso real: alerta roja de certificado en una red compartida',
+            escenario:
+              'Conectado a una red compartida, intentas entrar a tu aula virtual y el navegador detiene la carga indicando "ERR_CERT_AUTHORITY_INVALID" con un botón oculto de "Continuar de todos modos (no seguro)".',
+            riesgo:
+              'Un router alterado o ataque DNS/MitM puede estar entregando un certificado falso para capturar la contraseña apenas pulses Continuar.',
+            defensa:
+              'Nunca omitir advertencias de certificado inválido al iniciar sesión; cambia a red de datos confiable o comprueba la fecha/hora exacta del dispositivo antes de reintentar.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Protocolo en texto plano (Inseguro)',
+            encabezadoDefensa: 'Equivalente cifrado (Seguro)',
+            filas: [
+              {
+                riesgo: 'HTTP (puerto 80) — credenciales visibles en la red local',
+                defensa: 'HTTPS con TLS (puerto 443) — canal cifrado e identidad verificada',
+              },
+              {
+                riesgo: 'Telnet (puerto 23) — consola remota sin cifrado',
+                defensa: 'SSH (puerto 22) — administración remota cifrada',
+              },
+              {
+                riesgo: 'FTP clásico (puerto 21) — clave y archivos expuestos',
+                defensa: 'SFTP (puerto 22) — transferencia de archivos dentro de túnel SSH',
+              },
+            ],
+          },
         },
+      ],
+      autoevaluacion: [
+        'Puedo explicar qué hacen DNS, HTTPS/TLS y TCP/IP cuando abro una página educativa.',
+        'Sé por qué SSH y SFTP sustituyen a Telnet y FTP en servidores modernos.',
+        'Reconozco qué riesgo indica una advertencia de certificado TLS inválido en el navegador.',
       ],
       quiz: [
         {
@@ -1155,7 +874,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'El DNS funciona como la agenda telefónica de Internet: convierte nombres de dominio en direcciones IP.',
+            'El DNS funciona como la agenda de Internet: convierte nombres de dominio legibles en direcciones IP.',
         },
         {
           id: 'q3-3',
@@ -1176,7 +895,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 0,
           explicacion:
-            'SMTP gestiona el envío de correo saliente, mientras que IMAP y POP3 descargan o sincronizan la bandeja de entrada.',
+            'SMTP gestiona el envío saliente, mientras que IMAP y POP3 sincronizan o descargan el correo recibido.',
         },
         {
           id: 'q3-5',
@@ -1197,20 +916,59 @@ export const CYBERSECURITY_COURSE: Course = {
           opciones: ['Telnet', 'SFTP (SSH File Transfer Protocol)', 'DNS plano', 'HTTP puerto 80'],
           correcta: 1,
           explicacion:
-            'SFTP encapsula la transferencia de archivos sobre una sesión SSH cifrada, protegiendo tanto las claves como los documentos.',
+            'SFTP encapsula la transferencia de archivos sobre una sesión SSH cifrada.',
         },
         {
           id: 'q3-7',
-          pregunta: 'ANÁLISIS CRÍTICO: Al abrir un aula web escribes el dominio correcto, pero un atacante envenena el DNS local (DNS Spoofing) devolviendo su propia IP sin certificado válido. ¿Qué protege al estudiante en ese instante?',
+          pregunta: 'ANÁLISIS CRÍTICO: Al abrir un aula web escribes el dominio correcto, pero un atacante envenena el DNS local devolviendo su propia IP sin certificado válido. ¿Qué protege al estudiante?',
           opciones: [
             'Ignorar la alerta roja del navegador y continuar',
-            'El navegador detecta que el certificado TLS no corresponde al dominio real y bloquea/advierte antes de enviar la contraseña',
+            'El navegador detecta que el certificado TLS no corresponde al dominio real y advierte/bloquea antes de enviar la clave',
             'Desactivar el Wi-Fi después de escribir la clave',
             'Usar protocolo HTTP sin cifrado',
           ],
           correcta: 1,
           explicacion:
-            'La validación del certificado TLS en HTTPS comprueba que el servidor realmente posee el dominio solicitado, frenando ataques de redirección DNS.',
+            'La validación del certificado TLS en HTTPS verifica que el servidor realmente corresponde al dominio solicitado.',
+        },
+        {
+          id: 'q3-8',
+          pregunta: '¿Para qué sirve un cortafuegos (Firewall) en un servidor escolar o computadora personal?',
+          opciones: [
+            'Para aumentar la resolución de los videos',
+            'Para filtrar qué puertos y conexiones entrantes o salientes están permitidos y bloquear accesos innecesarios',
+            'Para traducir automáticamente documentos a inglés',
+            'Para cargar más rápido la batería',
+          ],
+          correcta: 1,
+          explicacion:
+            'Un firewall actúa como filtro de tráfico de red cerrando puertos expuestos que no deberían aceptar tráfico externo.',
+        },
+        {
+          id: 'q3-9',
+          pregunta: '¿Por qué las plataformas web seguras guardan el token de sesión en una cookie con bandera HttpOnly?',
+          opciones: [
+            'Para impedir que código JavaScript malicioso pueda robar el token desde el navegador',
+            'Para mostrar un color azul en la barra superior',
+            'Para permitir contraseñas de 2 letras',
+            'Para evitar el uso de protocolo DNS',
+          ],
+          correcta: 0,
+          explicacion:
+            'Una cookie HttpOnly es enviada por el navegador al servidor automáticamente pero queda invisible para scripts en la página.',
+        },
+        {
+          id: 'q3-10',
+          pregunta: '¿Qué par de puertos corresponde correctamente a los protocolos seguros HTTPS y SSH/SFTP?',
+          opciones: [
+            'HTTP 80 y Telnet 23',
+            'HTTPS 443 y SSH/SFTP 22',
+            'FTP 21 y SMTP 25',
+            'DNS 53 y POP3 110',
+          ],
+          correcta: 1,
+          explicacion:
+            'HTTPS opera de forma estándar en el puerto 443 y tanto SSH como SFTP utilizan el puerto 22.',
         },
       ],
     },
@@ -1219,39 +977,67 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 4,
       titulo: 'Clase 4: Respaldos 3-2-1, Privacidad Móvil y Respuesta ante Incidentes',
       resumen:
-        'Aplica la estrategia 3-2-1, audita la privacidad del teléfono y ejecuta el protocolo correcto en los primeros 10 minutos ante un incidente de seguridad.',
-      duracion: '40 min',
+        'Aplica correctamente la estrategia 3-2-1 para salvar tu Proyecto Final, prueba la restauración real de copias y ejecuta el protocolo de los primeros 10 minutos ante incidentes.',
+      duracion: '45 min',
       contenido: [
         {
-          subtitulo: '1. La regla de copias de seguridad 3-2-1',
+          subtitulo: '1. La regla 3-2-1: mucho más que duplicar carpetas',
           texto:
-            'Ningún antivirus evita pérdidas físicas del teléfono, fallos de memoria o cifrados por ransomware nuevo. Solo una estrategia disciplinada de respaldo protege semanas de trabajo escolar y tu Proyecto Final.',
+            'Un fallo repentino en la memoria del teléfono, una pérdida física del equipo camino a la escuela o una infección por ransomware puede destruir semanas de investigación del Proyecto Final en segundos. La regla profesional 3-2-1 existe para asegurar que ninguna falla única —ni siquiera el robo o cifrado de tu equipo principal— borre todas tus copias al mismo tiempo.',
+          diagrama: 'regla321',
           puntosClave: [
-            '3 copias de tus archivos importantes (original + 2 respaldos independientes).',
-            '2 soportes o medios distintos (ej. almacenamiento interno del equipo + memoria USB / disco externo o nube educativa).',
-            '1 copia almacenada fuera del sitio físico o desconectada de internet para que ni un malware ni un robo destruyan todas a la vez.',
+            '3 copias totales de tus archivos críticos: el documento activo donde trabajas más 2 respaldos completos.',
+            '2 soportes físicos diferentes: por ejemplo, almacenamiento de la computadora/teléfono + una memoria USB o disco externo (guardar 3 copias dentro de 3 carpetas del mismo teléfono NO cumple la regla).',
+            '1 copia fuera del dispositivo principal o desconectada de Internet: nube educativa verificada o memoria USB guardada en otro lugar, protegida contra malware o apagones.',
           ],
         },
         {
-          subtitulo: '2. Qué hacer en los primeros 10 minutos ante un incidente',
+          subtitulo: '2. Protocolo de los primeros 10 minutos ante un incidente real',
           texto:
-            'Si sospechas que alguien entró a tu cuenta o abriste un enlace fraudulento, el tiempo de contención define si pierdes el control de tu identidad digital.',
+            'Cuando alguien sospecha que su cuenta fue comprometida o instaló un archivo malicioso, el error más grave es entrar en pánico, borrar las pruebas o esperar varios días "a ver si pasa algo". Actuar en orden durante los primeros minutos frena el daño antes de que escalen el robo de identidad o los reenvíos fraudulentos.',
           puntosClave: [
-            'Aísla el equipo desconectando datos o Wi-Fi si instalaste un archivo dudoso.',
-            'Cambia de inmediato la contraseña desde un dispositivo limpio (y cambia otras cuentas donde la hayas reutilizado).',
-            'Revoca/cierra todas las sesiones abiertas, activa 2FA y avisa al docente si involucra plataformas académicas.',
+            'Paso 1 (Contención inmediata): Si el problema está en el teléfono o PC por una app maliciosa, desconecta Wi-Fi y datos móviles de inmediato para detener el envío oculto de información.',
+            'Paso 2 (Recuperación desde equipo limpio): Desde otro dispositivo seguro, cambia primero la contraseña de tu correo principal, luego las cuentas afectadas (Moodle, redes) y activa 2FA.',
+            'Paso 3 (Cierre de sesiones y aviso): Pulsa "Cerrar todas las sesiones abiertas" o "Dispositivos vinculados", verifica tus copias limpias y avisa al docente si afecta entregas escolares.',
           ],
         },
         {
-          subtitulo: '3. Seguridad física del dispositivo y auditoría de respaldos',
+          subtitulo: '3. Seguridad física del dispositivo, versionado y pruebas de copia',
           texto:
-            'La mejor contraseña en la nube sirve de poco si el teléfono permanece desbloqueado sobre un pupitre o si la memoria USB con el Proyecto Final no ha sido probada antes de la exposición.',
-          puntosClave: [
-            'Bloqueo automático corto: Configura PIN/patrón robusto o biometría con bloqueo en máximo 30 segundos de inactividad y oculta los códigos SMS de la pantalla bloqueada.',
-            'Prueba de restauración: Una copia de seguridad que nunca has abierto y verificado puede estar corrupta; comprueba siempre que tu archivo .docx/.pdf/.pptx abre completo en otra PC o teléfono.',
-            'Versionado de archivos: Guarda versiones fechadas (ej. Proyecto_v1, Proyecto_Final_IPU) para evitar sobrescribir por error el trabajo de todo el equipo.',
-          ],
+            'La ciberseguridad también depende de hábitos físicos en el aula o laboratorio compartidos y de verificar antes del día de la entrega que tus archivos respaldados abren sin errores.',
+          ejemploReal: {
+            titulo: 'Caso real: la USB corrupta el mismo día de la exposición',
+            escenario:
+              'Un equipo de 12mo grado termina el documento Word del Proyecto Final a medianoche, lo copia en una sola memoria USB vieja sin probar si abre y al llegar al laboratorio la memoria pide "Formatear disco".',
+            riesgo:
+              'Al depender de un solo soporte sin copia desconectada en la nube ni prueba previa de apertura, pierden el informe completo horas antes de la defensa oral.',
+            defensa:
+              'Mantener versión fechada en el teléfono de respaldo, otra en la USB verificando que abre correctamente en otro equipo y una copia adicional en la nube del curso.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Error común de respaldo e higiene',
+            encabezadoDefensa: 'Práctica segura profesional',
+            filas: [
+              {
+                riesgo: 'Guardar 3 copias en "Descargas", "Documentos" y "WhatsApp" del mismo móvil',
+                defensa: 'Distribuir en PC/móvil + USB independiente + nube educativa (regla 3-2-1)',
+              },
+              {
+                riesgo: 'Dejar abierta la sesión en una PC compartida del laboratorio',
+                defensa: 'Usar navegación privada y pulsar Cerrar sesión antes de levantarse',
+              },
+              {
+                riesgo: 'Bloquear pantalla tras 10 minutos con PIN de "0000"',
+                defensa: 'Bloqueo automático en 30 segundos con PIN largo o biometría y ocultando notificaciones SMS',
+              },
+            ],
+          },
         },
+      ],
+      autoevaluacion: [
+        'Sé explicar por qué 3 carpetas en un mismo dispositivo NO cumplen la regla 3-2-1.',
+        'Recuerdo el orden exacto de respuesta ante cuenta vulnerada: aislar, cambiar clave desde equipo limpio y cerrar sesiones.',
+        'Mantengo bloqueo rápido y versiones verificadas de mi Proyecto Final.',
       ],
       quiz: [
         {
@@ -1265,14 +1051,14 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'Una copia aislada o fuera de línea impide que un ransomware o falla local destruya todos los respaldos a la vez.',
+            'Una copia aislada o fuera del equipo impide que un ransomware o falla local destruya todos los respaldos a la vez.',
         },
         {
           id: 'q4-2',
           pregunta: '¿Qué debes hacer primero si entregaste por error tu contraseña en una página phishing?',
           opciones: [
             'Esperar varios días a ver si pasa algo',
-            'Cambiar esa contraseña de inmediato, cerrar sesiones activas y activar 2FA',
+            'Cambiar esa contraseña de inmediato desde un equipo seguro, cerrar sesiones activas y activar 2FA',
             'Apagar la pantalla sin cambiar la clave',
             'Compartir el enlace en el grupo para preguntar',
           ],
@@ -1298,13 +1084,13 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: 'Al guardar copias de tu Proyecto Final, ¿cuál es la estrategia más segura?',
           opciones: [
             'Tener una sola copia en el teléfono sin respaldo',
-            'Conservar copia en la PC/teléfono, memoria USB y copia verificada en la nube escolar',
+            'Conservar copia en la PC/teléfono, memoria USB probada y copia en la nube escolar',
             'Enviar el archivo solo por SMS',
             'Renombrar el archivo a .exe',
           ],
           correcta: 1,
           explicacion:
-            'Tener copias en más de un medio protege tu proyecto ante pérdidas o fallos del dispositivo.',
+            'Tener copias verificadas en más de un medio protege tu proyecto ante pérdidas o fallos.',
         },
         {
           id: 'q4-5',
@@ -1321,16 +1107,16 @@ export const CYBERSECURITY_COURSE: Course = {
         },
         {
           id: 'q4-6',
-          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante guarda 3 copias de su proyecto final en tres carpetas distintas dentro del MISMO teléfono ("Descargas", "Documentos" y "Respaldo"). ¿Cumple realmente la regla 3-2-1?',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante guarda 3 copias de su proyecto final en tres carpetas distintas dentro del MISMO teléfono. ¿Cumple la regla 3-2-1?',
           opciones: [
             'Sí, porque hay 3 copias distintas',
-            'No, porque aunque tenga 3 archivos, están en 1 solo soporte físico y 0 copias fuera del equipo: si el teléfono se rompe o entra ransomware, pierde los 3',
+            'No, porque están en 1 solo soporte físico y 0 copias fuera del equipo: si falla o entra ransomware pierde las 3',
             'Sí, siempre que cada carpeta tenga nombre distinto',
             'Sí, si reinicia el teléfono cada noche',
           ],
           correcta: 1,
           explicacion:
-            'La regla 3-2-1 exige diversidad de soportes (2 medios distintos) y al menos 1 copia fuera del dispositivo principal.',
+            'La regla 3-2-1 exige al menos 2 soportes distintos y 1 copia fuera del dispositivo principal.',
         },
         {
           id: 'q4-7',
@@ -1343,7 +1129,46 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'Los atacantes prueban claves filtradas en todos los servicios populares (credential stuffing); cada cuenta crítica requiere clave única.',
+            'Los atacantes prueban claves filtradas en todos los servicios populares; cada cuenta requiere clave única.',
+        },
+        {
+          id: 'q4-8',
+          pregunta: '¿Por qué es importante ocultar la vista previa de mensajes SMS cuando la pantalla del teléfono está bloqueada?',
+          opciones: [
+            'Porque ahorra almacenamiento interno',
+            'Porque impide que alguien cercano lea códigos temporales de 2FA sin desbloquear el teléfono',
+            'Porque acelera la carga inalámbrica',
+            'Porque aumenta la calidad de las fotografías',
+          ],
+          correcta: 1,
+          explicacion:
+            'Si los códigos SMS aparecen completos en la pantalla bloqueada, cualquiera con acceso físico temporal puede robar cuentas.',
+        },
+        {
+          id: 'q4-9',
+          pregunta: '¿Cuál es el primer paso de contención técnica si notas que instalaste un archivo APK malicioso en tu teléfono?',
+          opciones: [
+            'Desconectar Wi-Fi y datos móviles para frenar el envío de información hacia el exterior',
+            'Reenviar el archivo a un compañero para probar',
+            'Subir el brillo al máximo',
+            'Abrir la banca móvil inmediatamente desde el mismo equipo infectado',
+          ],
+          correcta: 0,
+          explicacion:
+            'Aislar el dispositivo de la red corta la comunicación del malware mientras cambias tus claves desde otro equipo limpio.',
+        },
+        {
+          id: 'q4-10',
+          pregunta: '¿Qué hábito garantiza que un respaldo del Proyecto Final realmente servirá si falla tu computadora?',
+          opciones: [
+            'Guardar el archivo sin volverlo a abrir jamás',
+            'Probar que la copia en la USB o nube abre completa en otro dispositivo antes del día de la entrega',
+            'Cambiarle la extensión .docx a .txt',
+            'Comprimirlo sin verificar su contenido',
+          ],
+          correcta: 1,
+          explicacion:
+            'Un respaldo no probado puede estar vacío o dañado; comprobar su apertura garantiza recuperación real.',
         },
       ],
     },
@@ -1352,49 +1177,78 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 5,
       titulo: 'Clase 5: Teleformación, Moodle y Brecha Digital en Cuba',
       resumen:
-        'Analiza qué es un LMS de código abierto como Moodle, cómo funcionan sus métodos interactivos y su impacto en la reducción de la brecha digital en Cuba.',
-      duracion: '45 min',
+        'Domina la base teórica y práctica del Proyecto Final: qué es un LMS, arquitectura de Moodle, métodos interactivos, roles, resiliencia offline y brecha digital en Cuba.',
+      duracion: '50 min',
       contenido: [
         {
-          subtitulo: '1. Plataformas de teleformación y arquitectura de Moodle',
+          subtitulo: '1. Qué es una plataforma de teleformación (LMS) y por qué destaca Moodle',
           texto:
-            'Una plataforma de teleformación (LMS, Learning Management System) es un entorno web diseñado para organizar contenidos educativos, gestionar evaluaciones, registrar calificaciones y facilitar la interacción entre docentes y estudiantes sin coincidir siempre en tiempo y espacio. Moodle destaca mundialmente como software libre basado en el constructivismo social.',
+            'Una plataforma de teleformación o LMS (Learning Management System) es un sistema web diseñado para distribuir contenidos educativos, organizar actividades evaluativas, registrar calificaciones y mantener la interacción docente-estudiante más allá del horario físico del aula. Moodle (Modular Object-Oriented Dynamic Learning Environment) se basa en el modelo pedagógico del constructivismo social: el conocimiento se construye mejor colaborando, debatiendo y aplicando lo aprendido.',
+          diagrama: 'moodle',
           puntosClave: [
-            'Software libre y modular: Permite adaptar recursos y actividades a cada centro educativo sin pagar licencias comerciales costosas.',
-            'Roles diferenciados y trazabilidad: Separa los permisos de profesor (publicar, calificar, controlar accesos) y estudiante (estudiar, responder, debatir), cuidando la integridad evaluativa.',
-            'Accesibilidad multidispositivo: Permite trabajar tanto desde laboratorios de cómputo escolares como desde teléfonos con consumo reducido de datos.',
+            'Código abierto (Software Libre): Cualquier universidad o IPU puede instalarlo, personalizarlo y traducirlo sin pagar licencias comerciales costosas.',
+            'Estructura modular y escalable: Organiza cursos por temas o clases, recursos descargables (PDF), cuestionarios, tareas y foros.',
+            'Separación estricta de roles: Distingue privilegios entre Docente (configura evaluaciones, recalifica entregas, controla accesos y reinicios) y Estudiante/Equipo (estudia, debate y envía evidencias).',
           ],
         },
         {
-          subtitulo: '2. Métodos interactivos: mucho más que leer un PDF',
+          subtitulo: '2. Métodos interactivos de Moodle: del consumo pasivo al aprendizaje activo',
           texto:
-            'El valor real de Moodle está en sus actividades interactivas, que transforman al alumno de espectador pasivo en protagonista del aprendizaje:',
+            'Una plataforma educativa fracasa si se limita a colgar archivos PDF planos. Lo que convierte a Moodle en un aula virtual auténtica es la combinación de sus métodos interactivos, cada uno con un objetivo formativo diferente:',
           puntosClave: [
-            'Foro de debate: Promueve la discusión asincrónica argumentada entre grupos y compañeros, quedando evidencia escrita del pensamiento crítico.',
-            'Cuestionarios (Quizzes): Evalúan de forma objetiva con retroalimentación inmediata, intentos limitados y penalizaciones reales ante errores.',
-            'Tareas y Talleres: Permiten enviar soluciones prácticas, recibir evaluación automatizada por rúbrica y ser recalificados con observaciones del profesor.',
+            'Foro de debate: Permite argumentación asincrónica donde cada equipo reflexiona sobre casos reales, responde a compañeros y construye criterio propio (2 pts por aporte en este simulador, máx. 4 pts).',
+            'Cuestionarios (Quizzes): Miden comprensión con tiempo limitado por pregunta, barajado por equipo, pérdida real ante fallos o tiempo vencido y reintento parcial, evitando copias mecánicas.',
+            'Tareas autoevaluables y recalificables: Exigen redacción propia analizada por criterios pedagógicos y sujeta a revisión directa del profesor.',
+            'Laboratorios, glosarios y chats educativos: Practican habilidades concretas (como analizar la seguridad de contraseñas) y consolidan vocabulario técnico.',
           ],
         },
         {
-          subtitulo: '3. Uso en Cuba y superación de la brecha digital',
+          subtitulo: '3. Teleformación en Cuba y superación de la brecha digital',
           texto:
-            'En Cuba —tanto en universidades como en preuniversitarios (IPU)— la brecha digital abarca no solo el acceso físico a internet o datos móviles, sino también el equipamiento y las competencias para usar la tecnología con sentido productivo y seguro. Implementar entornos ligeros tipo Moodle en red nacional o móviles democratiza el acceso al conocimiento.',
-          puntosClave: [
-            'Reduce costos de conectividad al funcionar con interfaces ligeras y guías PDF descargables para estudio sin conexión constante.',
-            'Fomenta el trabajo colaborativo por equipos aun cuando un solo teléfono sirve de punto de acceso grupal en el aula o comunidad.',
-            'Prepara a los estudiantes de 12mo grado para los Entornos Virtuales de Enseñanza-Aprendizaje (EVEA) universitarios.',
-          ],
+            'La brecha digital no se refiere únicamente a tener o no internet: comprende tres dimensiones clave —acceso físico a dispositivos/conectividad, costo asequible de los datos y habilidades reales para utilizar la tecnología de manera productiva y segura—. En Cuba, Moodle es la plataforma estándar de los Entornos Virtuales de Enseñanza-Aprendizaje (EVEA) universitarios y resulta estratégica en el nivel preuniversitario.',
+          ejemploReal: {
+            titulo: 'Caso real: estudio colaborativo por equipos con conectividad limitada',
+            escenario:
+              'En un grupo de 12mo grado del IPU solo uno o dos estudiantes del equipo tienen datos móviles disponibles en el aula, mientras la entrega final pide capturas reales de participación.',
+            riesgo:
+              'Si la plataforma exigiera videollamadas continuas o videos pesados en vivo, los equipos con menos recursos quedarían excluidos.',
+            defensa:
+              'Un aula ligera con clases textuales descargables, esquemas vectoriales, modo offline en la app y organización por equipos de 4–6 integrantes permite trabajar juntos consumiendo datos mínimos.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Enfoque que amplía la brecha digital',
+            encabezadoDefensa: 'Estrategia Moodle inclusiva y segura',
+            filas: [
+              {
+                riesgo: 'Subir solo videos pesados de 500 MB imposibles de abrir por datos',
+                defensa: 'Texto estructurado, esquemas ligeros y PDF optimizados para lectura offline',
+              },
+              {
+                riesgo: 'Evaluar sin control de acceso ni separación de roles',
+                defensa: 'Tokens autenticados por grupo, registro de equipo y respaldo en servidor',
+              },
+              {
+                riesgo: 'Permitir copiar y pegar consignas sin análisis',
+                defensa: 'Detección anti-copia, límite de tiempo por pregunta y recalificación docente',
+              },
+            ],
+          },
         },
         {
-          subtitulo: '4. Trabajo colaborativo en equipo y continuidad sin conexión',
+          subtitulo: '4. Cómo conectar esta clase directamente con tu Proyecto Final',
           texto:
-            'Cuando un equipo trabaja desde un teléfono compartido en el aula o sufre cortes de señal, la disciplina de estudio en Moodle evita perder progreso evaluativo.',
+            'Las Preguntas 1, 2, 3 y 4 del Proyecto Final evalúan exactamente lo trabajado aquí: definir teleformación y Moodle (Preg. 1), explicar sus características y métodos interactivos (Preg. 2), argumentar su papel frente a la brecha digital en Cuba (Preg. 3) y demostrar tu participación real mediante los 20 puntos acumulados en Quizzes (8), Tareas (8) y Foro (4) más capturas en los Anexos.',
           puntosClave: [
-            'Resiliencia offline: Estudiar las clases descargadas y redactar primero las respuestas de tareas en notas antes de confirmar el envío ahorra datos y evita envíos incompletos.',
-            'Responsabilidad compartida del equipo: Aunque el jefe de equipo autentique la sesión grupal, todos los integrantes deben debatir cada pregunta antes del toque definitivo de confirmación.',
-            'Evidencias verificables: Guardar capturas claras de notas, entregas y aportes en el foro respalda de forma transparente los Anexos del Proyecto Final.',
+            'Redacta las Preguntas 1, 2 y 3 con explicaciones amplias y ejemplos propios; evita definiciones de dos líneas.',
+            'Incluye en los Anexos capturas nítidas de tus calificaciones, foro y tareas dentro de esta aplicación.',
+            'Recuerda que la exposición oral el día de la discusión vale 60 de los 100 puntos finales.',
           ],
         },
+      ],
+      autoevaluacion: [
+        'Puedo explicar con claridad qué es un LMS, el constructivismo social de Moodle y sus ventajas de software libre.',
+        'Conozco la función pedagógica de Foro, Quiz, Tareas y Laboratorios dentro del aula virtual.',
+        'Comprendo las dimensiones de la brecha digital en Cuba y cómo entornos ligeros ayudan a reducirla.',
       ],
       quiz: [
         {
@@ -1402,7 +1256,7 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Qué define con mayor precisión a Moodle dentro del ámbito educativo?',
           opciones: [
             'Un editor de texto sin conexión como Bloc de notas',
-            'Un sistema de gestión del aprendizaje (LMS) de código abierto diseñado para crear aulas virtuales y cursos interactivos basados en el constructivismo social',
+            'Un sistema de gestión del aprendizaje (LMS) de código abierto diseñado para aulas virtuales interactivas basadas en el constructivismo social',
             'Una red social de entretenimiento exclusivamente para subir videos',
             'Un antivirus para teléfonos Android',
           ],
@@ -1415,13 +1269,13 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Por qué es incompleto decir que los métodos interactivos de Moodle son "solo foro y quiz"?',
           opciones: [
             'Porque Moodle no permite hacer cuestionarios',
-            'Porque cada herramienta cumple una función pedagógica distinta: debate asincrónico (foro), comprobación controlada (quiz), entrega con rúbrica y recalificación (tareas) y retroalimentación colaborativa',
+            'Porque cada herramienta cumple una función pedagógica distinta: debate asincrónico (foro), comprobación cronometrada (quiz), entregas con rúbrica (tareas) y práctica activa',
             'Porque únicamente los profesores pueden escribir en la plataforma',
             'Porque los métodos interactivos sirven solo para cambiar colores de pantalla',
           ],
           correcta: 1,
           explicacion:
-            'En Moodle cada método interactivo impulsa procesos cognitivos específicos: debate, autoevaluación, producción de entregas y evaluación formativa.',
+            'En Moodle cada método interactivo impulsa procesos cognitivos distintos: debate, autoevaluación, producción y retroalimentación docente.',
         },
         {
           id: 'q5-3',
@@ -1434,7 +1288,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'La brecha digital incluye tanto la infraestructura y conectividad como la capacitación tecnológica para transformar información en conocimiento.',
+            'La brecha digital incluye tanto la infraestructura y conectividad como las competencias tecnológicas reales.',
         },
         {
           id: 'q5-4',
@@ -1447,11 +1301,11 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'Su carácter libre, modular y ligero permite desplegar aulas virtuales accesibles desde redes educativas cubanas y dispositivos móviles.',
+            'Su carácter libre, modular y ligero permite desplegar aulas virtuales accesibles desde redes educativas cubanas y móviles.',
         },
         {
           id: 'q5-5',
-          pregunta: '¿Qué principio de seguridad justifica que en un aula virtual solo el profesor pueda reiniciar intentos de un quiz o recalificar entregas?',
+          pregunta: '¿Qué principio de seguridad justifica que en un aula virtual solo el profesor pueda reiniciar intentos o recalificar entregas?',
           opciones: [
             'Integridad evaluativa y separación de roles (control de acceso basado en rol)',
             'Reducción del brillo de pantalla',
@@ -1460,11 +1314,11 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 0,
           explicacion:
-            'Separar privilegios entre estudiante y docente protege la integridad de las calificaciones y evita manipulaciones en los intentos evaluativos.',
+            'Separar privilegios entre estudiante y docente protege la integridad de las calificaciones.',
         },
         {
           id: 'q5-6',
-          pregunta: 'ANÁLISIS CRÍTICO: En un grupo de 12mo grado, varios equipos tienen pocos datos móviles y comparten un teléfono por equipo. ¿Cuál combinación en Moodle ayuda más a reducir la brecha digital sin perder rigor?',
+          pregunta: 'ANÁLISIS CRÍTICO: En un grupo de 12mo grado, varios equipos tienen pocos datos móviles y comparten un teléfono por equipo. ¿Cuál combinación en Moodle ayuda más a reducir la brecha digital?',
           opciones: [
             'Publicar únicamente videos 4K de 2 horas para ver en vivo',
             'Combinar guías PDF descargables offline con trabajo colaborativo por equipos y envíos ligeros sincronizados',
@@ -1473,20 +1327,59 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'El estudio con materiales ligeros descargables unido al trabajo por equipo y entregas sincronizadas optimiza la conectividad limitada.',
+            'El estudio con materiales ligeros descargables unido al trabajo por equipo optimiza la conectividad limitada.',
         },
         {
           id: 'q5-7',
-          pregunta: 'En el Proyecto Final de este curso, la Pregunta 4 vale 20 de los 100 puntos totales del documento. ¿De dónde provienen esos 20 puntos?',
+          pregunta: 'En el Proyecto Final de este curso, la Pregunta 4 vale 20 puntos exactos. ¿Cómo se distribuyen esos 20 puntos en Moodle?',
           opciones: [
             'De copiar la portada de otro equipo',
-            'De la interacción real en Moodle: Quizzes (8 pts), Tareas (8 pts) y participación en el Foro (4 pts)',
+            'De Quizzes (8 pts máx.), Tareas (8 pts máx.) y Foro (4 pts máx., 2 pts por aporte)',
             'De instalar cualquier juego en el teléfono',
-            'Exclusivamente de la nota de Educación Física',
+            'Exclusivamente de la nota de asistencia física',
           ],
           correcta: 1,
           explicacion:
-            'La Pregunta 4 mide el desempeño real dentro del simulador Moodle mediante los 6 quizzes, las 6 tareas y el foro de debate.',
+            'La distribución exacta es 8 + 8 + 4 = 20 puntos evaluados por la interacción real del equipo.',
+        },
+        {
+          id: 'q5-8',
+          pregunta: '¿En qué se apoya el enfoque pedagógico del "constructivismo social" sobre el que está diseñado Moodle?',
+          opciones: [
+            'En memorizar textos en silencio sin interactuar jamás',
+            'En aprender activamente construyendo conocimiento junto a otros mediante debate, retroalimentación y resolución de tareas reales',
+            'En impedir que el profesor responda dudas',
+            'En ocultar todos los materiales de estudio',
+          ],
+          correcta: 1,
+          explicacion:
+            'El constructivismo social sostiene que el aprendizaje se profundiza al debatir ideas, resolver problemas y compartir producciones.',
+        },
+        {
+          id: 'q5-9',
+          pregunta: 'Si en el Proyecto Final entregas un informe con portada en hoja blanca sin estética ni datos completos, ¿qué ocurre según la rúbrica oficial?',
+          opciones: [
+            'Obtienes 10 puntos extra',
+            'Se aplican descuentos directos en Portada (-3 pts por hoja blanca) y faltan criterios obligatorios',
+            'No influye en absoluto en el informe',
+            'Aumenta la nota de la defensa oral',
+          ],
+          correcta: 1,
+          explicacion:
+            'La portada exige escuela, título, grupo e integrantes junto a un diseño cuidado; una hoja blanca simple pierde 3 pts.',
+        },
+        {
+          id: 'q5-10',
+          pregunta: '¿Qué valor real tienen los "Anexos propuestos" dentro del informe del Proyecto Final?',
+          opciones: [
+            'Valen lo mismo que Introducción o Conclusiones (10/100) y demuestran con capturas reales el trabajo del equipo en el simulador',
+            'Son opcionales y no llevan capturas',
+            'Solo sirven para pegar memes',
+            'Sustituyen la defensa oral de 60 puntos',
+          ],
+          correcta: 0,
+          explicacion:
+            'Los anexos aportan evidencia visual verificable de quizzes, foro y tareas junto a la bibliografía consultada.',
         },
       ],
     },
@@ -1495,49 +1388,77 @@ export const CYBERSECURITY_COURSE: Course = {
       numero: 6,
       titulo: 'Clase 6: Redes Sociales, Huella Digital y Privacidad en la Adolescencia',
       resumen:
-        'Protege tu identidad en WhatsApp, Instagram, TikTok y Telegram: controla tu huella digital, evita el oversharing y doxing, y enfrenta ciberacoso o suplantación.',
+        'Protege tu identidad en WhatsApp, Telegram, Instagram y TikTok: controla metadatos EXIF y huella digital, evita oversharing y doxing, y aplica el protocolo frente al ciberacoso.',
       duracion: '50 min',
       contenido: [
         {
-          subtitulo: '1. Tu huella digital: lo que publicas hoy permanece mañana',
+          subtitulo: '1. Huella digital activa, pasiva y metadatos ocultos',
           texto:
-            'Cada foto, comentario, nota de voz, etiqueta o reacción en redes sociales construye tu huella digital. Aunque borres una publicación minutos después, otras personas o servidores pueden haber tomado capturas de pantalla o replicado el contenido, afectando tu reputación académica, personal y futura inserción universitaria o laboral.',
+            'Cada fotografía subida a un estado, cada nota de voz, comentario público o clic en redes sociales construye tu huella digital. Aunque borres una historia a los pocos minutos, otras personas pueden haber tomado capturas de pantalla o reenviado el archivo, perdiendo tú el control definitivo sobre esa información. Además, existe una huella invisible compuesta por los metadatos que las aplicaciones registran automáticamente.',
+          diagrama: 'privacidad',
           puntosClave: [
-            'Huella digital activa vs. pasiva: La activa es lo que publicas conscientemente (estados, videos, fotos); la pasiva incluye metadatos, ubicación, horario de conexión y búsquedas que las plataformas registran automáticamente.',
-            'Oversharing (sobreexposición): Subir fotos con el uniforme escolar visible, horarios diarios, direcciones exactas o documentos de identidad facilita que desconocidos reconstruyan tu rutina física.',
-            'Metadatos EXIF en fotografías: Muchas fotos originales guardan modelo de teléfono, fecha, hora y coordenadas GPS si se envían como documento sin filtrar.',
+            'Huella digital activa vs. pasiva: La activa incluye lo que publicas voluntariamente (fotos, estados, comentarios); la pasiva reúne horarios de conexión, búsquedas, ubicaciones y preferencias rastreadas en segundo plano.',
+            'Oversharing (sobreexposición): Subir fotos con el uniforme del IPU, credenciales escolares, ubicación en tiempo real o rutinas familiares permite reconstruir dónde vives, estudias y a qué hora estás solo.',
+            'Metadatos EXIF en imágenes: Muchas fotos originales enviadas como documento conservan el modelo exacto del teléfono, la hora y coordenadas GPS si no se filtran.',
           ],
         },
         {
-          subtitulo: '2. Configuración de privacidad real en redes y mensajería',
+          subtitulo: '2. Auditoría real de privacidad en WhatsApp, Telegram, Instagram y TikTok',
           texto:
-            'Las redes sociales suelen venir configuradas de fábrica para maximizar el alcance público, no tu privacidad. En 12mo grado debes auditar tus cuentas periódicamente.',
+            'Las redes sociales vienen configuradas de fábrica para maximizar el alcance público y la recolección de datos, no tu seguridad. Dedicar 10 minutos a revisar estos ajustes reduce drásticamente los riesgos de secuestro de cuentas y contacto no deseado.',
           puntosClave: [
-            'Cuenta privada y aprobación de seguidores: Limita quién puede ver tus historias, comentar, etiquetarte o descargar tus fotos y videos.',
-            'Privacidad en WhatsApp y Telegram: Restringe "Última vez / En línea", "Foto de perfil" e invitaciones a grupos a "Mis contactos" y activa el PIN de verificación en dos pasos dentro de la propia app.',
-            'Revisión de sesiones y apps vinculadas: Cierra dispositivos desconocidos en "Dispositivos vinculados" y desconecta juegos o test virales que pidan acceso a tu perfil.',
+            'Cuenta privada y aprobación manual: Configura tus perfiles para que solo seguidores aprobados vean historias, descarguen videos o puedan etiquetarte.',
+            'WhatsApp y Telegram blindados: Limita "Última vez y en línea", "Foto de perfil" e invitaciones a grupos a "Mis contactos", y activa el PIN de Verificación en dos pasos interno de la app.',
+            'Sesiones y apps conectadas: Revisa mensualmente "Dispositivos vinculados" para cerrar sesiones abiertas en PCs prestadas y revoca permisos a test virales o juegos que piden tu correo y lista de amigos.',
           ],
         },
         {
-          subtitulo: '3. Riesgos críticos: Ciberacoso, Doxing, Sextorsión y Suplantación',
+          subtitulo: '3. Riesgos críticos: Doxing, Suplantación, Sextorsión y Ciberacoso',
           texto:
-            'Detrás de cuentas falsas o retos virales pueden esconderse ataques directos contra estudiantes adolescentes. Saber identificarlos y actuar sin silencio rompe la cadena de daño.',
-          puntosClave: [
-            'Doxing: Recopilar y publicar datos privados reales (teléfono, dirección, fotos íntimas o familia) para intimidar o extorsionar.',
-            'Suplantación de identidad: Perfiles falsos con tu nombre y foto que escriben a tus amigos pidiendo dinero, recargas o fotos comprometedoras.',
-            'Ciberacoso y difusión no consentida: Reenviar memes humillantes o imágenes privadas de compañeros también constituye agresión digital; nunca participes en la cadena de difusión.',
-          ],
+            'En la etapa preuniversitaria pueden surgir agresiones digitales que cruzan la línea entre el mundo virtual y el daño emocional o físico real. Identificar cada táctica te permite frenar la cadena a tiempo.',
+          ejemploReal: {
+            titulo: 'Caso real: invitación anónima a grupo + difusión humillante',
+            escenario:
+              'Un número extranjero desconocido mete a varios estudiantes en un grupo de WhatsApp con el título "Pack o chismes del IPU" y empieza a pedir fotos privadas o a reenviar capturas burlescas de un compañero.',
+            riesgo:
+              'Participar, comentar o reenviar ese contenido convierte a quien lo comparte en cómplice de ciberacoso o difusión no consentida; además esos grupos suelen robar fotos de perfil para suplantaciones o extorsión.',
+            defensa:
+              'Configurar "Grupos -> Mis contactos" para impedir que desconocidos te agreguen, guardar captura de evidencia del número agresor, salir y reportar inmediatamente en la app y con adultos/docentes.',
+          },
+          comparativa: {
+            encabezadoRiesgo: 'Exposición común en redes',
+            encabezadoDefensa: 'Ajuste o respuesta correcta',
+            filas: [
+              {
+                riesgo: 'Foto de perfil y grupos abiertos a "Todos"',
+                defensa: 'Restringir foto de perfil, info y grupos a "Mis contactos"',
+              },
+              {
+                riesgo: 'Reenviar capturas o memes privados para "opinar en el grupo"',
+                defensa: 'Cortar la difusión, no reenviar, apoyar a la víctima y reportar',
+              },
+              {
+                riesgo: 'Borrar chats amenazantes por miedo antes de pedir ayuda',
+                defensa: 'Conservar capturas con enlaces/números antes de bloquear y denunciar',
+              },
+            ],
+          },
         },
         {
-          subtitulo: '4. Protocolo de respuesta si vulneran tu red social',
+          subtitulo: '4. Protocolo seguro si sufren acoso, doxing o suplantación',
           texto:
-            'Si detectas un perfil falso con tu nombre, acoso o robo de tu cuenta de WhatsApp/Instagram, actúa metódicamente sin borrar las pruebas:',
+            'Si descubres un perfil falso usando tu foto y nombre, recibes amenazas de publicar datos personales (doxing) o intentan extorsionarte por imágenes (sextorsión), jamás cedas ni pagues: quien extorsiona siempre pide más. Actúa siguiendo estos tres pasos:',
           puntosClave: [
-            '1) Documenta evidencias: Toma capturas del perfil, enlaces y mensajes antes de bloquear.',
-            '2) Asegura o recupera el acceso: Cambia contraseñas, activa 2FA y avisa a tus contactos de confianza para que no caigan en estafas desde tu número.',
-            '3) Reporta y busca respaldo adulto: Usa la denuncia oficial dentro de la plataforma e informa a tu familia o profesores del IPU ante cualquier amenaza o extorsión.',
+            '1) Preserva evidencia sin responder provocaciones: Captura perfil, URL exacta, número telefónico y mensajes recibidos antes de bloquear.',
+            '2) Bloquea accesos y alerta a tu círculo: Cambia contraseñas, revisa 2FA y avisa a tus contactos cercanos para que nadie caiga en estafas desde el perfil falso.',
+            '3) Reporta y pide respaldo adulto: Utiliza la denuncia oficial dentro de la plataforma y acude de inmediato a tu familia o profesores del IPU.',
           ],
         },
+      ],
+      autoevaluacion: [
+        'Distingo huella digital activa, huella pasiva y el riesgo real de los metadatos y el oversharing.',
+        'Tengo revisados mis ajustes de foto, grupos, sesiones vinculadas y PIN 2FA en mensajería.',
+        'Sé preservar evidencia, bloquear y buscar ayuda adulta sin ceder ante doxing o sextorsión.',
       ],
       quiz: [
         {
@@ -1545,7 +1466,7 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Qué describe con mayor exactitud el concepto de "huella digital"?',
           opciones: [
             'Únicamente el lector de huellas dactilares en la pantalla del teléfono',
-            'El rastro permanente de datos, publicaciones, metadatos e interacciones que dejas cada vez que usas Internet y redes sociales',
+            'El rastro permanente de datos, publicaciones, metadatos e interacciones que dejas al usar Internet y redes sociales',
             'Un archivo temporal que se borra solo al apagar el teléfono',
             'El tamaño de almacenamiento de tu tarjeta microSD',
           ],
@@ -1558,13 +1479,13 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Por qué es riesgoso publicar historias en tiempo real mostrando el frente de tu escuela, tu horario fijo o documentos personales (oversharing)?',
           opciones: [
             'Porque reduce la memoria RAM del teléfono',
-            'Porque expone tus rutinas, ubicación física y datos personales a desconocidos o atacantes para suplantación o acoso',
+            'Porque expone tus rutinas, ubicación física y datos personales a desconocidos para suplantación o acoso',
             'Porque hace que Internet funcione más lento',
             'Porque cambia automáticamente el idioma de tu cuenta',
           ],
           correcta: 1,
           explicacion:
-            'La sobreexposición de rutinas, uniformes, ubicaciones y datos sensibles facilita tanto ataques físicos como ingeniería social dirigida.',
+            'La sobreexposición de rutinas, uniformes y ubicaciones facilita tanto ataques físicos como ingeniería social dirigida.',
         },
         {
           id: 'q6-3',
@@ -1577,7 +1498,7 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'El PIN de verificación en dos pasos dentro de WhatsApp o Telegram añade una contraseña adicional independiente del código SMS.',
+            'El PIN de verificación en dos pasos dentro de WhatsApp o Telegram añade una clave independiente del SMS.',
         },
         {
           id: 'q6-4',
@@ -1598,46 +1519,72 @@ export const CYBERSECURITY_COURSE: Course = {
           ],
           correcta: 1,
           explicacion:
-            'Reenviar contenido humillante o íntimo sin permiso amplifica el daño del ciberacoso; frenar la difusión y reportar corta la agresión.',
+            'Reenviar contenido humillante o íntimo sin permiso amplifica el daño del ciberacoso; frenar la difusión corta la agresión.',
         },
         {
           id: 'q6-6',
           pregunta: '¿Por qué conviene configurar en tus redes quién puede agregarte a grupos y ver tu foto de perfil como "Solo mis contactos"?',
           opciones: [
-            'Para evitar que números desconocidos te metan en grupos de estafas, phishing o usen tu foto para suplantarte',
+            'Para evitar que números desconocidos te metan en grupos de estafas o usen tu foto para suplantarte',
             'Para ahorrar espacio en la galería',
             'Para que tus contactos no puedan leer tareas',
             'Para desactivar el Bluetooth automáticamente',
           ],
           correcta: 0,
           explicacion:
-            'Limitar foto, última conexión e invitaciones a contactos reduce enormemente el riesgo de suplantación y contacto no deseado.',
+            'Limitar foto, última conexión e invitaciones a contactos reduce enormemente la suplantación y el contacto no deseado.',
         },
         {
           id: 'q6-7',
-          pregunta: 'Un "test de personalidad" en una red social te pide iniciar sesión con tu cuenta principal y conceder permiso para ver tu correo, lista de amigos y publicaciones privadas. ¿Qué debes hacer?',
+          pregunta: 'Un "test de personalidad" en una red social te pide iniciar sesión con tu cuenta principal y conceder permiso para ver correo, amigos y publicaciones privadas. ¿Qué debes hacer?',
           opciones: [
             'Aceptar todo porque el test parece divertido',
             'Rechazar los permisos: las apps virales suelen recolectar datos personales y contactos para spam o ingeniería social',
-            'Compartir tu contraseña del correo en el formulario del test',
+            'Compartir tu contraseña del correo en el formulario',
             'Usar la cuenta del profesor',
           ],
           correcta: 1,
           explicacion:
-            'Aplicar el principio de mínimo privilegio en redes implica negar permisos excesivos a cuestionarios o apps externas dudosas.',
+            'Aplicar el principio de mínimo privilegio en redes implica negar permisos excesivos a apps externas dudosas.',
         },
         {
           id: 'q6-8',
-          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante borra hoy de Instagram una foto comprometedora que subió hace 10 minutos, convencido de que ya desapareció por completo de Internet. ¿Por qué esa idea es falsa desde el punto de vista de la huella digital?',
+          pregunta: 'ANÁLISIS CRÍTICO: Un estudiante borra hoy de Instagram una foto comprometedora que subió hace 10 minutos, convencido de que desapareció de Internet. ¿Por qué esa idea es falsa?',
           opciones: [
-            'Porque Instagram borra las cuentas automáticamente al eliminar una foto',
-            'Porque durante esos 10 minutos otros usuarios pudieron capturar pantalla, reenviar la imagen o sistemas en caché pudieron indexarla, perdiendo el control absoluto tras publicarla',
+            'Porque Instagram borra las cuentas automáticamente',
+            'Porque durante esos 10 minutos otros pudieron capturar pantalla, reenviar la imagen o guardarla en caché, perdiendo el control tras publicarla',
             'Porque las fotos borradas se imprimen automáticamente',
             'Porque solo desaparecen si apagas el router Wi-Fi',
           ],
           correcta: 1,
           explicacion:
-            'En Internet, una vez publicado un contenido pierdes control sobre copias locales, capturas o reenvíos hechos por terceros; pensar antes de publicar es la mejor defensa.',
+            'En Internet, una vez publicado un contenido pierdes control sobre copias locales o reenvíos hechos por terceros.',
+        },
+        {
+          id: 'q6-9',
+          pregunta: '¿Qué información oculta suelen contener los metadatos EXIF cuando envías una foto original tomada con el teléfono como "Documento"?',
+          opciones: [
+            'Únicamente el color del borde de la foto',
+            'Fecha, hora, modelo exacto del dispositivo y en ocasiones coordenadas GPS del lugar donde se tomó',
+            'La contraseña de tu cuenta de correo',
+            'La lista de materias aprobadas',
+          ],
+          correcta: 1,
+          explicacion:
+            'Los metadatos EXIF pueden revelar ubicación exacta y modelo de cámara si la imagen se envía sin compresión ni filtrado.',
+        },
+        {
+          id: 'q6-10',
+          pregunta: 'Si alguien sufre extorsión en redes sociales bajo amenaza de difundir una foto si no entrega dinero o más fotos (sextorsión), ¿qué debe hacer primero?',
+          opciones: [
+            'Ceder inmediatamente y enviar lo que pide el agresor',
+            'No ceder ni pagar, guardar capturas de prueba, bloquear y pedir ayuda inmediata a familia o docentes para denunciar',
+            'Borrar todas las pruebas y guardar silencio por vergüenza',
+            'Crear otro perfil falso para pelear con el agresor',
+          ],
+          correcta: 1,
+          explicacion:
+            'Ceder a la extorsión nunca detiene al atacante; guardar evidencia y apoyarse en adultos/autoridades permite actuar y protegerse.',
         },
       ],
     },
@@ -1744,7 +1691,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
 ];
 
 export const PREGUNTA_4_TEXTO =
-  '4. Práctica en Moodle (20 puntos de los 100 del proyecto → 8 pts en base 40): Interacción del equipo en el Aula Virtual resolviendo los 6 cuestionarios (~1.33 pts c/u = 8 pts, con penalización real ante fallos), entregando las 6 tareas autoevaluables (~1.33 pts c/u = 8 pts) y participando en el foro de debate (4 pts), adjuntando capturas reales en los anexos.';
+  '4. Práctica en Moodle (20 puntos exactos dentro de los 100 del informe): Interacción real del equipo en el Aula Virtual resolviendo los 6 cuestionarios (8 pts máx., perdiendo 1 pt por error o tiempo vencido y recuperando 0.5 pts en reintento), entregando las 6 tareas (8 pts máx.) y aportando en el foro de debate (4 pts máx.: 2 pts por aporte).';
 
 export const PROJECT_REQUIRED_SECTIONS = [
   {
@@ -1759,7 +1706,7 @@ export const PROJECT_REQUIRED_SECTIONS = [
   {
     titulo: '3. Desarrollo amplio (Preguntas 1 a la 4 · 60 pts)',
     detalle:
-      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (40 pts) + Pregunta 4 (20/100 pts) obtenida desde los 6 Quizzes (8), 6 Tareas (8) y Foro (4) en este Moodle.',
+      'Respuestas amplias y fundamentadas a las preguntas 1, 2 y 3 (40 pts) + Pregunta 4 (20 pts exactos = Quizzes 8 + Tareas 8 + Foro 4) en este Moodle.',
   },
   {
     titulo: '4. Conclusiones y Recomendaciones coherentes (10 pts)',
@@ -1844,7 +1791,7 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     id: 'anexos',
     bloque: 'teoria',
     titulo: '3. Pregunta 4 (8/40) + Anexos y Bibliografía (4/40)',
-    descripcion: 'Nota automática de 5 Quizzes, 5 Tareas y Foro (20/100 → 8/40) más Anexos reales y Bibliografía (10/100 → 4/40).',
+    descripcion: 'Nota automática de 6 Quizzes, 6 Tareas y Foro (20/100 → 8/40) más Anexos reales y Bibliografía (10/100 → 4/40).',
     maxPuntos: 12,
     obtenidos: 12,
     motivoDescuento: '',
@@ -1871,1663 +1818,3 @@ export const FINAL_PROJECT_CLAVE_BASE: ProjectRubricCriterion[] = [
     checks: { respuestas: true, argumentos: true },
   },
 ];
-
-export const UPGRADED_APPS_SCRIPT_CODE = `/*************************************************
- * AULA VIRTUAL - IPU ANTONIO LÓPEZ FERNÁNDEZ (Code.gs v2.8)
- * Servidor blindado en Google Apps Script + Drive + Equipos + Eliminar/Reiniciar por ID + Limpieza total post-calificación
- * Prof. Eduardo Sanamé Durán
- *************************************************/
-
-const ID_HOJA = '1gJYhxBmV1zI4vF0RkY-Od2L41IUV0oHr4I_BYYlS4Oc';
-const CARPETA_DRIVE = 'Proyectos Finales IPU - Informatica 12mo';
-
-function doGet(e) {
-  return responderParametros((e && e.parameter) ? e.parameter : {});
-}
-
-function doPost(e) {
-  let body = {};
-  if (e && e.postData && e.postData.contents) {
-    try {
-      body = JSON.parse(e.postData.contents);
-    } catch (err) {
-      body = {};
-    }
-  }
-  const params = Object.assign({}, (e && e.parameter) ? e.parameter : {}, body);
-  return responderParametros(params);
-}
-
-function responderParametros(p) {
-  let r;
-  try {
-    const activo = isServidorActivo();
-    const epochActual = getServerEpoch();
-    if (!activo) {
-      if (p.accion === 'getServidorEstado') {
-        r = getServidorEstado();
-      } else if (p.accion === 'configurarServidorEstado') {
-        r = configurarServidorEstado(p);
-      } else if (p.accion === 'configurarBotonProfesor') {
-        r = configurarBotonProfesor(p);
-      } else if (p.accion === 'login') {
-        const intento = login(p.usuario, p.clave);
-        if (intento && intento.ok && intento.usuario && intento.usuario.rol === 'profesor') {
-          r = intento;
-        } else {
-          r = {
-            ok: false,
-            servidorCerrado: true,
-            serverEpoch: epochActual,
-            error: 'Esta Aula Virtual fue desconectada del servidor por el profesor. No admite accesos ni envíos.'
-          };
-        }
-      } else if (!esProfesorAutorizado(p)) {
-        r = {
-          ok: false,
-          servidorCerrado: true,
-          serverEpoch: epochActual,
-          error: 'Esta Aula Virtual fue desconectada del servidor por el profesor. No admite accesos ni envíos.'
-        };
-      }
-    }
-
-    if (!r) {
-      switch (p.accion) {
-        case 'login':                    r = login(p.usuario, p.clave); break;
-        case 'getCursos':                r = getCursos(p.usuarioId, p.rol); break;
-        case 'crearCurso':               r = crearCurso(p); break;
-        case 'getCursoDetalle':          r = getCursoDetalle(p.cursoId); break;
-        case 'crearMaterial':            r = crearMaterial(p); break;
-        case 'crearTarea':               r = crearTarea(p); break;
-        case 'entregarTarea':            r = entregarTarea(p); break;
-        case 'getEntregas':              r = getEntregas(p.cursoId, p.token, p.estudianteNombre); break;
-        case 'calificarEntrega':         r = calificarEntrega(p); break;
-        case 'publicarForo':             r = publicarForo(p); break;
-        case 'eliminarForo':             r = eliminarForo(p); break;
-        case 'crearEstudiante':          r = crearEstudiante(p); break;
-        case 'getUsuarios':              r = getUsuarios(p); break;
-        case 'cambiarClave':             r = cambiarClave(p); break;
-        case 'cambiarClaveUsuario':      r = cambiarClaveUsuario(p); break;
-        case 'registrarEquipoSesion':    r = registrarEquipoSesion(p); break;
-        case 'getEquiposRegistro':       r = getEquiposRegistro(p); break;
-        case 'reiniciarAvanceEquipo':    r = reiniciarAvanceEquipo(p); break;
-        case 'quitarPenalizacionEquipo': r = quitarPenalizacionEquipo(p); break;
-        case 'limpiarTodosRegistros':    r = limpiarTodosRegistros(p); break;
-        case 'subirProyectoFinal':       r = subirProyectoFinal(p); break;
-        case 'getProyectosFinales':      r = getProyectosFinales(p); break;
-        case 'calificarProyectoFinal':   r = calificarProyectoFinal(p); break;
-        case 'configurarSubidas':        r = configurarSubidas(p); break;
-        case 'leerProyectoDrive':        r = leerProyectoDrive(p); break;
-        case 'eliminarProyectoFinal':    r = eliminarProyectoFinal(p); break;
-        case 'limpiarProyectosFinales':  r = limpiarProyectosFinales(p); break;
-        case 'getServidorEstado':        r = getServidorEstado(); break;
-        case 'configurarServidorEstado': r = configurarServidorEstado(p); break;
-        case 'configurarBotonProfesor':  r = configurarBotonProfesor(p); break;
-        default:                         r = { ok: false, error: 'Accion no valida' };
-      }
-    }
-  } catch (err) {
-    r = { ok: false, error: String(err) };
-  }
-  return ContentService
-    .createTextOutput(JSON.stringify(r))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-
-/* ---------- INTERRUPTOR MAESTRO DEL SERVIDOR Y CIERRE DE SESIONES ---------- */
-
-function isServidorActivo() {
-  const val = PropertiesService.getScriptProperties().getProperty('SERVIDOR_ACTIVO');
-  return val !== 'false';
-}
-
-function getServerEpoch() {
-  const props = PropertiesService.getScriptProperties();
-  let ep = props.getProperty('SERVER_EPOCH');
-  if (!ep) {
-    ep = 'ep-1';
-    props.setProperty('SERVER_EPOCH', ep);
-  }
-  return ep;
-}
-
-function rotarSecretosEstudiantes() {
-  const props = PropertiesService.getScriptProperties();
-  const nuevoEstSec = Utilities.getUuid() + '-' + Utilities.getUuid();
-  const nuevoEpoch = 'ep-' + Date.now();
-  props.setProperty('EST_SECRET', nuevoEstSec);
-  props.setProperty('SERVER_EPOCH', nuevoEpoch);
-  return nuevoEpoch;
-}
-
-function isBotonProfesorVisible() {
-  const val = PropertiesService.getScriptProperties().getProperty('BOTON_PROFESOR_VISIBLE');
-  return val !== 'false';
-}
-
-function getServidorEstado() {
-  const cfg = getConfigSubidas();
-  return {
-    ok: true,
-    serverVersion: 'v2.8',
-    servidorActivo: isServidorActivo(),
-    botonProfesorVisible: isBotonProfesorVisible(),
-    serverEpoch: getServerEpoch(),
-    fechaLimite: cfg.fechaLimite || ''
-  };
-}
-
-function configurarServidorEstado(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede conectar o desconectar el servidor.' };
-  }
-  const activo = p.activo === true || String(p.activo) === 'true';
-  PropertiesService.getScriptProperties().setProperty('SERVIDOR_ACTIVO', activo ? 'true' : 'false');
-  // Rotar secretos y epoch al desconectar o reconectar: destruye todas las sesiones previas en cualquier dispositivo
-  const nuevoEpoch = rotarSecretosEstudiantes();
-  return { ok: true, servidorActivo: activo, serverEpoch: nuevoEpoch };
-}
-
-function configurarBotonProfesor(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede ocultar o mostrar el acceso docente.' };
-  }
-  const visible = p.visible === true || String(p.visible) === 'true';
-  PropertiesService.getScriptProperties().setProperty('BOTON_PROFESOR_VISIBLE', visible ? 'true' : 'false');
-  return { ok: true, botonProfesorVisible: visible };
-}
-
-/* ---------- SEGURIDAD, TOKENS Y CONTROL DE SUBIDAS ---------- */
-
-function obtenerSecretoServidor(nombreProp) {
-  const props = PropertiesService.getScriptProperties();
-  let sec = props.getProperty(nombreProp);
-  if (!sec) {
-    sec = Utilities.getUuid() + '-' + Utilities.getUuid();
-    props.setProperty(nombreProp, sec);
-  }
-  return sec;
-}
-
-function firmarToken(tipo, sujeto, diasValidez) {
-  const exp = Date.now() + (1000 * 60 * 60 * 24 * diasValidez);
-  const sujetoSeguro = String(sujeto || '').split(':').join('_');
-  const carga = tipo + '|' + sujetoSeguro + '|' + exp;
-  const sec = obtenerSecretoServidor(tipo === 'prof' ? 'PROF_SECRET' : 'EST_SECRET');
-  const firma = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(carga, sec));
-  return tipo + ':' + sujetoSeguro + ':' + exp + ':' + firma;
-}
-
-function verificarTokenFirmado(token, tipoEsperado) {
-  const partes = String(token || '').split(':');
-  if (partes.length !== 4 || partes[0] !== tipoEsperado) return null;
-  const exp = Number(partes[2]);
-  if (!exp || Date.now() > exp) return null;
-  const carga = partes[0] + '|' + partes[1] + '|' + partes[2];
-  const sec = obtenerSecretoServidor(tipoEsperado === 'prof' ? 'PROF_SECRET' : 'EST_SECRET');
-  const esperada = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(carga, sec));
-  if (partes[3] !== esperada) return null;
-  return { sujeto: partes[1], exp: exp };
-}
-
-function emitirTokenProfesor(usuario) {
-  const sujeto = String(usuario || 'profesor').trim() || 'profesor';
-  const token = firmarToken('prof', sujeto, 7);
-  PropertiesService.getScriptProperties().setProperty('PROF_TOKEN', token);
-  return token;
-}
-
-function emitirTokenEstudiante(usuario) {
-  const token = firmarToken('est', String(usuario || 'estudiante'), 14);
-  CacheService.getScriptCache().put('tok_' + token, String(usuario || 'estudiante'), 21600);
-  return token;
-}
-
-function esProfesorAutorizado(p) {
-  if (!p || p.rol !== 'profesor') return false;
-  const tok = String(p.token || '');
-  if (!tok) return false;
-  if (verificarTokenFirmado(tok, 'prof')) return true;
-  const saved = PropertiesService.getScriptProperties().getProperty('PROF_TOKEN');
-  return Boolean(saved && tok === saved);
-}
-
-function esUsuarioAutenticado(p) {
-  if (esProfesorAutorizado(p)) return true;
-  const tok = String((p && p.token) || '');
-  if (!tok) return false;
-  if (verificarTokenFirmado(tok, 'est')) return true;
-  return Boolean(CacheService.getScriptCache().get('tok_' + tok));
-}
-
-function obtenerGrupoDeToken(p) {
-  if (esProfesorAutorizado(p)) return '';
-  const tok = String((p && p.token) || '');
-  if (!tok) return '';
-  const info = verificarTokenFirmado(tok, 'est');
-  if (info && info.sujeto) return info.sujeto;
-  return String(CacheService.getScriptCache().get('tok_' + tok) || '');
-}
-
-function sanitizarCelda(val) {
-  const s = String(val === undefined || val === null ? '' : val);
-  if (!s.length) return '';
-  const ch = s.charAt(0);
-  const code = s.charCodeAt(0);
-  if (ch === '=' || ch === '+' || ch === '-' || ch === '@' || code === 9 || code === 13) {
-    return "'" + s;
-  }
-  return s;
-}
-
-function limpiarTexto(val, maxLen) {
-  return sanitizarCelda(String(val || '').trim().slice(0, maxLen || 1500));
-}
-
-function getUsuarios(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede consultar usuarios.' };
-  }
-  const lista = tabla('usuarios').map(u => ({
-    id: String(u.id),
-    nombre: String(u.nombre || ''),
-    usuario: String(u.usuario || ''),
-    rol: String(u.rol || 'estudiante')
-  }));
-  return { ok: true, usuarios: lista };
-}
-
-function cambiarClaveUsuario(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Sesión docente no autorizada' };
-  const objetivo = String(p.usuarioObjetivo || '').trim();
-  if (!objetivo) return { ok: false, error: 'Indica el usuario o grupo a actualizar.' };
-  const nueva = String(p.nuevaClave || '').trim();
-  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
-  const esCuentaProf = norm(objetivo) === 'profesor' || tabla('usuarios').some(u => norm(u.usuario) === norm(objetivo) && String(u.rol) === 'profesor');
-  const minLen = esCuentaProf ? 8 : 6;
-  if (nueva.length < minLen) {
-    return {
-      ok: false,
-      error: 'La contraseña para ' + objetivo + ' debe tener al menos ' + minLen + ' caracteres.'
-    };
-  }
-  const h = ss().getSheetByName('usuarios');
-  if (!h) return { ok: false, error: 'No existe la pestana: usuarios' };
-  const valores = h.getDataRange().getValues();
-  const cab = valores[0];
-  const idxId = cab.indexOf('id');
-  const idxUsuario = cab.indexOf('usuario');
-  const idxClave = cab.indexOf('clave');
-  for (let i = 1; i < valores.length; i++) {
-    const rowUsuario = idxUsuario >= 0 ? String(valores[i][idxUsuario]) : '';
-    const rowId = idxId >= 0 ? String(valores[i][idxId]) : '';
-    if (norm(rowUsuario) === norm(objetivo) || (rowId && rowId === objetivo)) {
-      h.getRange(i + 1, idxClave + 1).setValue(sanitizarCelda(nueva));
-      return { ok: true, usuario: rowUsuario };
-    }
-  }
-  return { ok: false, error: 'Usuario no encontrado en la hoja usuarios: ' + objetivo };
-}
-
-function cambiarClave(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Sesión docente no autorizada' };
-  if (p.usuarioObjetivo) return cambiarClaveUsuario(p);
-  const nueva = String(p.nuevaClave || '').trim();
-  if (nueva.length < 8) return { ok: false, error: 'La contraseña debe tener al menos 8 caracteres' };
-  const h = ss().getSheetByName('usuarios');
-  if (!h) return { ok: false, error: 'No existe la pestana: usuarios' };
-  const valores = h.getDataRange().getValues();
-  const cab = valores[0];
-  const idxRol = cab.indexOf('rol');
-  const idxUsuario = cab.indexOf('usuario');
-  const idxClave = cab.indexOf('clave');
-  for (let i = 1; i < valores.length; i++) {
-    if (String(valores[i][idxRol]) === 'profesor' || String(valores[i][idxUsuario]) === 'profesor') {
-      h.getRange(i + 1, idxClave + 1).setValue(sanitizarCelda(nueva));
-      return { ok: true };
-    }
-  }
-  return { ok: false, error: 'Profesor no encontrado en usuarios' };
-}
-
-function login(usuario, clave) {
-  if (!usuario || !clave) return { ok: false, error: 'Faltan credenciales' };
-  const norm = s => String(s).trim().toLowerCase().split(' ').join('');
-  const u = tabla('usuarios').find(x =>
-    norm(x.usuario) === norm(usuario) && String(x.clave).trim() === String(clave).trim());
-  if (!u) return { ok: false, error: 'Grupo/usuario o contraseña incorrectos' };
-  const cfg = getConfigSubidas();
-  const resp = {
-    ok: true,
-    usuario: { id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol },
-    serverEpoch: getServerEpoch(),
-    fechaLimite: cfg.fechaLimite || ''
-  };
-  if (u.rol === 'profesor') {
-    resp.token = emitirTokenProfesor(u.usuario);
-  } else {
-    resp.token = emitirTokenEstudiante(u.usuario);
-  }
-  return resp;
-}
-
-function getCursos(usuarioId, rol) {
-  let cursos = tabla('cursos');
-  if (rol === 'profesor') {
-    cursos = cursos.filter(c => String(c.profesor_id) === String(usuarioId));
-  } else {
-    const ids = tabla('matriculas')
-      .filter(m => String(m.estudiante_id) === String(usuarioId))
-      .map(m => String(m.curso_id));
-    cursos = cursos.filter(c => ids.includes(String(c.id)));
-  }
-  return { ok: true, cursos: cursos };
-}
-
-function crearCurso(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede crear cursos' };
-  if (!p.titulo) return { ok: false, error: 'El título es obligatorio' };
-  const id = nuevoId('cursos');
-  insertar('cursos', {
-    id: id,
-    titulo: limpiarTexto(p.titulo, 120),
-    descripcion: limpiarTexto(p.descripcion, 400),
-    profesor_id: p.usuarioId
-  });
-  const estudiantes = tabla('usuarios').filter(u => u.rol === 'estudiante');
-  estudiantes.forEach(est => {
-    insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: est.id, curso_id: id });
-  });
-  return { ok: true, id: id };
-}
-
-function getCursoDetalle(cursoId) {
-  let materiales = tabla('materiales');
-  let tareas = tabla('tareas');
-  let foro = ss().getSheetByName('foro') ? tabla('foro') : [];
-  if (cursoId && String(cursoId) !== 'ciberseguridad-ipu') {
-    materiales = materiales.filter(m => String(m.curso_id) === String(cursoId));
-    tareas = tareas.filter(t => String(t.curso_id) === String(cursoId));
-    foro = foro.filter(f => String(f.curso_id) === String(cursoId));
-  }
-  return { ok: true, materiales: materiales, tareas: tareas, foro: foro };
-}
-
-function crearMaterial(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede agregar materiales' };
-  const id = nuevoId('materiales');
-  insertar('materiales', {
-    id: id,
-    curso_id: p.cursoId || 'ciberseguridad-ipu',
-    titulo: limpiarTexto(p.titulo, 150),
-    tipo: limpiarTexto(p.tipo || 'clase', 30),
-    contenido: limpiarTexto(p.contenido, 4000)
-  });
-  return { ok: true, id: id };
-}
-
-function crearTarea(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede crear tareas' };
-  const id = nuevoId('tareas');
-  const pts = Math.max(1, Math.min(100, Number(p.puntos) || 100));
-  insertar('tareas', {
-    id: id,
-    curso_id: p.cursoId || 'ciberseguridad-ipu',
-    titulo: limpiarTexto(p.titulo, 150),
-    instrucciones: limpiarTexto(p.instrucciones, 1500),
-    fecha_entrega: limpiarTexto(p.fechaEntrega || 'Esta semana', 60),
-    puntos: pts
-  });
-  return { ok: true, id: id };
-}
-
-function entregarTarea(p) {
-  const id = nuevoId('entregas');
-  const etiqueta = limpiarTexto(p.estudianteNombre || ('Estudiante ' + (p.grupo || '')), 80);
-  const texto = limpiarTexto(p.texto, 2500);
-  if (!texto) return { ok: false, error: 'El texto de entrega está vacío' };
-  const esQuiz = String(p.tareaId || '').indexOf('quiz-') === 0;
-  const tieneAuto = !esQuiz && p.puntosAuto !== undefined && p.puntosAuto !== null && String(p.puntosAuto).trim() !== '';
-  insertar('entregas', {
-    id: id,
-    tarea_id: p.tareaId || 'tarea-cib-1',
-    estudiante_id: p.estudianteId || '',
-    texto: '[' + etiqueta + '] ' + texto,
-    fecha: new Date().toLocaleString('es-ES'),
-    estado: tieneAuto ? 'Calificado' : 'Enviado para calificar'
-  });
-  if (tieneAuto) {
-    const ptsAuto = Math.max(0, Math.min(100, Number(p.puntosAuto) || 0));
-    insertar('notas', {
-      id: nuevoId('notas'),
-      entrega_id: id,
-      puntos: ptsAuto,
-      retroalimentacion: limpiarTexto(p.retroAuto || 'Evaluación automática del Aula Virtual', 500)
-    });
-  }
-  return { ok: true, id: id, estado: tieneAuto ? 'Calificado' : 'Enviado para calificar' };
-}
-
-function getEntregas(cursoId, token, estudianteNombre) {
-  const esProf = esProfesorAutorizado({ rol: 'profesor', token: token });
-  if (!esProf && !estudianteNombre) {
-    return { ok: false, error: 'Se requiere identificación para consultar entregas' };
-  }
-  let entregas = tabla('entregas');
-  if (cursoId && String(cursoId) !== 'all' && String(cursoId) !== 'ciberseguridad-ipu') {
-    const tareas = tabla('tareas').filter(t => String(t.curso_id) === String(cursoId)).map(t => String(t.id));
-    if (tareas.length > 0) {
-      entregas = entregas.filter(e => tareas.includes(String(e.tarea_id)));
-    }
-  }
-  const notas = tabla('notas');
-  const usuarios = tabla('usuarios');
-  let resultado = entregas.map(e => {
-    const nota = notas.filter(n => String(n.entrega_id) === String(e.id)).pop();
-    const est = usuarios.find(u => String(u.id) === String(e.estudiante_id));
-    let textoRaw = String(e.texto || '');
-    let nombreDetectado = est ? est.nombre : ('Estudiante #' + e.estudiante_id);
-    if (textoRaw.indexOf('[') === 0) {
-      const cierre = textoRaw.indexOf(']');
-      if (cierre > 1) {
-        nombreDetectado = textoRaw.substring(1, cierre);
-        textoRaw = textoRaw.substring(cierre + 1).trim();
-      }
-    }
-    return {
-      id: String(e.id),
-      tarea_id: e.tarea_id,
-      estudiante_id: e.estudiante_id,
-      estudiante_nombre: nombreDetectado,
-      texto: textoRaw,
-      fecha: e.fecha,
-      estado: nota ? 'Calificado' : (e.estado || 'Enviado para calificar'),
-      puntos: nota ? Number(nota.puntos) : null,
-      retroalimentacion: nota ? String(nota.retroalimentacion || '') : ''
-    };
-  });
-  if (!esProf) {
-    const filtro = String(estudianteNombre).trim().toLowerCase();
-    resultado = resultado.filter(r => String(r.estudiante_nombre).trim().toLowerCase() === filtro);
-  }
-  return { ok: true, entregas: resultado };
-}
-
-function calificarEntrega(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede calificar' };
-  const pts = Math.max(0, Math.min(100, Number(p.puntos) || 0));
-  const id = nuevoId('notas');
-  insertar('notas', {
-    id: id,
-    entrega_id: p.entregaId,
-    puntos: pts,
-    retroalimentacion: limpiarTexto(p.retroalimentacion, 500)
-  });
-  return { ok: true, id: id };
-}
-
-function publicarForo(p) {
-  let h = ss().getSheetByName('foro');
-  if (!h) {
-    h = ss().insertSheet('foro');
-    h.appendRow(['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje']);
-  }
-  const rolFinal = esProfesorAutorizado(p) ? 'profesor' : 'estudiante';
-  const mensaje = limpiarTexto(p.mensaje, 1000);
-  if (!mensaje) return { ok: false, error: 'Mensaje vacío' };
-  const id = nuevoId('foro');
-  insertar('foro', {
-    id: id,
-    curso_id: p.cursoId || 'ciberseguridad-ipu',
-    autor: limpiarTexto(p.autor || 'Estudiante', 80),
-    rol: rolFinal,
-    fecha: new Date().toLocaleString('es-ES'),
-    mensaje: mensaje
-  });
-  return { ok: true, id: id };
-}
-
-function eliminarForo(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede moderar el foro.' };
-  }
-  const postId = String(p.postId || '').trim();
-  if (!postId) return { ok: false, error: 'Falta el id del mensaje a eliminar.' };
-  const h = ss().getSheetByName('foro');
-  if (!h) return { ok: true };
-  const valores = h.getDataRange().getValues();
-  if (valores.length <= 1) return { ok: true };
-  const cab = valores[0];
-  const idxId = cab.indexOf('id');
-  if (idxId < 0) return { ok: false, error: 'Columna id no encontrada en foro.' };
-  for (let i = valores.length - 1; i >= 1; i--) {
-    if (String(valores[i][idxId]) === postId) {
-      h.deleteRow(i + 1);
-      return { ok: true, postId: postId };
-    }
-  }
-  return { ok: true, postId: postId };
-}
-
-function crearEstudiante(p) {
-  if (!esProfesorAutorizado(p)) return { ok: false, error: 'Solo el profesor autenticado puede registrar estudiantes' };
-  const id = nuevoId('usuarios');
-  insertar('usuarios', {
-    id: id,
-    nombre: limpiarTexto(p.nombre, 80),
-    usuario: limpiarTexto(p.usuario, 40),
-    clave: sanitizarCelda(p.clave),
-    rol: 'estudiante'
-  });
-  if (p.cursoId) {
-    insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: id, curso_id: p.cursoId });
-  }
-  return { ok: true, id: id };
-}
-
-/* ---------- REGISTRO BLINDADO DE EQUIPOS, JEFES Y REINICIO DOCENTE ---------- */
-
-function normTextoEquipo(s) {
-  return String(s || '')
-    .trim()
-    .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
-    .replace(/\\s+/g, ' ')
-    .toLowerCase();
-}
-
-function conjuntoIntegrantesEquipo(jefe, integrantes) {
-  const items = (String(jefe || '') + ',' + String(integrantes || ''))
-    .split(/[,;\\n]+/)
-    .map(function (x) { return normTextoEquipo(x); })
-    .filter(Boolean);
-  const mapa = {};
-  items.forEach(function (it) { mapa[it] = true; });
-  return Object.keys(mapa).sort();
-}
-
-function asegurarPestanaEquipos() {
-  let h = ss().getSheetByName('equipos_registro');
-  const colsReq = ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'fecha_registro', 'fecha_limite', 'reinicios', 'penalizacion_pts', 'ultimo_motivo'];
-  if (!h) {
-    h = ss().insertSheet('equipos_registro');
-    h.appendRow(colsReq);
-  } else {
-    const cab = h.getRange(1, 1, 1, Math.max(1, h.getLastColumn())).getValues()[0] || [];
-    const faltantes = colsReq.filter(function (colName) { return cab.indexOf(colName) < 0; });
-    if (faltantes.length > 0) {
-      faltantes.forEach(function (colName, idx) {
-        h.getRange(1, cab.length + idx + 1).setValue(colName);
-      });
-    }
-  }
-  return h;
-}
-
-function contarEntregasEquipo(grupo, equipo) {
-  const norm = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
-  const et1 = norm(grupo + '·' + equipo);
-  const et2 = norm(grupo + equipo);
-  const entregas = tabla('entregas');
-  let count = 0;
-  entregas.forEach(function (e) {
-    const raw = String(e.texto || '');
-    if (raw.indexOf('[') === 0) {
-      const cierre = raw.indexOf(']');
-      if (cierre > 1) {
-        const tag = norm(raw.substring(1, cierre));
-        if (tag === et1 || tag === et2 || (tag.indexOf(norm(grupo)) >= 0 && tag.indexOf(norm(equipo)) >= 0)) {
-          count++;
-        }
-      }
-    }
-  });
-  return count;
-}
-
-function registrarEquipoSesion(p) {
-  if (!esUsuarioAutenticado(p)) {
-    return { ok: false, error: 'Sesión no autenticada para registrar equipo.' };
-  }
-  const normCompact = function (s) { return String(s || '').trim().toLowerCase().split(' ').join(''); };
-  const grupo = limpiarTexto(p.grupo || obtenerGrupoDeToken(p), 30);
-  const equipo = limpiarTexto(p.equipo, 40);
-  const jefe = limpiarTexto(p.jefeEquipo, 120);
-  const integrantes = limpiarTexto(p.integrantes, 500);
-  if (!grupo || !equipo || !jefe) {
-    return { ok: false, error: 'Indica grupo, equipo y nombre del jefe de equipo.' };
-  }
-  const conjuntoNuevo = conjuntoIntegrantesEquipo(jefe, integrantes);
-  if (conjuntoNuevo.length < 4 || conjuntoNuevo.length > 6) {
-    return {
-      ok: false,
-      error: 'Cada equipo debe registrar entre 4 y 6 integrantes contando al Jefe de Equipo (tienes ' + conjuntoNuevo.length + ').'
-    };
-  }
-
-  const h = asegurarPestanaEquipos();
-  const valores = h.getDataRange().getValues();
-  const cab = valores[0];
-  const col = function (name) { return cab.indexOf(name); };
-  const ahora = new Date().toLocaleString('es-ES');
-  const cfg = getConfigSubidas();
-  const fechaLimiteGlobal = cfg.fechaLimite ? new Date(cfg.fechaLimite).toLocaleDateString('es-ES') : 'Fin del período académico';
-
-  let filaLibreIdx = -1;
-  for (let i = 1; i < valores.length; i++) {
-    const gRow = String(valores[i][col('grupo')] || '');
-    const eRow = String(valores[i][col('equipo')] || '');
-    const jRow = String(valores[i][col('jefe_equipo')] || '').trim();
-    const intRow = String(valores[i][col('integrantes')] || '').trim();
-
-    if (normCompact(gRow) === normCompact(grupo) && normCompact(eRow) === normCompact(equipo)) {
-      if (!jRow) {
-        filaLibreIdx = i + 1;
-        continue;
-      }
-      const conjuntoExistente = conjuntoIntegrantesEquipo(jRow, intRow);
-      const mismoJefe = normTextoEquipo(jRow) === normTextoEquipo(jefe);
-      const mismosIntegrantes = conjuntoExistente.length === conjuntoNuevo.length &&
-        conjuntoExistente.every(function (v, idx) { return v === conjuntoNuevo[idx]; });
-      const limGuardada = col('fecha_limite') >= 0 ? String(valores[i][col('fecha_limite')] || '') : '';
-      const fechaLimLabel = limGuardada || fechaLimiteGlobal;
-
-      if (!mismoJefe || !mismosIntegrantes) {
-        return {
-          ok: false,
-          registroBloqueado: true,
-          fechaLimite: fechaLimLabel,
-          jefeRegistrado: jRow,
-          error: 'El registro de ' + grupo + ' · ' + equipo + ' ya está vigente hasta ' + fechaLimLabel + ' (Jefe: ' + jRow + '). No puedes modificar integrantes; solo el profesor puede reiniciar por un error justificado.'
-        };
-      }
-
-      const fila = i + 1;
-      h.getRange(fila, col('ultimo_acceso') + 1).setValue(ahora);
-      const entregasCount = contarEntregasEquipo(grupo, equipo);
-      const penalGuardada = col('penalizacion_pts') >= 0 ? (Number(valores[i][col('penalizacion_pts')]) || 0) : 0;
-      return {
-        ok: true,
-        id: String(valores[i][col('id')]),
-        actualizado: true,
-        continuandoProgreso: true,
-        registroVigente: true,
-        fechaLimite: fechaLimLabel,
-        entregasCount: entregasCount,
-        penalizacionPts: penalGuardada
-      };
-    } else if (jRow && normCompact(gRow) === normCompact(grupo)) {
-      // Evitar que el mismo jefe se registre en otro equipo distinto del mismo grupo
-      if (normTextoEquipo(jRow) === normTextoEquipo(jefe)) {
-        return {
-          ok: false,
-          registroBloqueado: true,
-          error: jefe + ' ya tiene registro vigente en ' + grupo + ' · ' + eRow + '. Solo el profesor puede reiniciar ese registro.'
-        };
-      }
-    }
-  }
-
-  if (filaLibreIdx > 0) {
-    h.getRange(filaLibreIdx, col('jefe_equipo') + 1).setValue(jefe);
-    h.getRange(filaLibreIdx, col('integrantes') + 1).setValue(integrantes);
-    h.getRange(filaLibreIdx, col('ultimo_acceso') + 1).setValue(ahora);
-    if (col('fecha_registro') >= 0) h.getRange(filaLibreIdx, col('fecha_registro') + 1).setValue(ahora);
-    if (col('fecha_limite') >= 0) h.getRange(filaLibreIdx, col('fecha_limite') + 1).setValue(fechaLimiteGlobal);
-    const penalPrev = col('penalizacion_pts') >= 0 ? (Number(valores[filaLibreIdx - 1][col('penalizacion_pts')]) || 0) : 0;
-    return {
-      ok: true,
-      id: String(valores[filaLibreIdx - 1][col('id')]),
-      actualizado: false,
-      continuandoProgreso: false,
-      registroVigente: true,
-      fechaLimite: fechaLimiteGlobal,
-      penalizacionPts: penalPrev
-    };
-  }
-
-  const id = 'eq-' + Date.now();
-  insertar('equipos_registro', {
-    id: id,
-    grupo: grupo,
-    equipo: equipo,
-    jefe_equipo: jefe,
-    integrantes: integrantes,
-    ultimo_acceso: ahora,
-    fecha_registro: ahora,
-    fecha_limite: fechaLimiteGlobal,
-    reinicios: 0,
-    penalizacion_pts: 0,
-    ultimo_motivo: ''
-  });
-  return {
-    ok: true,
-    id: id,
-    actualizado: false,
-    continuandoProgreso: false,
-    registroVigente: true,
-    fechaLimite: fechaLimiteGlobal,
-    penalizacionPts: 0
-  };
-}
-
-function getEquiposRegistro(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede consultar el registro de equipos.' };
-  }
-  asegurarPestanaEquipos();
-  const filas = tabla('equipos_registro')
-    .filter(function (f) {
-      return String(f.jefe_equipo || '').trim() !== '' || (Number(f.penalizacion_pts) || 0) > 0;
-    })
-    .map(function (f) {
-      const hasJefe = String(f.jefe_equipo || '').trim() !== '';
-      const miembros = hasJefe ? conjuntoIntegrantesEquipo(f.jefe_equipo, f.integrantes) : [];
-      return {
-        id: String(f.id || ''),
-        grupo: String(f.grupo || ''),
-        equipo: String(f.equipo || ''),
-        jefeEquipo: String(f.jefe_equipo || ''),
-        integrantes: String(f.integrantes || ''),
-        totalIntegrantes: miembros.length,
-        ultimoAcceso: String(f.ultimo_acceso || ''),
-        fechaRegistro: String(f.fecha_registro || ''),
-        fechaLimite: String(f.fecha_limite || ''),
-        reinicios: Number(f.reinicios) || 0,
-        penalizacionPts: Number(f.penalizacion_pts) || 0,
-        ultimoMotivoReinicio: String(f.ultimo_motivo || '')
-      };
-    });
-  return { ok: true, equipos: filas };
-}
-
-function reescribirFilasConservadas(h, cab, filasConservadas) {
-  const totalFilas = h.getLastRow();
-  const totalCols = Math.max(1, cab.length, h.getLastColumn());
-  if (totalFilas > 1) {
-    h.getRange(2, 1, totalFilas - 1, totalCols).clearContent();
-  }
-  if (filasConservadas.length > 0) {
-    h.getRange(2, 1, filasConservadas.length, cab.length).setValues(filasConservadas);
-  }
-}
-
-function reiniciarAvanceEquipo(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, serverVersion: 'v2.8', error: 'Solo el profesor autenticado puede reiniciar o eliminar el registro de un equipo.' };
-  }
-  const norm = function (s) {
-    return String(s || '')
-      .trim()
-      .normalize('NFD')
-      .replace(/[\\u0300-\\u036f]/g, '')
-      .toLowerCase()
-      .replace(/\\s+/g, '');
-  };
-  const toIdMap = function (raw) {
-    const map = {};
-    String(raw || '')
-      .split(',')
-      .map(function (x) { return x.trim(); })
-      .filter(Boolean)
-      .forEach(function (id) { map[id] = true; });
-    return map;
-  };
-  const regIdMap = toIdMap(p.registryIds);
-  const subIdMap = toIdMap(p.submissionIds);
-  const forumIdMap = toIdMap(p.forumIds);
-  const projIdMap = toIdMap(p.projectIds);
-  const hasExplicitIds =
-    Object.keys(regIdMap).length > 0 ||
-    Object.keys(subIdMap).length > 0 ||
-    Object.keys(forumIdMap).length > 0 ||
-    Object.keys(projIdMap).length > 0;
-
-  const grupo = String(p.grupo || '').trim();
-  const equipo = String(p.equipo || '').trim();
-  if ((!grupo || !equipo) && !hasExplicitIds) {
-    return { ok: false, serverVersion: 'v2.8', error: 'Indica grupo y equipo.' };
-  }
-  const rawModo = String(p.modo || '').trim().toLowerCase();
-  const esProbando = rawModo === 'probando';
-  const esJustificado =
-    esProbando ||
-    rawModo === 'justificado' ||
-    (rawModo === '' && (p.justificado === true || String(p.justificado) === 'true'));
-  const modoFinal = esProbando ? 'probando' : (esJustificado ? 'justificado' : 'injustificado');
-  const deltaPenal = esJustificado ? 0 : 2;
-  const motivoLabel = modoFinal;
-
-  const grupoNorm = norm(grupo);
-  const equipoNorm = norm(equipo);
-  const esSinGrupo = !grupoNorm || grupoNorm === 'singrupo';
-  const esSinEquipo = !equipoNorm || equipoNorm === 'sinequipo';
-  const etiquetaNorm = norm(grupo + '·' + equipo);
-  const etiquetaAltNorm = norm(grupo + equipo);
-  const matchesTeamTag = function (txtNorm) {
-    if (!txtNorm || esSinGrupo) return false;
-    if (esSinEquipo) {
-      const idxG = txtNorm.indexOf(grupoNorm);
-      if (idxG < 0) return false;
-      const nextG = txtNorm.charAt(idxG + grupoNorm.length);
-      if (nextG && '0123456789'.indexOf(nextG) >= 0) return false;
-      return !/equipo[1-8]/.test(txtNorm);
-    }
-    const idx1 = txtNorm.indexOf(etiquetaNorm);
-    if (idx1 >= 0) {
-      const nextCh = txtNorm.charAt(idx1 + etiquetaNorm.length);
-      if (!nextCh || '0123456789'.indexOf(nextCh) < 0) return true;
-    }
-    const idx2 = txtNorm.indexOf(etiquetaAltNorm);
-    if (idx2 >= 0) {
-      const nextCh2 = txtNorm.charAt(idx2 + etiquetaAltNorm.length);
-      if (!nextCh2 || '0123456789'.indexOf(nextCh2) < 0) return true;
-    }
-    const idxE = txtNorm.indexOf(equipoNorm);
-    if (txtNorm.indexOf(grupoNorm) >= 0 && idxE >= 0) {
-      const nextCh3 = txtNorm.charAt(idxE + equipoNorm.length);
-      if (!nextCh3 || '0123456789'.indexOf(nextCh3) < 0) return true;
-    }
-    return false;
-  };
-  const matchesGroupTeamCols = function (gVal, eVal) {
-    if (esSinGrupo) return false;
-    const gN = norm(gVal);
-    const eN = norm(eVal);
-    if (gN !== grupoNorm) return false;
-    if (eN === equipoNorm) return true;
-    if (esSinEquipo) {
-      return !eN || eN === 'sinequipo' || !/equipo[1-8]/.test(eN);
-    }
-    const idxE = eN.indexOf(equipoNorm);
-    if (idxE >= 0) {
-      const nextCh = eN.charAt(idxE + equipoNorm.length);
-      if (!nextCh || '0123456789'.indexOf(nextCh) < 0) return true;
-    }
-    return false;
-  };
-
-  const usuariosPorId = {};
-  tabla('usuarios').forEach(function (u) {
-    usuariosPorId[String(u.id)] = String(u.nombre || '');
-  });
-
-  const hEnt = ss().getSheetByName('entregas');
-  const deletedEntregaIds = {};
-  let entregasEliminadas = 0;
-  if (hEnt) {
-    const valEnt = hEnt.getDataRange().getValues();
-    if (valEnt.length > 1) {
-      const cabEnt = valEnt[0];
-      const idxId = cabEnt.indexOf('id');
-      const idxEstId = cabEnt.indexOf('estudiante_id');
-      const idxTexto = cabEnt.indexOf('texto');
-      const keptEnt = [];
-      for (let i = 1; i < valEnt.length; i++) {
-        const entId = idxId >= 0 ? String(valEnt[i][idxId] || '').trim() : '';
-        const rawTxt = idxTexto >= 0 ? String(valEnt[i][idxTexto] || '') : '';
-        let tag = '';
-        const trimmedTxt = rawTxt.trim();
-        if (trimmedTxt.indexOf('[') === 0) {
-          const cierre = trimmedTxt.indexOf(']');
-          if (cierre > 1) tag = trimmedTxt.substring(1, cierre);
-        }
-        const tagNorm = norm(tag);
-        const estIdRow = idxEstId >= 0 ? String(valEnt[i][idxEstId] || '').trim() : '';
-        const fallbackNombre = (!tagNorm && estIdRow && usuariosPorId[estIdRow]) ? norm(usuariosPorId[estIdRow]) : '';
-        const matchedById = Boolean(entId && subIdMap[entId]);
-        const matchedByTag = Boolean((tagNorm && matchesTeamTag(tagNorm)) || (fallbackNombre && matchesTeamTag(fallbackNombre)));
-        if (matchedById || matchedByTag) {
-          if (entId) deletedEntregaIds[entId] = true;
-          entregasEliminadas++;
-        } else {
-          keptEnt.push(valEnt[i]);
-        }
-      }
-      if (entregasEliminadas > 0) {
-        reescribirFilasConservadas(hEnt, cabEnt, keptEnt);
-      }
-    }
-  }
-
-  const hNot = ss().getSheetByName('notas');
-  if (hNot && Object.keys(deletedEntregaIds).length > 0) {
-    const valNot = hNot.getDataRange().getValues();
-    if (valNot.length > 1) {
-      const cabNot = valNot[0];
-      const idxEntId = cabNot.indexOf('entrega_id');
-      const keptNot = [];
-      let notasEliminadas = 0;
-      for (let i = 1; i < valNot.length; i++) {
-        const eId = idxEntId >= 0 ? String(valNot[i][idxEntId] || '').trim() : '';
-        if (deletedEntregaIds[eId]) {
-          notasEliminadas++;
-        } else {
-          keptNot.push(valNot[i]);
-        }
-      }
-      if (notasEliminadas > 0) {
-        reescribirFilasConservadas(hNot, cabNot, keptNot);
-      }
-    }
-  }
-
-  if (esProbando) {
-    const hForo = ss().getSheetByName('foro');
-    if (hForo) {
-      const valForo = hForo.getDataRange().getValues();
-      if (valForo.length > 1) {
-        const cabForo = valForo[0];
-        const idxFId = cabForo.indexOf('id');
-        const idxAutor = cabForo.indexOf('autor');
-        if (idxAutor >= 0 || idxFId >= 0) {
-          const keptForo = [];
-          let foroEliminados = 0;
-          for (let i = 1; i < valForo.length; i++) {
-            const fId = idxFId >= 0 ? String(valForo[i][idxFId] || '').trim() : '';
-            const autorNorm = idxAutor >= 0 ? norm(valForo[i][idxAutor]) : '';
-            if ((fId && forumIdMap[fId]) || matchesTeamTag(autorNorm)) {
-              foroEliminados++;
-            } else {
-              keptForo.push(valForo[i]);
-            }
-          }
-          if (foroEliminados > 0) {
-            reescribirFilasConservadas(hForo, cabForo, keptForo);
-          }
-        }
-      }
-    }
-
-    const hProj = ss().getSheetByName('proyectos_finales');
-    if (hProj) {
-      const valProj = hProj.getDataRange().getValues();
-      if (valProj.length > 1) {
-        const cabProj = valProj[0];
-        const idxPId = cabProj.indexOf('id');
-        const idxPG = cabProj.indexOf('grupo');
-        const idxPE = cabProj.indexOf('equipo');
-        const idxFileId = cabProj.indexOf('archivo_id');
-        if ((idxPG >= 0 && idxPE >= 0) || idxPId >= 0) {
-          const keptProj = [];
-          let projEliminados = 0;
-          for (let i = 1; i < valProj.length; i++) {
-            const pId = idxPId >= 0 ? String(valProj[i][idxPId] || '').trim() : '';
-            const matchProj =
-              Boolean(pId && projIdMap[pId]) ||
-              (idxPG >= 0 && idxPE >= 0 && matchesGroupTeamCols(valProj[i][idxPG], valProj[i][idxPE]));
-            if (matchProj) {
-              projEliminados++;
-              const fileId = idxFileId >= 0 ? String(valProj[i][idxFileId] || '') : '';
-              if (fileId) {
-                try {
-                  const archivo = DriveApp.getFileById(fileId);
-                  if (esArchivoDeCarpetaProyectos(archivo)) {
-                    archivo.setTrashed(true);
-                  }
-                } catch (err) {
-                  // Ignorar si ya fue eliminado en Drive
-                }
-              }
-            } else {
-              keptProj.push(valProj[i]);
-            }
-          }
-          if (projEliminados > 0) {
-            reescribirFilasConservadas(hProj, cabProj, keptProj);
-          }
-        }
-      }
-    }
-  }
-
-  const hEq = asegurarPestanaEquipos();
-  const valEq = hEq.getDataRange().getValues();
-  let penalTotal = esProbando ? 0 : deltaPenal;
-  let encontrado = false;
-  if (valEq.length > 1) {
-    const cabEq = valEq[0];
-    const idxEqId = cabEq.indexOf('id');
-    const idxG = cabEq.indexOf('grupo');
-    const idxE = cabEq.indexOf('equipo');
-    const idxJ = cabEq.indexOf('jefe_equipo');
-    const idxI = cabEq.indexOf('integrantes');
-    const idxR = cabEq.indexOf('reinicios');
-    const idxPen = cabEq.indexOf('penalizacion_pts');
-    const idxMot = cabEq.indexOf('ultimo_motivo');
-    if (esProbando) {
-      const keptEq = [];
-      let eqEliminados = 0;
-      for (let i = 1; i < valEq.length; i++) {
-        const eqId = idxEqId >= 0 ? String(valEq[i][idxEqId] || '').trim() : '';
-        const matchEq =
-          Boolean(eqId && regIdMap[eqId]) ||
-          (idxG >= 0 && idxE >= 0 && matchesGroupTeamCols(valEq[i][idxG], valEq[i][idxE]));
-        if (matchEq) {
-          encontrado = true;
-          eqEliminados++;
-        } else {
-          keptEq.push(valEq[i]);
-        }
-      }
-      if (eqEliminados > 0) {
-        reescribirFilasConservadas(hEq, cabEq, keptEq);
-      }
-    } else {
-      for (let i = valEq.length - 1; i >= 1; i--) {
-        const eqId = idxEqId >= 0 ? String(valEq[i][idxEqId] || '').trim() : '';
-        const matchEq =
-          Boolean(eqId && regIdMap[eqId]) ||
-          (idxG >= 0 && idxE >= 0 && matchesGroupTeamCols(valEq[i][idxG], valEq[i][idxE]));
-        if (matchEq) {
-          encontrado = true;
-          const curR = idxR >= 0 ? (Number(valEq[i][idxR]) || 0) : 0;
-          const curPen = idxPen >= 0 ? (Number(valEq[i][idxPen]) || 0) : 0;
-          penalTotal = curPen + deltaPenal;
-          if (idxJ >= 0) hEq.getRange(i + 1, idxJ + 1).setValue('');
-          if (idxI >= 0) hEq.getRange(i + 1, idxI + 1).setValue('');
-          if (idxR >= 0) hEq.getRange(i + 1, idxR + 1).setValue(curR + 1);
-          if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(penalTotal);
-          if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue(motivoLabel);
-        }
-      }
-    }
-  }
-  if (!esProbando && !encontrado && deltaPenal > 0) {
-    insertar('equipos_registro', {
-      id: 'eq-' + Date.now(),
-      grupo: grupo,
-      equipo: equipo,
-      jefe_equipo: '',
-      integrantes: '',
-      ultimo_acceso: new Date().toLocaleString('es-ES'),
-      fecha_registro: '',
-      fecha_limite: '',
-      reinicios: 1,
-      penalizacion_pts: deltaPenal,
-      ultimo_motivo: motivoLabel
-    });
-  }
-
-  SpreadsheetApp.flush();
-  return {
-    ok: true,
-    serverVersion: 'v2.8',
-    entregasEliminadas: entregasEliminadas,
-    modo: modoFinal,
-    justificado: esJustificado,
-    penalizacionPts: esProbando ? 0 : penalTotal
-  };
-}
-
-function quitarPenalizacionEquipo(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede retirar una penalización.' };
-  }
-  const norm = function (s) { return String(s || '').trim().toLowerCase().replace(/\\s+/g, ''); };
-  const grupo = String(p.grupo || '').trim();
-  const equipo = String(p.equipo || '').trim();
-  const hEq = asegurarPestanaEquipos();
-  const valEq = hEq.getDataRange().getValues();
-  if (valEq.length > 1) {
-    const cabEq = valEq[0];
-    const idxG = cabEq.indexOf('grupo');
-    const idxE = cabEq.indexOf('equipo');
-    const idxPen = cabEq.indexOf('penalizacion_pts');
-    const idxMot = cabEq.indexOf('ultimo_motivo');
-    for (let i = 1; i < valEq.length; i++) {
-      if (norm(valEq[i][idxG]) === norm(grupo) && norm(valEq[i][idxE]) === norm(equipo)) {
-        if (idxPen >= 0) hEq.getRange(i + 1, idxPen + 1).setValue(0);
-        if (idxMot >= 0) hEq.getRange(i + 1, idxMot + 1).setValue('justificado');
-      }
-    }
-  }
-  return { ok: true, serverVersion: 'v2.8', penalizacionPts: 0 };
-}
-
-function limpiarTodosRegistros(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, serverVersion: 'v2.8', error: 'Solo el profesor autenticado puede borrar todos los registros.' };
-  }
-
-  let eqBorrados = 0;
-  let entBorradas = 0;
-  let notasBorradas = 0;
-  let foroBorrados = 0;
-  let projBorrados = 0;
-
-  const hEq = asegurarPestanaEquipos();
-  const valEq = hEq.getDataRange().getValues();
-  if (valEq.length > 1) {
-    eqBorrados = valEq.length - 1;
-    reescribirFilasConservadas(hEq, valEq[0], []);
-  }
-
-  const hEnt = ss().getSheetByName('entregas');
-  if (hEnt) {
-    const valEnt = hEnt.getDataRange().getValues();
-    if (valEnt.length > 1) {
-      entBorradas = valEnt.length - 1;
-      reescribirFilasConservadas(hEnt, valEnt[0], []);
-    }
-  }
-
-  const hNot = ss().getSheetByName('notas');
-  if (hNot) {
-    const valNot = hNot.getDataRange().getValues();
-    if (valNot.length > 1) {
-      notasBorradas = valNot.length - 1;
-      reescribirFilasConservadas(hNot, valNot[0], []);
-    }
-  }
-
-  const hForo = ss().getSheetByName('foro');
-  if (hForo) {
-    const valForo = hForo.getDataRange().getValues();
-    if (valForo.length > 1) {
-      const cabForo = valForo[0];
-      const idxRol = cabForo.indexOf('rol');
-      const keptForo = [];
-      for (let i = 1; i < valForo.length; i++) {
-        const rolRow = idxRol >= 0 ? String(valForo[i][idxRol] || '').trim().toLowerCase() : '';
-        if (rolRow === 'profesor') {
-          keptForo.push(valForo[i]);
-        } else {
-          foroBorrados++;
-        }
-      }
-      if (foroBorrados > 0) {
-        reescribirFilasConservadas(hForo, cabForo, keptForo);
-      }
-    }
-  }
-
-  const hProj = ss().getSheetByName('proyectos_finales');
-  if (hProj) {
-    const valProj = hProj.getDataRange().getValues();
-    if (valProj.length > 1) {
-      const cabProj = valProj[0];
-      const idxFileId = cabProj.indexOf('archivo_id');
-      projBorrados = valProj.length - 1;
-      if (idxFileId >= 0) {
-        for (let i = 1; i < valProj.length; i++) {
-          const fileId = String(valProj[i][idxFileId] || '');
-          if (fileId) {
-            try {
-              const archivo = DriveApp.getFileById(fileId);
-              if (esArchivoDeCarpetaProyectos(archivo)) {
-                archivo.setTrashed(true);
-              }
-            } catch (err) {
-              // Ignorar si ya fue eliminado en Drive
-            }
-          }
-        }
-      }
-      reescribirFilasConservadas(hProj, cabProj, []);
-    }
-  }
-
-  const nuevoEpoch = rotarSecretosEstudiantes();
-  SpreadsheetApp.flush();
-  return {
-    ok: true,
-    serverVersion: 'v2.8',
-    serverEpoch: nuevoEpoch,
-    limpiados: {
-      equipos: eqBorrados,
-      entregas: entBorradas,
-      notas: notasBorradas,
-      foro: foroBorrados,
-      proyectos: projBorrados
-    }
-  };
-}
-
-/* ---------- PROYECTO FINAL EN GOOGLE DRIVE (WORD / PDF / PPT) ---------- */
-
-function obtenerOCrearCarpetaProyectos() {
-  const it = DriveApp.getFoldersByName(CARPETA_DRIVE);
-  if (it.hasNext()) return it.next();
-  return DriveApp.createFolder(CARPETA_DRIVE);
-}
-
-function asegurarPestanaProyectos() {
-  let h = ss().getSheetByName('proyectos_finales');
-  if (!h) {
-    h = ss().insertSheet('proyectos_finales');
-    h.appendRow([
-      'id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario',
-      'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano',
-      'evidencia_moodle', 'fecha', 'estado',
-      'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion'
-    ]);
-  }
-  return h;
-}
-
-function getConfigSubidas() {
-  const props = PropertiesService.getScriptProperties();
-  const abiertaRaw = props.getProperty('SUBIDA_ABIERTA');
-  const fechaLimite = props.getProperty('SUBIDA_FECHA_LIMITE') || '';
-  const maxRaw = props.getProperty('SUBIDA_MAX_GRUPO');
-  const maxPorGrupo = maxRaw !== null && maxRaw !== '' ? Math.max(0, Number(maxRaw) || 0) : 8;
-  const cerradosRaw = props.getProperty('SUBIDA_GRUPOS_CERRADOS') || '[]';
-  let gruposCerrados = [];
-  try {
-    const parsed = JSON.parse(cerradosRaw);
-    if (Array.isArray(parsed)) gruposCerrados = parsed.map(x => String(x));
-  } catch (err) {
-    gruposCerrados = [];
-  }
-  return {
-    abierta: abiertaRaw !== 'false',
-    fechaLimite: fechaLimite,
-    maxPorGrupo: maxPorGrupo,
-    gruposCerrados: gruposCerrados
-  };
-}
-
-function configurarSubidas(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede controlar las subidas.' };
-  }
-  const props = PropertiesService.getScriptProperties();
-  const abierta = p.abierta === true || String(p.abierta) === 'true';
-  const fechaLimite = String(p.fechaLimite || '').trim().slice(0, 40);
-  const maxPorGrupo = Math.max(0, Math.min(30, Number(p.maxPorGrupo !== undefined ? p.maxPorGrupo : 8) || 0));
-  let gruposCerrados = [];
-  if (Array.isArray(p.gruposCerrados)) {
-    gruposCerrados = p.gruposCerrados.map(x => String(x));
-  } else if (typeof p.gruposCerrados === 'string' && p.gruposCerrados.trim()) {
-    try {
-      const parsed = JSON.parse(p.gruposCerrados);
-      if (Array.isArray(parsed)) gruposCerrados = parsed.map(x => String(x));
-    } catch (err) {
-      gruposCerrados = [];
-    }
-  }
-  props.setProperty('SUBIDA_ABIERTA', abierta ? 'true' : 'false');
-  props.setProperty('SUBIDA_FECHA_LIMITE', fechaLimite);
-  props.setProperty('SUBIDA_MAX_GRUPO', String(maxPorGrupo));
-  props.setProperty('SUBIDA_GRUPOS_CERRADOS', JSON.stringify(gruposCerrados));
-  return { ok: true, configSubidas: getConfigSubidas() };
-}
-
-function subirProyectoFinal(p) {
-  if (!esUsuarioAutenticado(p)) {
-    return { ok: false, error: 'Inicia sesión con la contraseña de tu grupo en el servidor para subir archivos.' };
-  }
-  const esProf = esProfesorAutorizado(p);
-  const norm = s => String(s || '').trim().toLowerCase().split(' ').join('');
-  const grupoToken = obtenerGrupoDeToken(p);
-  const grupoFinal = (!esProf && grupoToken) ? grupoToken : String(p.grupo || '').trim();
-
-  if (!esProf && grupoToken && norm(p.grupo) && norm(p.grupo) !== norm(grupoToken)) {
-    return { ok: false, error: 'Solo puedes subir el proyecto para tu propio grupo (' + grupoToken + ').' };
-  }
-
-  const cfg = getConfigSubidas();
-  if (!cfg.abierta) {
-    return { ok: false, error: 'El profesor cerró la subida de proyectos en este momento.' };
-  }
-  const grupoBloqueado = cfg.gruposCerrados.some(g => norm(g) === norm(grupoFinal));
-  if (grupoBloqueado) {
-    return { ok: false, error: 'El profesor cerró temporalmente las subidas para el grupo ' + grupoFinal + '.' };
-  }
-  if (cfg.fechaLimite) {
-    const limiteMs = Date.parse(cfg.fechaLimite);
-    if (!isNaN(limiteMs) && Date.now() > limiteMs) {
-      return { ok: false, error: 'El plazo límite de entrega configurado por el profesor ya venció.' };
-    }
-  }
-  if (!grupoFinal || !p.equipo || !p.integrantes) {
-    return { ok: false, error: 'Indica grupo, número de equipo e integrantes.' };
-  }
-  if (!p.archivoBase64 || !p.archivoNombre) {
-    return { ok: false, error: 'Adjunta un archivo Word, PDF o PowerPoint.' };
-  }
-
-  asegurarPestanaProyectos();
-  const existentes = tabla('proyectos_finales').filter(f => norm(f.grupo) === norm(grupoFinal));
-  if (cfg.maxPorGrupo > 0 && existentes.length >= cfg.maxPorGrupo) {
-    return {
-      ok: false,
-      error: 'El grupo ' + grupoFinal + ' ya alcanzó el límite de ' + cfg.maxPorGrupo + ' entregas permitidas. Contacta al profesor si hace falta liberar un espacio.'
-    };
-  }
-  const equipoYaSubio = existentes.some(f => norm(f.equipo) === norm(p.equipo));
-  if (equipoYaSubio) {
-    return {
-      ok: false,
-      error: 'Ya existe una entrega registrada para ' + String(p.equipo).trim() + ' de ' + grupoFinal + '. Si necesitan reemplazar el archivo, pídanle al profesor que elimine la entrega anterior.'
-    };
-  }
-
-  const nombreOrig = String(p.archivoNombre).trim();
-  const lower = nombreOrig.toLowerCase();
-  const extPermitida =
-    lower.endsWith('.pdf') ||
-    lower.endsWith('.docx') ||
-    lower.endsWith('.doc') ||
-    lower.endsWith('.pptx') ||
-    lower.endsWith('.ppt');
-  if (!extPermitida) {
-    return { ok: false, error: 'Formato no permitido. Usa Word (.doc/.docx), PDF o PowerPoint (.ppt/.pptx).' };
-  }
-
-  const bytes = Utilities.base64Decode(String(p.archivoBase64));
-  if (bytes.length > 6 * 1024 * 1024) {
-    return { ok: false, error: 'El archivo supera el límite de 6 MB.' };
-  }
-
-  const mime = String(p.archivoTipo || 'application/octet-stream');
-  const prefijoGrupo = String(grupoFinal).trim().split(' ').join('');
-  const nombreSeguro = prefijoGrupo + '_' + String(p.equipo).trim().slice(0, 30) + '_' + nombreOrig.slice(0, 80);
-
-  const carpeta = obtenerOCrearCarpetaProyectos();
-  const blob = Utilities.newBlob(bytes, mime, nombreSeguro);
-  // Privado: solo el propietario de Google Drive (el profesor) puede abrir y leer este archivo
-  const archivo = carpeta.createFile(blob);
-
-  const id = 'pf-' + Date.now();
-  const fecha = new Date().toLocaleString('es-ES');
-  const urlArchivo = archivo.getUrl();
-  const archivoId = archivo.getId();
-
-  insertar('proyectos_finales', {
-    id: id,
-    curso_id: p.cursoId || 'ciberseguridad-ipu',
-    grupo: limpiarTexto(grupoFinal, 30),
-    equipo: limpiarTexto(p.equipo, 80),
-    integrantes: limpiarTexto(p.integrantes, 300),
-    subido_por: limpiarTexto(p.subidoPor || p.integrantes, 100),
-    comentario: limpiarTexto(p.comentario || '', 400),
-    archivo_id: archivoId,
-    archivo_nombre: limpiarTexto(nombreOrig, 120),
-    archivo_url: urlArchivo,
-    archivo_tipo: limpiarTexto(mime, 100),
-    archivo_tamano: limpiarTexto(p.archivoTamano || '', 30),
-    evidencia_moodle: String(p.evidenciaMoodle || '{}').slice(0, 1500),
-    fecha: fecha,
-    estado: 'Enviado para calificar',
-    nota_teoria: '',
-    nota_practica: '',
-    nota_total: '',
-    clave_json: '[]',
-    retroalimentacion: ''
-  });
-
-  return { ok: true, id: id, fecha: fecha };
-}
-
-function getProyectosFinales(p) {
-  const esProf = esProfesorAutorizado({ rol: 'profesor', token: p.token });
-  const cfg = getConfigSubidas();
-  if (!esProf && !p.grupo) {
-    return { ok: true, proyectos: [], configSubidas: cfg };
-  }
-  asegurarPestanaProyectos();
-  let filas = tabla('proyectos_finales');
-  if (!esProf && p.grupo) {
-    const gNorm = String(p.grupo).trim().toLowerCase().split(' ').join('');
-    filas = filas.filter(f => String(f.grupo || '').trim().toLowerCase().split(' ').join('') === gNorm);
-  }
-  const proyectos = filas.map(f => ({
-    id: String(f.id),
-    curso_id: f.curso_id,
-    grupo: String(f.grupo || ''),
-    equipo: String(f.equipo || ''),
-    integrantes: String(f.integrantes || ''),
-    subido_por: String(f.subido_por || ''),
-    comentario: String(f.comentario || ''),
-    archivo_id: esProf ? String(f.archivo_id || '') : '',
-    archivo_nombre: String(f.archivo_nombre || ''),
-    archivo_url: esProf ? String(f.archivo_url || '') : '',
-    archivo_preview_url: (esProf && f.archivo_id) ? ('https://drive.google.com/file/d/' + String(f.archivo_id) + '/preview') : '',
-    archivo_download_url: (esProf && f.archivo_id) ? ('https://drive.google.com/uc?export=download&id=' + String(f.archivo_id)) : '',
-    archivo_tipo: String(f.archivo_tipo || ''),
-    archivo_tamano: String(f.archivo_tamano || ''),
-    evidencia_moodle: String(f.evidencia_moodle || '{}'),
-    fecha: String(f.fecha || ''),
-    estado: String(f.estado || 'Enviado para calificar'),
-    nota_teoria: f.nota_teoria !== '' ? Number(f.nota_teoria) : null,
-    nota_practica: f.nota_practica !== '' ? Number(f.nota_practica) : null,
-    nota_total: f.nota_total !== '' ? Number(f.nota_total) : null,
-    clave_json: String(f.clave_json || '[]'),
-    retroalimentacion: String(f.retroalimentacion || '')
-  }));
-  return { ok: true, proyectos: proyectos, configSubidas: cfg };
-}
-
-function calificarProyectoFinal(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede calificar proyectos.' };
-  }
-  const h = asegurarPestanaProyectos();
-  const valores = h.getDataRange().getValues();
-  if (valores.length < 2) return { ok: false, error: 'No hay proyectos registrados.' };
-
-  const cab = valores[0];
-  const col = name => cab.indexOf(name);
-  const idxId = col('id');
-
-  const notaTeoria = Math.max(0, Math.min(40, Number(p.notaTeoria) || 0));
-  const notaPractica = Math.max(0, Math.min(60, Number(p.notaPractica) || 0));
-  const notaTotal = Math.max(0, Math.min(100, notaTeoria + notaPractica));
-
-  for (let i = 1; i < valores.length; i++) {
-    if (String(valores[i][idxId]) === String(p.proyectoId)) {
-      const fila = i + 1;
-      h.getRange(fila, col('estado') + 1).setValue('Calificado');
-      h.getRange(fila, col('nota_teoria') + 1).setValue(notaTeoria);
-      h.getRange(fila, col('nota_practica') + 1).setValue(notaPractica);
-      h.getRange(fila, col('nota_total') + 1).setValue(notaTotal);
-      h.getRange(fila, col('clave_json') + 1).setValue(String(p.claveJson || '[]').slice(0, 8000));
-      h.getRange(fila, col('retroalimentacion') + 1).setValue(limpiarTexto(p.retroalimentacion || '', 800));
-      return { ok: true, nota_total: notaTotal };
-    }
-  }
-  return { ok: false, error: 'Proyecto no encontrado.' };
-}
-
-function esArchivoDeCarpetaProyectos(file) {
-  const padres = file.getParents();
-  while (padres.hasNext()) {
-    if (padres.next().getName() === CARPETA_DRIVE) return true;
-  }
-  return false;
-}
-
-function leerProyectoDrive(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede analizar archivos de Google Drive.' };
-  }
-  const h = asegurarPestanaProyectos();
-  const valores = h.getDataRange().getValues();
-  if (valores.length < 2) return { ok: false, error: 'No hay proyectos registrados.' };
-  const cab = valores[0];
-  const idxId = cab.indexOf('id');
-  const idxFileId = cab.indexOf('archivo_id');
-  const idxNombre = cab.indexOf('archivo_nombre');
-  const idxTipo = cab.indexOf('archivo_tipo');
-
-  for (let i = 1; i < valores.length; i++) {
-    if (String(valores[i][idxId]) === String(p.proyectoId)) {
-      const fileId = idxFileId >= 0 ? String(valores[i][idxFileId] || '') : '';
-      if (!fileId) {
-        return { ok: false, error: 'Este proyecto no tiene un ID de archivo en Google Drive.' };
-      }
-      const archivo = DriveApp.getFileById(fileId);
-      if (!esArchivoDeCarpetaProyectos(archivo)) {
-        return { ok: false, error: 'Archivo fuera de la carpeta autorizada del curso.' };
-      }
-      const blob = archivo.getBlob();
-      const bytes = blob.getBytes();
-      if (bytes.length > 8 * 1024 * 1024) {
-        return { ok: false, error: 'El archivo supera 8 MB para análisis automático.' };
-      }
-      return {
-        ok: true,
-        archivoNombre: String((idxNombre >= 0 ? valores[i][idxNombre] : '') || archivo.getName()),
-        mimeType: String((idxTipo >= 0 ? valores[i][idxTipo] : '') || blob.getContentType() || ''),
-        archivoBase64: Utilities.base64Encode(bytes)
-      };
-    }
-  }
-  return { ok: false, error: 'Proyecto no encontrado.' };
-}
-
-function eliminarProyectoFinal(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede eliminar archivos.' };
-  }
-  const h = asegurarPestanaProyectos();
-  const valores = h.getDataRange().getValues();
-  if (valores.length < 2) return { ok: false, error: 'No hay proyectos.' };
-  const cab = valores[0];
-  const idxId = cab.indexOf('id');
-  const idxFileId = cab.indexOf('archivo_id');
-
-  for (let i = 1; i < valores.length; i++) {
-    if (String(valores[i][idxId]) === String(p.proyectoId)) {
-      const fileId = idxFileId >= 0 ? String(valores[i][idxFileId] || '') : '';
-      if (fileId) {
-        try {
-          const archivo = DriveApp.getFileById(fileId);
-          if (esArchivoDeCarpetaProyectos(archivo)) {
-            archivo.setTrashed(true);
-          }
-        } catch (err) {
-          // Si ya fue eliminado manualmente en Drive, continuar borrando la fila
-        }
-      }
-      h.deleteRow(i + 1);
-      return { ok: true };
-    }
-  }
-  return { ok: false, error: 'Proyecto no encontrado.' };
-}
-
-function limpiarProyectosFinales(p) {
-  if (!esProfesorAutorizado(p)) {
-    return { ok: false, error: 'Solo el profesor autenticado puede limpiar entregas.' };
-  }
-  const h = asegurarPestanaProyectos();
-  const valores = h.getDataRange().getValues();
-  const cab = valores[0];
-  const idxFileId = cab.indexOf('archivo_id');
-  if (idxFileId >= 0) {
-    for (let i = 1; i < valores.length; i++) {
-      const fileId = String(valores[i][idxFileId] || '');
-      if (fileId) {
-        try {
-          const archivo = DriveApp.getFileById(fileId);
-          if (esArchivoDeCarpetaProyectos(archivo)) {
-            archivo.setTrashed(true);
-          }
-        } catch (err) {
-          // Ignorar si no existe
-        }
-      }
-    }
-  }
-  const lastRow = h.getLastRow();
-  if (lastRow > 1) {
-    h.deleteRows(2, lastRow - 1);
-  }
-  return { ok: true };
-}
-
-/* EJECUTA ESTA FUNCION UNA SOLA VEZ EN APPS SCRIPT PARA DEJAR TODO LISTO */
-function configurarDefinitivoIPU() {
-  const pestanas = {
-    usuarios:          ['id', 'nombre', 'usuario', 'clave', 'rol'],
-    cursos:            ['id', 'titulo', 'descripcion', 'profesor_id'],
-    matriculas:        ['id', 'estudiante_id', 'curso_id'],
-    materiales:        ['id', 'curso_id', 'titulo', 'tipo', 'contenido'],
-    tareas:            ['id', 'curso_id', 'titulo', 'instrucciones', 'fecha_entrega', 'puntos'],
-    entregas:          ['id', 'tarea_id', 'estudiante_id', 'texto', 'fecha', 'estado'],
-    notas:             ['id', 'entrega_id', 'puntos', 'retroalimentacion'],
-    foro:              ['id', 'curso_id', 'autor', 'rol', 'fecha', 'mensaje'],
-    equipos_registro:  ['id', 'grupo', 'equipo', 'jefe_equipo', 'integrantes', 'ultimo_acceso', 'fecha_registro', 'fecha_limite', 'reinicios', 'penalizacion_pts', 'ultimo_motivo'],
-    proyectos_finales: ['id', 'curso_id', 'grupo', 'equipo', 'integrantes', 'subido_por', 'comentario', 'archivo_id', 'archivo_nombre', 'archivo_url', 'archivo_tipo', 'archivo_tamano', 'evidencia_moodle', 'fecha', 'estado', 'nota_teoria', 'nota_practica', 'nota_total', 'clave_json', 'retroalimentacion']
-  };
-  obtenerOCrearCarpetaProyectos();
-  Object.keys(pestanas).forEach(nombre => {
-    let h = ss().getSheetByName(nombre);
-    if (!h) h = ss().insertSheet(nombre);
-    if (h.getLastRow() === 0) h.appendRow(pestanas[nombre]);
-  });
-
-  const tablaUsuarios = tabla('usuarios');
-  const tieneProf = tablaUsuarios.some(u => String(u.rol).trim().toLowerCase() === 'profesor');
-  const existentes = tablaUsuarios.map(u => String(u.usuario).trim().toLowerCase());
-  if (!tieneProf) {
-    insertar('usuarios', { id: nuevoId('usuarios'), nombre: 'Eduardo Sanamé Durán', usuario: 'enrique', clave: '1234', rol: 'profesor' });
-  }
-
-  let cursoCiber = tabla('cursos').find(c => String(c.titulo).toLowerCase().includes('ciberseguridad'));
-  if (!cursoCiber) {
-    const cid = nuevoId('cursos');
-    insertar('cursos', { id: cid, titulo: 'Ciberseguridad', descripcion: 'IPU Antonio López Fernández · Prof. Eduardo Sanamé Durán', profesor_id: 1 });
-    cursoCiber = { id: cid };
-  }
-
-  const grupos = [
-    { nombre: 'Grupo 12mo 1', usuario: '12mo 1', clave: 'ipu121' },
-    { nombre: 'Grupo 12mo 2', usuario: '12mo 2', clave: 'ipu122' },
-    { nombre: 'Grupo 12mo 3', usuario: '12mo 3', clave: 'ipu123' },
-    { nombre: 'Grupo 12mo 4', usuario: '12mo 4', clave: 'ipu124' }
-  ];
-  grupos.forEach(g => {
-    if (!existentes.includes(g.usuario)) {
-      const uid = nuevoId('usuarios');
-      insertar('usuarios', { id: uid, nombre: g.nombre, usuario: g.usuario, clave: g.clave, rol: 'estudiante' });
-      insertar('matriculas', { id: nuevoId('matriculas'), estudiante_id: uid, curso_id: cursoCiber.id });
-    }
-  });
-
-  if (tabla('tareas').length === 0) {
-    insertar('tareas', {
-      id: 'tarea-cib-1',
-      curso_id: cursoCiber.id,
-      titulo: 'Tarea 1: Auditoría básica de seguridad en tu teléfono',
-      instrucciones: 'Describe 3 medidas concretas para proteger tu privacidad.',
-      fecha_entrega: 'Viernes 23:55',
-      puntos: 100
-    });
-  }
-  return 'Configuracion definitiva IPU lista (v2.4)';
-}
-
-function ss() { return SpreadsheetApp.openById(ID_HOJA); }
-
-function tabla(nombre) {
-  const h = ss().getSheetByName(nombre);
-  if (!h) throw new Error('No existe la pestana: ' + nombre);
-  const valores = h.getDataRange().getValues();
-  if (valores.length <= 1) return [];
-  const cabeceras = valores.shift();
-  return valores
-    .filter(function (f) {
-      return f.some(function (c) { return String(c === undefined || c === null ? '' : c).trim() !== ''; });
-    })
-    .map(function (f) {
-      const o = {};
-      cabeceras.forEach(function (c, i) { o[c] = f[i]; });
-      return o;
-    });
-}
-
-function insertar(nombre, obj) {
-  const h = ss().getSheetByName(nombre);
-  const cabeceras = h.getRange(1, 1, 1, h.getLastColumn()).getValues()[0];
-  h.appendRow(cabeceras.map(c => (obj[c] !== undefined && obj[c] !== null) ? sanitizarCelda(obj[c]) : ''));
-}
-
-function nuevoId(nombre) {
-  const datos = tabla(nombre);
-  return datos.length ? Math.max(...datos.map(d => Number(d.id) || 0)) + 1 : 1;
-}`;

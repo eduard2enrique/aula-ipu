@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Check,
   EyeOff,
+  TimerOff,
 } from 'lucide-react';
 import type { QuizAttempt, QuizQuestion } from '../types/moodle';
 
@@ -31,6 +32,8 @@ interface ShuffledOption {
 interface ShuffledQuestion extends QuizQuestion {
   displayOptions: ShuffledOption[];
 }
+
+const SECONDS_PER_QUESTION = 60;
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -75,7 +78,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   previousAttempt,
   onSaveAttempt,
 }) => {
-  // Barajado determinístico por equipo + lección: cambia orden de preguntas y opciones sin alterar índices reales
+  // Barajado determinístico por equipo + lección
   const shuffledQuestions = useMemo<ShuffledQuestion[]>(() => {
     const baseSeed = hashSeed(`${teamSeed}::${lessonId}::v13`);
     const qOrderRng = mulberry32(baseSeed);
@@ -96,14 +99,24 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [selected, setSelected] = useState<Record<string, number>>(
     previousAttempt?.answers || {}
   );
+  const [timedOutIds, setTimedOutIds] = useState<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    (previousAttempt?.timedOutQuestionIds || []).forEach((id) => {
+      map[id] = true;
+    });
+    return map;
+  });
   const [submitted, setSubmitted] = useState<boolean>(!!previousAttempt);
   const [isRetryMode, setIsRetryMode] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [confirmedIds, setConfirmedIds] = useState<Record<string, boolean>>({});
-  const [timeLeft, setTimeLeft] = useState<number>(() => questions.length * 60);
+  const [questionTimeLeft, setQuestionTimeLeft] = useState<number>(SECONDS_PER_QUESTION);
+  const [timeoutNotice, setTimeoutNotice] = useState<string | null>(null);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const timedOutRef = useRef(timedOutIds);
+  timedOutRef.current = timedOutIds;
   const retryModeRef = useRef(isRetryMode);
   retryModeRef.current = isRetryMode;
   const prevAttemptRef = useRef(previousAttempt);
@@ -119,7 +132,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       (previousAttempt.attemptNumber ?? 1) >= 2 ||
       prevEffective >= questions.length);
 
-  // En intento 2, la navegación secuencial recorre únicamente las preguntas falladas en intento 1
+  // En intento 2, recorre únicamente las preguntas falladas o sin tiempo en intento 1
   const runQuestions = useMemo(() => {
     if (isRetryMode && firstAttemptWrongIds.length > 0) {
       return shuffledQuestions.filter((q) => firstAttemptWrongIds.includes(q.id));
@@ -131,25 +144,34 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     if (previousAttempt) {
       setQuizStarted(true);
       setSelected(previousAttempt.answers || {});
+      const map: Record<string, boolean> = {};
+      (previousAttempt.timedOutQuestionIds || []).forEach((id) => {
+        map[id] = true;
+      });
+      setTimedOutIds(map);
       setSubmitted(true);
       setIsRetryMode(false);
       setActiveIndex(0);
       setConfirmedIds({});
+      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+      setTimeoutNotice(null);
       autoSubmittedRef.current = false;
     } else {
       setQuizStarted(false);
       setSelected({});
+      setTimedOutIds({});
       setSubmitted(false);
       setIsRetryMode(false);
       setActiveIndex(0);
       setConfirmedIds({});
-      setTimeLeft(questions.length * 60);
+      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+      setTimeoutNotice(null);
       autoSubmittedRef.current = false;
     }
   }, [previousAttempt, lessonId, questions.length]);
 
   const finalizeAttempt = useCallback(
-    (answersSnapshot: Record<string, number>) => {
+    (answersSnapshot: Record<string, number>, timedOutSnapshot: Record<string, boolean>) => {
       if (isLocked) return;
       const fecha = new Date().toLocaleDateString('es-ES', {
         day: '2-digit',
@@ -164,8 +186,13 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       if (!retrying || !prevAtt) {
         const qScores: Record<string, number> = {};
         const wrongIds: string[] = [];
+        const finalTimedOutIds: string[] = [];
         for (const q of questions) {
-          if (answersSnapshot[q.id] === q.correcta) {
+          if (timedOutSnapshot[q.id]) {
+            qScores[q.id] = 0;
+            wrongIds.push(q.id);
+            finalTimedOutIds.push(q.id);
+          } else if (answersSnapshot[q.id] === q.correcta) {
             qScores[q.id] = 100;
           } else {
             qScores[q.id] = 0;
@@ -177,7 +204,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           lessonId,
           score: effectiveScore,
           effectiveScore,
-          penalizedPoints: 0,
+          penalizedPoints: wrongIds.length,
           total: questions.length,
           attemptNumber: 1,
           locked: wrongIds.length === 0,
@@ -185,6 +212,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           answers: answersSnapshot,
           questionScores: qScores,
           firstAttemptWrongIds: wrongIds,
+          timedOutQuestionIds: finalTimedOutIds,
         };
         setSubmitted(true);
         setIsRetryMode(false);
@@ -195,6 +223,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       const prevWrongIds = prevAtt.firstAttemptWrongIds || [];
       const qScores: Record<string, number> = {};
       const mergedAnswers: Record<string, number> = { ...answersSnapshot };
+      const finalTimedOutIds: string[] = [];
       let rawCorrect = 0;
       let totalWeighted = 0;
 
@@ -205,6 +234,10 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           qScores[q.id] = 100;
           rawCorrect += 1;
           totalWeighted += 1;
+        } else if (timedOutSnapshot[q.id]) {
+          delete mergedAnswers[q.id];
+          qScores[q.id] = 0;
+          finalTimedOutIds.push(q.id);
         } else if (answersSnapshot[q.id] === q.correcta) {
           qScores[q.id] = 50;
           rawCorrect += 1;
@@ -215,7 +248,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       }
 
       const effectiveScore = Math.round(totalWeighted * 10) / 10;
-      const penalizedPoints = Math.round((rawCorrect - effectiveScore) * 10) / 10;
+      const penalizedPoints = Math.round((questions.length - effectiveScore) * 10) / 10;
 
       const attempt: QuizAttempt = {
         ...prevAtt,
@@ -230,6 +263,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         answers: mergedAnswers,
         questionScores: qScores,
         firstAttemptWrongIds: prevWrongIds,
+        timedOutQuestionIds: finalTimedOutIds,
       };
       setSubmitted(true);
       setIsRetryMode(false);
@@ -238,27 +272,67 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     [isLocked, lessonId, onSaveAttempt, questions]
   );
 
-  // Temporizador Moodle activo durante la ejecución de un intento
+  const activeQ = runQuestions[activeIndex];
+  const isLastStep = activeIndex >= runQuestions.length - 1;
+  const activeChosen = activeQ ? selected[activeQ.id] !== undefined : false;
+
+  // Reinicia el reloj individual cada vez que cambia la pregunta activa
   useEffect(() => {
-    if (!quizStarted || submitted || isLocked) return;
-    if (timeLeft <= 0) {
-      if (!autoSubmittedRef.current) {
-        autoSubmittedRef.current = true;
-        finalizeAttempt(selectedRef.current);
+    if (quizStarted && !submitted && !isLocked && activeQ) {
+      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+    }
+  }, [activeIndex, quizStarted, submitted, isLocked, activeQ?.id]);
+
+  // Temporizador estricto por pregunta (60s): si llega a 0, tumba 1 punto y avanza automáticamente
+  useEffect(() => {
+    if (!quizStarted || submitted || isLocked || !activeQ) return;
+
+    if (questionTimeLeft <= 0) {
+      const nextAnswers = { ...selectedRef.current };
+      delete nextAnswers[activeQ.id];
+      const nextTimedOut = { ...timedOutRef.current, [activeQ.id]: true };
+
+      setSelected(nextAnswers);
+      setTimedOutIds(nextTimedOut);
+      setConfirmedIds((prev) => ({ ...prev, [activeQ.id]: true }));
+
+      if (isLastStep) {
+        if (!autoSubmittedRef.current) {
+          autoSubmittedRef.current = true;
+          finalizeAttempt(nextAnswers, nextTimedOut);
+        }
+      } else {
+        setTimeoutNotice(
+          `Tiempo agotado en la pregunta ${activeIndex + 1} (-1 punto). Pasando a la siguiente...`
+        );
+        setActiveIndex((prev) => Math.min(runQuestions.length - 1, prev + 1));
       }
       return;
     }
+
     const timer = window.setInterval(() => {
-      setTimeLeft((prev) => Math.max(0, prev - 1));
+      setQuestionTimeLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [quizStarted, submitted, isLocked, timeLeft, finalizeAttempt]);
+  }, [
+    quizStarted,
+    submitted,
+    isLocked,
+    activeQ,
+    questionTimeLeft,
+    isLastStep,
+    activeIndex,
+    runQuestions.length,
+    finalizeAttempt,
+  ]);
 
   const handleStartQuiz = () => {
     autoSubmittedRef.current = false;
     setActiveIndex(0);
     setConfirmedIds({});
-    setTimeLeft(questions.length * 60);
+    setTimedOutIds({});
+    setTimeoutNotice(null);
+    setQuestionTimeLeft(SECONDS_PER_QUESTION);
     setQuizStarted(true);
   };
 
@@ -273,22 +347,21 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     autoSubmittedRef.current = false;
     setSelected(nextSelected);
     setConfirmedIds({});
+    setTimedOutIds({});
+    setTimeoutNotice(null);
     setActiveIndex(0);
-    setTimeLeft(firstAttemptWrongIds.length * 60);
+    setQuestionTimeLeft(SECONDS_PER_QUESTION);
     setIsRetryMode(true);
     setSubmitted(false);
   };
 
-  const activeQ = runQuestions[activeIndex];
-  const isLastStep = activeIndex >= runQuestions.length - 1;
-  const activeChosen = activeQ ? selected[activeQ.id] !== undefined : false;
-
   const handleConfirmStep = () => {
     if (!activeQ || selected[activeQ.id] === undefined || submitted || isLocked) return;
+    setTimeoutNotice(null);
     setConfirmedIds((prev) => ({ ...prev, [activeQ.id]: true }));
     if (isLastStep) {
       autoSubmittedRef.current = true;
-      finalizeAttempt(selected);
+      finalizeAttempt(selected, timedOutIds);
     } else {
       setActiveIndex((prev) => Math.min(runQuestions.length - 1, prev + 1));
     }
@@ -301,8 +374,8 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const displayedPct = Math.round(
     (displayedEffectiveScore / Math.max(1, questions.length)) * 100
   );
-  const displayedPenalty = previousAttempt?.penalizedPoints ?? 0;
   const currentAttemptNum = previousAttempt?.attemptNumber ?? 1;
+  const lostPoints = Math.max(0, Math.round((questions.length - displayedEffectiveScore) * 10) / 10);
 
   if (!quizStarted) {
     return (
@@ -313,46 +386,41 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           </div>
           <div className="space-y-1.5">
             <h4 className="text-base font-bold text-slate-900">
-              Cuestionario evaluativo estilo Moodle · {lessonTitle.split(':')[0]}
+              Cuestionario evaluativo · {lessonTitle.split(':')[0]}
             </h4>
             <p className="text-xs leading-relaxed text-slate-700">
-              Este cuestionario aporta al bloque oficial de los{' '}
-              <strong>20 puntos de la Pregunta 4</strong> (<strong>~1.33 pts</strong> por módulo en los 6 módulos = 8 pts) y aplica reglas estrictas de evaluación real:
+              Este cuestionario suma puntos directos al bloque de{' '}
+              <strong>Quizzes (8 pts máx.)</strong> de la <strong>Pregunta 4 (20 pts)</strong>:
             </p>
           </div>
         </div>
 
         <ul className="space-y-1.5 rounded-lg border border-amber-200 bg-white p-3.5 text-xs text-slate-700">
           <li>
-            • <strong>{questions.length} preguntas</strong> con orden y opciones{' '}
-            <strong>barajadas para tu equipo</strong> (1 punto base c/u).
+            • <strong>{questions.length} preguntas prácticas</strong> (<strong>1 punto</strong> cada acierto al primer intento; orden y opciones barajadas para tu equipo).
           </li>
           <li>
-            • <strong>Navegación secuencial con toque definitivo:</strong> respondes{' '}
-            <strong>1 pregunta a la vez</strong>. Al confirmar tu toque y pasar a la siguiente,{' '}
-            <strong>no se puede retroceder ni editar</strong>.
+            • <strong>Límite de {SECONDS_PER_QUESTION} segundos por pregunta:</strong> cada pregunta tiene su propio reloj. Si el tiempo llega a 00:00, <strong>pierdes 1 punto completo</strong> en esa pregunta y avanza automáticamente a la siguiente.
           </li>
           <li>
-            • <strong>Reloj Moodle activo:</strong> dispones de{' '}
-            <strong>{questions.length}:00 minutos</strong>; al agotarse el tiempo, el intento se cierra automáticamente.
+            • <strong>Error y único reintento (+0.5 pts máx.):</strong> cada respuesta incorrecta pierde <strong>1 punto</strong> sin revelar la solución. Solo tienes <strong>1 reintento</strong> en las preguntas falladas o sin tiempo para recuperar <strong>0.5 pts</strong> por pregunta.
           </li>
           <li>
-            • <strong>Penalización y respuestas ocultas:</strong> fallar en el 1.er intento resta{' '}
-            <strong>1 punto completo</strong> y <strong>no revela cuál era la opción correcta</strong>. Tienes 1 único reintento sobre las falladas recuperando <strong>0.5 pts</strong> (<strong>-0.5 pts fijos</strong>); luego queda bloqueado hasta reinicio exclusivo del profesor.
+            • <strong>Toque definitivo:</strong> confirmas una pregunta a la vez y no puedes volver atrás.
           </li>
         </ul>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] font-medium text-amber-900">
-            Debatan en equipo antes de iniciar: al pulsar el botón corre el reloj.
+            Debatan en equipo antes de iniciar: al comenzar corre el reloj de 60s para la pregunta 1.
           </span>
           <button
             type="button"
             onClick={handleStartQuiz}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699]"
+            className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699]"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Aceptar reglas e iniciar intento</span>
+            <span>Iniciar intento ({questions.length} preguntas)</span>
           </button>
         </div>
       </div>
@@ -364,45 +432,45 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       <div className="flex flex-col gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h4 className="text-base font-bold text-[#1D2125]">
-            Cuestionario de evaluación · {lessonTitle.split(':')[0]}
+            Cuestionario · {lessonTitle.split(':')[0]}
           </h4>
           <p className="text-xs text-[#6A737B]">
             {submitted
               ? `${questions.length} preguntas · ${
                   isLocked
                     ? `Cierre definitivo (${currentAttemptNum}/2 intentos)`
-                    : 'Intento 1 completado · Tienes 1 único reintento pendiente'
+                    : 'Intento 1 completado · Tienes 1 reintento (máx. 0.5 pts c/u)'
                 }`
               : isRetryMode
-              ? `Último reintento (2/2) · ${runQuestions.length} pregunta(s) fallada(s) · tope 0.5 pts c/u`
-              : `Intento 1 · Navegación secuencial con toque definitivo (sin retroceso)`}
+              ? `Reintento único (2/2) · ${runQuestions.length} pregunta(s) · máx. +0.5 pts c/u`
+              : `Intento 1 · 1 punto por acierto · 60s por pregunta`}
           </p>
         </div>
 
         {!submitted ? (
           <div
             className={`inline-flex items-center gap-1.5 self-start rounded-lg border px-3 py-1.5 font-mono text-xs font-bold tabular-nums ${
-              timeLeft <= 45
+              questionTimeLeft <= 15
                 ? 'border-red-300 bg-red-50 text-red-700 animate-pulse'
                 : 'border-blue-200 bg-blue-50 text-[#0F6CBF]'
             }`}
           >
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Tiempo: {formatTimer(timeLeft)}</span>
+            <span>Pregunta: {formatTimer(questionTimeLeft)}</span>
           </div>
         ) : (
           <div className="flex flex-col items-start gap-1 sm:items-end">
-            <div className="inline-flex items-center gap-2 rounded-lg border border-[#B8DAFF] bg-[#EBF4FD] px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] tabular-nums">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[#B8DAFF] bg-[#EBF4FD] px-3 py-1.5 text-xs font-bold text-[#0F6CBF] tabular-nums">
               <Award className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 {previousAttempt?.gradedByTeacher && previousAttempt.teacherScore !== undefined
-                  ? `Nota docente: ${previousAttempt.teacherScore}/100 (auto: ${displayedPct}/100)`
-                  : `Nota: ${displayedPct}/100 (${displayedEffectiveScore}/${questions.length} pts)`}
+                  ? `Nota docente: ${previousAttempt.teacherScore}/100`
+                  : `${displayedEffectiveScore} / ${questions.length} pts (${displayedPct}%)`}
               </span>
             </div>
-            {displayedPenalty > 0 && (
-              <p className="text-[11px] font-semibold text-amber-700 tabular-nums">
-                Penalización aplicada por reintento: -{displayedPenalty} pts
+            {lostPoints > 0 && (
+              <p className="text-[11px] font-medium text-amber-800 tabular-nums">
+                Puntos perdidos por fallos o tiempo agotado: -{lostPoints} pts
               </p>
             )}
             {previousAttempt?.teacherFeedback && (
@@ -414,16 +482,23 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         )}
       </div>
 
-      {/* MODO ACTIVO: Navegación secuencial 1 pregunta por vez con toque definitivo */}
+      {/* MODO ACTIVO: 1 pregunta por vez con 60s individuales */}
       {!submitted && activeQ && (
         <div className="mt-5 space-y-5">
-          {/* Indicador no retrocedible de avance */}
+          {timeoutNotice && (
+            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-medium text-red-800">
+              <TimerOff className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              <span>{timeoutNotice}</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
             <span className="text-xs font-bold text-slate-800 tabular-nums">
               Pregunta {activeIndex + 1} de {runQuestions.length}
             </span>
-            <div className="flex items-center gap-1.5" aria-label="Progreso secuencial">
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Progreso secuencial">
               {runQuestions.map((rq, idx) => {
+                const isTimedOut = Boolean(timedOutIds[rq.id]);
                 const isConfirmed = Boolean(confirmedIds[rq.id]) || idx < activeIndex;
                 const isCurrent = idx === activeIndex;
                 return (
@@ -432,19 +507,20 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     className={`flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold tabular-nums ${
                       isCurrent
                         ? 'bg-[#0F6CBF] text-white ring-2 ring-[#0F6CBF]/25'
+                        : isTimedOut
+                        ? 'border border-red-300 bg-red-100 text-red-700'
                         : isConfirmed
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-white text-slate-400 border border-slate-200'
+                        ? 'border border-emerald-300 bg-emerald-100 text-emerald-800'
+                        : 'border border-slate-200 bg-white text-slate-400'
                     }`}
-                    title={
-                      isConfirmed
-                        ? 'Toque confirmado (bloqueada)'
-                        : isCurrent
-                        ? 'Pregunta actual'
-                        : 'Pendiente'
-                    }
                   >
-                    {isConfirmed ? <Check className="h-3 w-3" aria-hidden="true" /> : idx + 1}
+                    {isTimedOut ? (
+                      '0'
+                    ) : isConfirmed ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      idx + 1
+                    )}
                   </span>
                 );
               })}
@@ -486,20 +562,20 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
             <span className="text-[11px] text-slate-500">
-              Al tocar confirmar, la respuesta queda fija y avanzas sin poder retroceder.
+              Tienes {questionTimeLeft}s en esta pregunta. Si vence el reloj pierdes 1 pt automáticamente.
             </span>
             <button
               type="button"
               disabled={!activeChosen}
               onClick={handleConfirmStep}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <span>
                 {isLastStep
                   ? isRetryMode
-                    ? 'Confirmar toque y finalizar reintento'
-                    : 'Confirmar toque y finalizar intento'
-                  : 'Confirmar toque y siguiente'}
+                    ? 'Confirmar y finalizar reintento'
+                    : 'Confirmar y finalizar intento'
+                  : 'Confirmar y siguiente'}
               </span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -514,8 +590,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               <EyeOff className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
               <p>
-                <strong>Respuestas correctas ocultas (modo Moodle):</strong> para proteger la validez del único reintento, no se muestran las soluciones ni las explicaciones de las{' '}
-                <strong>{firstAttemptWrongIds.length} pregunta(s) fallada(s)</strong> hasta completar o cerrar el intento 2.
+                <strong>Soluciones ocultas hasta el reintento:</strong> tienes{' '}
+                <strong>{firstAttemptWrongIds.length} pregunta(s)</strong> fallada(s) o vencida(s) por tiempo (-1 pt c/u). Puedes recuperar hasta{' '}
+                <strong>0.5 pts</strong> por cada una en tu único reintento.
               </p>
             </div>
           )}
@@ -524,28 +601,36 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             {shuffledQuestions.map((q, idx) => {
               const userAnswer = selected[q.id];
               const qPct = previousAttempt?.questionScores?.[q.id];
+              const wasTimedOut =
+                Boolean(timedOutIds[q.id]) ||
+                Boolean(previousAttempt?.timedOutQuestionIds?.includes(q.id));
               const isCorrectNow = qPct !== undefined ? qPct > 0 : userAnswer === q.correcta;
               const showSolution = isLocked || qPct === 100;
 
               return (
-                <fieldset key={q.id} className="space-y-2.5 border-b border-slate-100 pb-4 last:border-b-0 last:pb-0">
+                <fieldset
+                  key={q.id}
+                  className="space-y-2.5 border-b border-slate-100 pb-4 last:border-b-0 last:pb-0"
+                >
                   <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
                     <span>
                       {idx + 1}. {q.pregunta}
                     </span>
                     {qPct === 100 && (
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        Acertada (+1.0 pt)
+                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                        +1.0 pt
                       </span>
                     )}
                     {qPct === 50 && (
-                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                        Corregida en reintento (+0.5 pt)
+                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                        +0.5 pts (reintento)
                       </span>
                     )}
                     {qPct === 0 && (
-                      <span className="rounded bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
-                        {isLocked ? 'Fallada (0 pts)' : 'Fallada en 1.er intento (-1 pt)'}
+                      <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
+                        {wasTimedOut
+                          ? '0 pts · Tiempo agotado (-1 pt)'
+                          : '0 pts · Incorrecta (-1 pt)'}
                       </span>
                     )}
                   </legend>
@@ -602,10 +687,10 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                     </p>
                   ) : (
                     <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
-                      {userAnswer === undefined
-                        ? 'Tiempo agotado antes de confirmar esta pregunta (-1 pt).'
+                      {wasTimedOut || userAnswer === undefined
+                        ? 'Tiempo de 60s agotado antes de confirmar esta pregunta (-1 pt).'
                         : 'Respuesta incorrecta en el 1.er intento (-1 pt).'}{' '}
-                      Usa tu único reintento para recuperarla por 0.5 pts.
+                      Usa tu reintento para recuperar 0.5 pts.
                     </p>
                   )}
                 </fieldset>
@@ -618,18 +703,18 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
               <button
                 type="button"
                 onClick={handleStartRetry}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+                className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  Usar único reintento en {firstAttemptWrongIds.length} pregunta(s) fallada(s) (-0.5 pts c/u)
+                  Reintentar {firstAttemptWrongIds.length} pregunta(s) (recupera máx. +0.5 pts c/u)
                 </span>
               </button>
             ) : (
               <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700">
                 <Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
                 <span>
-                  Cuestionario bloqueado ({currentAttemptNum}/2 intentos). Solo el profesor puede reiniciar el avance de tu equipo.
+                  Cuestionario cerrado ({currentAttemptNum}/2 intentos). Solo el profesor puede reiniciar este intento.
                 </span>
               </div>
             )}

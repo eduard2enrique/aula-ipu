@@ -189,7 +189,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : 'Inicia sesión con la contraseña real de tu grupo',
     },
     {
-      label: 'Quizzes en Moodle (6 × 1.33 pts = 8 pts de Pregunta 4)',
+      label: 'Quizzes en Moodle (hasta 8 pts de Pregunta 4)',
       done: evidence.cuestionariosHechos >= 1,
       detail:
         evidence.cuestionariosHechos > 0
@@ -201,7 +201,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : '0 de 6 cuestionarios respondidos',
     },
     {
-      label: 'Tareas enviadas y evaluadas (6 × 1.33 pts = 8 pts de Pregunta 4)',
+      label: 'Tareas enviadas y evaluadas (hasta 8 pts de Pregunta 4)',
       done: evidence.tareasEntregadas >= 1,
       detail:
         evidence.tareasEntregadas > 0
@@ -213,7 +213,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : '0 de 6 entregas registradas',
     },
     {
-      label: 'Participación en el Foro de debate (hasta 4 pts de Pregunta 4)',
+      label: 'Foro de debate (2 pts por aporte · máx. 4 pts)',
       done: evidence.mensajesForo >= 1,
       detail: `${evidence.mensajesForo} aporte(s) publicado(s) por tu equipo`,
     },
@@ -470,8 +470,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               Proyecto Final: Moodle, plataforma de teleformación
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Proyecto digital: <strong className="tabular-nums">100 pts → base 40</strong> (incluye 20 pts de la Pregunta 4 por Tareas y Quizzes) ·{' '}
-              Exposición oral el día de la defensa: <strong className="tabular-nums">60 puntos</strong>.
+              Nota total: <strong className="tabular-nums">40 pts Informe digital</strong> (incluye 20 pts de la Pregunta 4 en Moodle) +{' '}
+              <strong className="tabular-nums">60 pts Exposición oral</strong> = 100 pts finales.
             </p>
           </div>
 
@@ -605,17 +605,17 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                 Clave oficial de calificación (100 puntos)
               </h3>
               <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                40 Proyecto (100→40) + 60 Oral
+                40 Informe + 60 Oral = 100 pts
               </span>
             </div>
 
             <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold text-[#0F6CBF]">
-                  Desglose del Proyecto Digital (100 pts → convertido a 40 pts)
+                  Apartados del Informe Digital (escala 100 pts → equivale a 40 pts finales)
                 </p>
                 <span className="font-mono text-[11px] font-bold text-[#0F6CBF] tabular-nums">
-                  100 → 40 pts
+                  40 pts máx.
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -1058,19 +1058,19 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-3">
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Quizzes (hasta 8 pts · 1.33 c/u): <strong>{evidence.cuestionariosHechos}/6</strong>
+                  Quizzes (hasta 8 pts): <strong>{evidence.cuestionariosHechos}/6</strong>
                   {evidence.promedioCuestionarios !== null
                     ? ` (${evidence.promedioCuestionarios}%)`
                     : ''}
                 </div>
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Tareas (hasta 8 pts · 1.33 c/u): <strong>{evidence.tareasEntregadas}/6</strong>
+                  Tareas (hasta 8 pts): <strong>{evidence.tareasEntregadas}/6</strong>
                   {evidence.promedioTareas !== undefined && evidence.promedioTareas !== null
                     ? ` (${evidence.promedioTareas}%)`
                     : ''}
                 </div>
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Foro (hasta 4 pts): <strong>{evidence.mensajesForo}</strong> aporte(s)
+                  Foro (hasta 4 pts · 2 c/u): <strong>{evidence.mensajesForo}</strong> aporte(s)
                 </div>
               </div>
             </div>

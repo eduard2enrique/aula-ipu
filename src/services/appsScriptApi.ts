@@ -1,6 +1,5 @@
 import {
   FINAL_PROJECT_CLAVE_BASE,
-  GROUP_DEFAULT_PASSWORDS,
   PROFESSOR_NAME,
   teamRostersMatch,
 } from '../data/cybersecurityCourse';
@@ -275,19 +274,14 @@ export function clearAllLocalTeamLocks(): void {
 
 async function sha256Hex(value: string): Promise<string> {
   const input = `${PASS_SALT}${value.trim()}`;
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const encoded = new TextEncoder().encode(input);
-    const digest = await crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Verificación criptográfica local no disponible.');
   }
-  let h1 = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h1 ^= input.charCodeAt(i);
-    h1 = Math.imul(h1, 0x01000193);
-  }
-  return `fb-${(h1 >>> 0).toString(16)}`;
+  const encoded = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 export async function setLocalProfessorPassword(nuevaClave: string): Promise<void> {
@@ -304,14 +298,11 @@ export async function verifyLocalProfessorPassword(claveIngresada: string): Prom
   try {
     localStorage.removeItem(LEGACY_PROF_PASS_KEY);
     const savedHash = localStorage.getItem(PROF_PASS_HASH_KEY);
+    if (!savedHash) return false;
     const candidateHash = await sha256Hex(claveIngresada);
-    if (savedHash) {
-      return candidateHash === savedHash;
-    }
-    const defaultHash = await sha256Hex('1234');
-    return candidateHash === defaultHash;
+    return candidateHash === savedHash;
   } catch {
-    return claveIngresada.trim() === '1234';
+    return false;
   }
 }
 
@@ -342,15 +333,12 @@ export async function verifyLocalGroupPassword(
     const raw = localStorage.getItem(GROUP_PASS_HASHES_KEY);
     const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     const savedHash = parsed[normalizeGroupKey(grupo)];
-    if (savedHash) {
-      const candidateHash = await sha256Hex(claveIngresada.trim());
-      return candidateHash === savedHash;
-    }
+    if (!savedHash) return false;
+    const candidateHash = await sha256Hex(claveIngresada.trim());
+    return candidateHash === savedHash;
   } catch {
-    // Fallback to default check
+    return false;
   }
-  const expected = GROUP_DEFAULT_PASSWORDS[grupo];
-  return Boolean(expected && claveIngresada.trim().toLowerCase() === expected);
 }
 
 export function isSafeHttpUrl(rawUrl: string): boolean {
@@ -495,6 +483,7 @@ export interface LoginResponse {
   token?: string;
   serverEpoch?: string;
   fechaLimite?: string;
+  needsPasswordChange?: boolean;
   usuario?: {
     id: string | number;
     nombre: string;
@@ -545,6 +534,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     grupo: res.usuario.rol === 'estudiante' ? resolvedUsuario : undefined,
     serverEpoch: res.serverEpoch,
     fechaLimite: res.fechaLimite || undefined,
+    needsPasswordChange: Boolean(res.needsPasswordChange),
     source: 'sheets',
   };
 }
@@ -576,6 +566,7 @@ export async function authenticateProfessorWithGoogle(
     rol: 'profesor',
     serverEpoch: res.serverEpoch,
     fechaLimite: res.fechaLimite || undefined,
+    needsPasswordChange: Boolean(res.needsPasswordChange),
     source: 'sheets',
   };
 }
@@ -584,6 +575,7 @@ export async function restoreSessionFromServer(): Promise<{
   ok: boolean;
   serverEpoch?: string;
   fechaLimite?: string;
+  needsPasswordChange?: boolean;
   usuario?: {
     id: string;
     usuario: string;

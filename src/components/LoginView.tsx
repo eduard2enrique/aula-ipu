@@ -32,6 +32,8 @@ import {
   loginWithSheets,
   registerTeamSessionInSheets,
   resetLocalTeamLock,
+  setLocalGroupPassword,
+  setLocalProfessorPassword,
   verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
   verifyOrLockLocalTeamRoster,
@@ -246,6 +248,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       setLoading(true);
       try {
         const session = await loginWithSheets(loginUser, clave);
+        await setLocalProfessorPassword(clave);
         setFailedAttempts(0);
         onLoginSuccess(session);
       } catch (err) {
@@ -319,6 +322,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           clave,
           `${parsedRoster.jefe} · ${equipo}`
         );
+        await setLocalGroupPassword(grupo, clave);
 
         const regRes = await registerTeamSessionInSheets({
           token: session.token,

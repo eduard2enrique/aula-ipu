@@ -33,6 +33,7 @@ import {
   getTeamRegistryList,
   gradeFinalProjectRecord,
   gradeSubmissionRecord,
+  isProfessorUsingDefaultPassword,
   listClassroomAccounts,
   registerTeamSessionRecord,
   resetTeamProgressRecord,
@@ -71,10 +72,52 @@ function parsePositiveId(raw: unknown): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const MAX_FAILED_LOGINS = 12;
+const failedLoginBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function getLoginBucketKey(req: Request, usuario: string): string {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  return `${ip}::${compactGroupNorm(usuario)}`;
+}
+
+function checkLoginRateLimit(key: string): { limited: boolean; retrySeconds: number } {
+  const now = Date.now();
+  const bucket = failedLoginBuckets.get(key);
+  if (!bucket) return { limited: false, retrySeconds: 0 };
+  if (now >= bucket.resetAt) {
+    failedLoginBuckets.delete(key);
+    return { limited: false, retrySeconds: 0 };
+  }
+  if (bucket.count >= MAX_FAILED_LOGINS) {
+    return {
+      limited: true,
+      retrySeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
+    };
+  }
+  return { limited: false, retrySeconds: 0 };
+}
+
+function recordFailedLoginAttempt(key: string): void {
+  const now = Date.now();
+  const bucket = failedLoginBuckets.get(key);
+  if (!bucket || now >= bucket.resetAt) {
+    failedLoginBuckets.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    bucket.count += 1;
+  }
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   // ── Health & Public Status ────────────────────────────────────────────────
   app.get('/api/health', async (_req: Request, res: Response) => {
@@ -109,6 +152,7 @@ async function startServer(): Promise<void> {
       }
 
       const status = await getServerStatusConfig();
+      const needsPasswordChange = await isProfessorUsingDefaultPassword();
       const professorName = 'Prof. Eduardo Sanamé Durán';
       const token = issueClassroomToken({
         id: authUser.id,
@@ -124,6 +168,7 @@ async function startServer(): Promise<void> {
         token,
         serverEpoch: status.serverEpoch,
         fechaLimite: status.fechaLimite,
+        needsPasswordChange,
         usuario: {
           id: authUser.id,
           nombre: professorName,
@@ -145,6 +190,16 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      const rateKey = getLoginBucketKey(req, usuario);
+      const rateState = checkLoginRateLimit(rateKey);
+      if (rateState.limited) {
+        res.status(429).json({
+          ok: false,
+          error: `Demasiados intentos fallidos. Espera ${rateState.retrySeconds} segundos antes de intentar nuevamente.`,
+        });
+        return;
+      }
+
       const authRes = await authenticateClassroomAccount(usuario, clave);
       if (authRes.servidorCerrado) {
         res.status(403).json({
@@ -155,6 +210,7 @@ async function startServer(): Promise<void> {
         return;
       }
       if (!authRes.ok || !authRes.usuario) {
+        recordFailedLoginAttempt(rateKey);
         res.status(401).json({
           ok: false,
           error: authRes.error || 'Credenciales incorrectas.',
@@ -162,6 +218,7 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      failedLoginBuckets.delete(rateKey);
       const token = issueClassroomToken({
         id: authRes.usuario.id,
         usuario: authRes.usuario.usuario,
@@ -176,6 +233,7 @@ async function startServer(): Promise<void> {
         token,
         serverEpoch: authRes.serverEpoch,
         fechaLimite: authRes.fechaLimite,
+        needsPasswordChange: Boolean(authRes.needsPasswordChange),
         usuario: authRes.usuario,
       });
     } catch {
@@ -191,10 +249,13 @@ async function startServer(): Promise<void> {
   app.get('/api/auth/me', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
       const status = await getServerStatusConfig();
+      const needsPasswordChange =
+        req.authUser?.rol === 'profesor' ? await isProfessorUsingDefaultPassword() : false;
       res.json({
         ok: true,
         serverEpoch: status.serverEpoch,
         fechaLimite: status.fechaLimite,
+        needsPasswordChange,
         usuario: req.authUser,
       });
     } catch {
@@ -439,8 +500,6 @@ async function startServer(): Promise<void> {
         estudianteNombre,
         grupo,
         texto,
-        puntosAuto,
-        retroAuto,
       });
 
       res.json({
@@ -448,8 +507,17 @@ async function startServer(): Promise<void> {
         id: String(saved.id),
         estado: saved.estado,
         puntos: saved.puntos,
+        retroalimentacion: saved.retroalimentacion,
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('QUIZ_LOCKED:')) {
+        res.status(409).json({
+          ok: false,
+          locked: true,
+          error: err.message.slice('QUIZ_LOCKED:'.length),
+        });
+        return;
+      }
       res.status(500).json({ ok: false, error: 'No se pudo registrar la entrega.' });
     }
   });
@@ -487,17 +555,34 @@ async function startServer(): Promise<void> {
   app.post('/api/forum', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
       const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
-      const autor = String(req.body?.autor || req.authUser?.nombre || '').trim();
+      const rawAutor = String(req.body?.autor || req.authUser?.nombre || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 140);
       const mensaje = String(req.body?.mensaje || '').trim();
-      if (!autor || !mensaje) {
+      if (!rawAutor || !mensaje) {
         res.status(400).json({ ok: false, error: 'El comentario del foro no puede estar vacío.' });
         return;
       }
 
       const rol = req.authUser?.rol === 'profesor' ? 'profesor' : 'estudiante';
+      let safeAutor = rawAutor;
+      if (rol !== 'profesor') {
+        const authGroup = (req.authUser?.usuario || '').trim();
+        const normAutor = compactGroupNorm(rawAutor);
+        const normGroup = compactGroupNorm(authGroup);
+        const triesToImpersonate =
+          normAutor.includes('profesor') ||
+          normAutor.includes('docente') ||
+          normAutor.includes('eduardosanam');
+        if (triesToImpersonate || (normGroup && !normAutor.includes(normGroup))) {
+          safeAutor = `${req.authUser?.nombre || 'Equipo'} (${authGroup})`;
+        }
+      }
+
       const created = await createForumPostRecord({
         cursoId,
-        autor,
+        autor: safeAutor,
         rol,
         mensaje,
       });
@@ -505,6 +590,7 @@ async function startServer(): Promise<void> {
       res.status(201).json({
         ok: true,
         id: String(created.id),
+        autor: created.autor,
         fecha: created.fecha,
       });
     } catch {
