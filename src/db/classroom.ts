@@ -367,6 +367,13 @@ export async function isProfessorUsingDefaultPassword(): Promise<boolean> {
   }
 }
 
+const PROFESSOR_LOGIN_ALIASES = new Set([
+  'enrique',
+  'profesor',
+  'eduardo',
+  'eduardoenriquesanameduran@gmail.com',
+]);
+
 export async function authenticateClassroomAccount(
   usuarioInput: string,
   claveInput: string
@@ -388,13 +395,18 @@ export async function authenticateClassroomAccount(
     await ensureClassroomInitialized();
     const status = await getServerStatusConfig();
     const allAccounts = await db.select().from(classroomAccounts).orderBy(asc(classroomAccounts.id));
+    const lowerInput = usuarioInput.trim().toLowerCase();
     const targetCompact = compactNorm(usuarioInput);
 
-    const matched = allAccounts.find(
+    let matched = allAccounts.find(
       (acc) =>
-        acc.usuario.trim().toLowerCase() === usuarioInput.trim().toLowerCase() ||
+        acc.usuario.trim().toLowerCase() === lowerInput ||
         compactNorm(acc.usuario) === targetCompact
     );
+
+    if (!matched && PROFESSOR_LOGIN_ALIASES.has(lowerInput)) {
+      matched = allAccounts.find((acc) => acc.rol === 'profesor');
+    }
 
     if (!matched) {
       return { ok: false, error: 'Usuario o grupo no registrado en el aula.' };
@@ -468,12 +480,16 @@ export async function updateClassroomAccountPassword(
   try {
     await ensureClassroomInitialized();
     const allAccounts = await db.select().from(classroomAccounts);
+    const lowerTarget = usuarioObjetivo.trim().toLowerCase();
     const targetCompact = compactNorm(usuarioObjetivo);
-    const matched = allAccounts.find(
+    let matched = allAccounts.find(
       (acc) =>
-        acc.usuario.trim().toLowerCase() === usuarioObjetivo.trim().toLowerCase() ||
+        acc.usuario.trim().toLowerCase() === lowerTarget ||
         compactNorm(acc.usuario) === targetCompact
     );
+    if (!matched && PROFESSOR_LOGIN_ALIASES.has(lowerTarget)) {
+      matched = allAccounts.find((acc) => acc.rol === 'profesor');
+    }
 
     if (!matched) {
       return { ok: false, error: `No se encontró la cuenta "${usuarioObjetivo}".` };

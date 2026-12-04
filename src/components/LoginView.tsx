@@ -227,8 +227,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       onLoginSuccess(session);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'No se pudo verificar tu cuenta de Google.';
-      registerFailure(msg);
+        err instanceof Error
+          ? err.message
+          : 'No se pudo verificar tu cuenta de Google. Usa tu usuario del aula abajo.';
+      setError(msg);
     } finally {
       setGoogleLoading(false);
     }
@@ -904,7 +906,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         autoComplete="username"
                         value={usuarioProf}
                         onChange={(e) => setUsuarioProf(e.target.value)}
-                        placeholder="Usuario"
+                        placeholder="Ej. enrique o profesor"
                         className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
                       />
                     </div>
