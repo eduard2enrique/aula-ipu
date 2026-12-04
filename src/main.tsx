@@ -6,14 +6,42 @@ import { AuthProvider } from './context/AuthContext.tsx';
 import { repairCachesAndReload } from './utils/appUpdater.ts';
 import './index.css';
 
-if ('serviceWorker' in navigator) {
-  let hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (window.__AULA_MANUAL_RELOAD__) return;
-    if (hadController) {
-      window.location.reload();
-    }
-    hadController = true;
+if (import.meta.env.PROD) {
+  if ('serviceWorker' in navigator) {
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (window.__AULA_MANUAL_RELOAD__) return;
+      if (hadController) {
+        window.location.reload();
+      }
+      hadController = true;
+    });
+  }
+
+  const updateSW = registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      if (registration.waiting && !window.__AULA_MANUAL_RELOAD__) {
+        void updateSW(true);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+          void registration.update().catch(() => {});
+        }
+      });
+    },
+    onNeedRefresh() {
+      if (!window.__AULA_MANUAL_RELOAD__) {
+        void updateSW(true);
+      }
+    },
+  });
+} else if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((r) => {
+      void r.unregister().catch(() => {});
+    });
   });
 }
 
@@ -27,26 +55,6 @@ window.addEventListener('vite:preloadError', () => {
   } catch {
     window.location.reload();
   }
-});
-
-const updateSW = registerSW({
-  immediate: true,
-  onRegisteredSW(_swUrl, registration) {
-    if (!registration) return;
-    if (registration.waiting && !window.__AULA_MANUAL_RELOAD__) {
-      void updateSW(true);
-    }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-        void registration.update().catch(() => {});
-      }
-    });
-  },
-  onNeedRefresh() {
-    if (!window.__AULA_MANUAL_RELOAD__) {
-      void updateSW(true);
-    }
-  },
 });
 
 createRoot(document.getElementById('root')!).render(

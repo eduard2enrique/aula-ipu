@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Shield,
   ShieldAlert,
@@ -84,6 +84,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [integrantes, setIntegrantes] = useState('');
   const [usuarioProf, setUsuarioProf] = useState('');
   const [clave, setClave] = useState('');
+  const usuarioProfRef = useRef<HTMLInputElement | null>(null);
+  const claveProfRef = useRef<HTMLInputElement | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -242,15 +244,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setError(null);
 
     if (mode === 'profesor') {
-      const loginUser = usuarioProf.trim();
-      if (!loginUser || !clave.trim()) {
+      const loginUser = (usuarioProf || usuarioProfRef.current?.value || '').trim();
+      const loginClave = (clave || claveProfRef.current?.value || '').trim();
+      if (!loginUser || !loginClave) {
         setError('Escribe tu usuario y contraseña.');
         return;
       }
       setLoading(true);
       try {
-        const session = await loginWithSheets(loginUser, clave);
-        await setLocalProfessorPassword(clave);
+        const session = await loginWithSheets(loginUser, loginClave);
+        await setLocalProfessorPassword(loginClave);
         setFailedAttempts(0);
         onLoginSuccess(session);
       } catch (err) {
@@ -265,7 +268,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           normalized.includes('aborted') ||
           normalized.includes('temporalmente');
 
-        if (serverUnreachable && (await verifyLocalProfessorPassword(clave))) {
+        if (serverUnreachable && (await verifyLocalProfessorPassword(loginClave))) {
           setFailedAttempts(0);
           onLoginSuccess({
             id: 1,
@@ -885,6 +888,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       )}
                     </button>
 
+                    <p className="text-[11px] leading-relaxed text-[#6A737B]">
+                      Si la ventana emergente de Google no abre (sin VPN o dentro de vista previa), entra directo abajo sin VPN con usuario{' '}
+                      <strong className="text-[#1D2125]">enrique</strong> o{' '}
+                      <strong className="text-[#1D2125]">profesor</strong>.
+                    </p>
+
                     <div className="relative flex items-center py-1">
                       <div className="flex-grow border-t border-[#DEE2E6]" />
                       <span className="mx-3 shrink-0 text-[11px] font-medium text-[#6A737B]">
@@ -901,6 +910,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         Usuario
                       </label>
                       <input
+                        ref={usuarioProfRef}
                         id="login-usuario"
                         type="text"
                         autoComplete="username"
@@ -919,6 +929,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                         Contraseña
                       </label>
                       <input
+                        ref={claveProfRef}
                         id="login-clave-prof"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"

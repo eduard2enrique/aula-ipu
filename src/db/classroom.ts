@@ -370,7 +370,12 @@ export async function isProfessorUsingDefaultPassword(): Promise<boolean> {
 const PROFESSOR_LOGIN_ALIASES = new Set([
   'enrique',
   'profesor',
+  'prof',
+  'docente',
+  'admin',
   'eduardo',
+  'eduardosaname',
+  'eduardoenriquesanameduran',
   'eduardoenriquesanameduran@gmail.com',
 ]);
 
@@ -404,7 +409,10 @@ export async function authenticateClassroomAccount(
         compactNorm(acc.usuario) === targetCompact
     );
 
-    if (!matched && PROFESSOR_LOGIN_ALIASES.has(lowerInput)) {
+    if (
+      !matched &&
+      (PROFESSOR_LOGIN_ALIASES.has(lowerInput) || PROFESSOR_LOGIN_ALIASES.has(targetCompact))
+    ) {
       matched = allAccounts.find((acc) => acc.rol === 'profesor');
     }
 
@@ -487,7 +495,10 @@ export async function updateClassroomAccountPassword(
         acc.usuario.trim().toLowerCase() === lowerTarget ||
         compactNorm(acc.usuario) === targetCompact
     );
-    if (!matched && PROFESSOR_LOGIN_ALIASES.has(lowerTarget)) {
+    if (
+      !matched &&
+      (PROFESSOR_LOGIN_ALIASES.has(lowerTarget) || PROFESSOR_LOGIN_ALIASES.has(targetCompact))
+    ) {
       matched = allAccounts.find((acc) => acc.rol === 'profesor');
     }
 
