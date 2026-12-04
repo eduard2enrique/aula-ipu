@@ -1,7 +1,7 @@
 import {
-  DEFAULT_APPS_SCRIPT_URL,
   FINAL_PROJECT_CLAVE_BASE,
   GROUP_DEFAULT_PASSWORDS,
+  PROFESSOR_NAME,
   teamRostersMatch,
 } from '../data/cybersecurityCourse';
 import type {
@@ -21,7 +21,6 @@ import type {
   UserSession,
 } from '../types/moodle';
 
-const SCRIPT_URL_KEY = 'aula_ipu_apps_script_url';
 const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
 const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
 const GROUP_PASS_HASHES_KEY = 'aula_ipu_group_pass_hashes_v1';
@@ -31,6 +30,17 @@ const SERVER_EPOCH_KEY = 'aula_ipu_server_epoch_v1';
 const TEAM_LOCKS_KEY = 'aula_ipu_team_locks_v1';
 const TEAM_PENALTIES_KEY = 'aula_ipu_team_penalties_v1';
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
+
+// Token kept strictly in memory (never written to localStorage). Reloads rely on HttpOnly aula_session cookie.
+let inMemorySessionToken: string | null = null;
+
+export function setSessionTokenInMemory(token: string | null | undefined): void {
+  inMemorySessionToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getSessionTokenInMemory(): string | null {
+  return inMemorySessionToken;
+}
 
 export function getLocalTeacherButtonVisible(): boolean {
   try {
@@ -158,7 +168,6 @@ export function verifyOrLockLocalTeamRoster(params: {
     };
   }
 
-  // Also prevent the same Jefe from hijacking another team number in the same group
   const norm = (s: string) =>
     s
       .trim()
@@ -273,7 +282,6 @@ async function sha256Hex(value: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic digest if WebCrypto subtle is unavailable in non-secure context
   let h1 = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     h1 ^= input.charCodeAt(i);
@@ -347,7 +355,9 @@ export async function verifyLocalGroupPassword(
 
 export function isSafeHttpUrl(rawUrl: string): boolean {
   try {
-    const parsed = new URL(rawUrl.trim());
+    const trimmed = rawUrl.trim();
+    if (trimmed.startsWith('/api/')) return true;
+    const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
@@ -365,7 +375,7 @@ export function isSafePdfReference(rawUrl: string): boolean {
 export async function validateAndReadPdfFile(
   file: File
 ): Promise<{ dataUrl: string; sizeLabel: string }> {
-  const maxBytes = 2 * 1024 * 1024; // 2 MB para almacenamiento seguro en móvil
+  const maxBytes = 2 * 1024 * 1024;
   const isPdfExt = file.name.toLowerCase().endsWith('.pdf');
   const isPdfMime = file.type === 'application/pdf' || file.type === '';
 
@@ -377,7 +387,7 @@ export async function validateAndReadPdfFile(
   }
   if (file.size === 0 || file.size > maxBytes) {
     throw new Error(
-      'El PDF supera el límite de 2 MB para envío local. Para libros pesados, usa un enlace HTTPS de Google Drive.'
+      'El PDF supera el límite de 2 MB para envío local. Para libros pesados, usa un enlace HTTPS.'
     );
   }
 
@@ -406,166 +416,68 @@ export async function validateAndReadPdfFile(
   return { dataUrl, sizeLabel };
 }
 
+// Legacy exports kept as no-ops for backwards compatibility
 export function getAppsScriptUrl(): string {
-  try {
-    const saved = localStorage.getItem(SCRIPT_URL_KEY);
-    if (saved && isSafeHttpUrl(saved)) {
-      return saved;
-    }
-    return DEFAULT_APPS_SCRIPT_URL;
-  } catch {
-    return DEFAULT_APPS_SCRIPT_URL;
-  }
+  return '/api';
+}
+export function setAppsScriptUrl(_url: string): void {
+  // Handled natively via same-origin /api endpoints
 }
 
-export function setAppsScriptUrl(url: string): void {
-  try {
-    const trimmed = url.trim();
-    if (trimmed && isSafeHttpUrl(trimmed)) {
-      localStorage.setItem(SCRIPT_URL_KEY, trimmed);
-    } else if (!trimmed) {
-      localStorage.removeItem(SCRIPT_URL_KEY);
-    }
-  } catch {
-    // Ignore storage errors
-  }
+interface ApiFetchOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  tokenOverride?: string;
+  timeoutMs?: number;
 }
 
-async function callAppsScript<T>(
-  params: Record<string, string | number | undefined>,
-  timeoutMs = 11000
-): Promise<T> {
-  const baseUrl = getAppsScriptUrl();
-  const query = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null) {
-      query.set(k, String(v));
-    }
-  });
-  query.set('_t', String(Date.now()));
-
+async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 15000);
+
+  const authToken = options.tokenOverride || inMemorySessionToken;
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
 
   try {
-    const res = await fetch(`${baseUrl}?${query.toString()}`, {
-      method: 'GET',
-      redirect: 'follow',
+    const res = await fetch(url, {
+      method: options.method || 'GET',
+      credentials: 'same-origin',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const rawText = await res.text();
+
+    const text = await res.text();
+    let parsed: T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
     try {
-      return JSON.parse(rawText) as T;
+      parsed = JSON.parse(text) as T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
     } catch {
-      const refErr = rawText.match(/((?:ReferenceError|SyntaxError|TypeError|Error):[^<\n]{3,140})/i);
-      if (refErr) {
-        throw new Error(`Error en Código.gs de Apps Script: ${refErr[1].trim()}`);
-      }
-      throw new Error(
-        'Google Apps Script devolvió HTML en lugar de JSON. Verifica Code.gs e implementa una Nueva versión.'
-      );
-    }
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-async function callAppsScriptPost<T>(payload: Record<string, unknown>, timeoutMs = 25000): Promise<T> {
-  const baseUrl = getAppsScriptUrl();
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const res = await fetch(baseUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const rawText = await res.text();
-    try {
-      return JSON.parse(rawText) as T;
-    } catch {
-      const refErr = rawText.match(/((?:ReferenceError|SyntaxError|TypeError|Error):[^<\n]{3,140})/i);
-      if (refErr) {
-        throw new Error(`Error en Código.gs de Apps Script: ${refErr[1].trim()}`);
-      }
-      throw new Error(
-        'Google Apps Script devolvió una página HTML en lugar de JSON. Revisa Código.gs e implementa una Nueva versión.'
-      );
-    }
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-async function callAppsScriptPostWithProgress<T>(
-  payload: Record<string, unknown>,
-  onProgress?: (pct: number, stage: string) => void,
-  timeoutMs = 90000
-): Promise<T> {
-  const baseUrl = getAppsScriptUrl();
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  let currentPct = 12;
-  onProgress?.(currentPct, 'Preparando envío cifrado por HTTPS...');
-
-  const progressTimer = window.setInterval(() => {
-    if (currentPct < 45) {
-      currentPct = Math.min(45, currentPct + 7);
-      onProgress?.(currentPct, 'Subiendo archivo de forma segura...');
-    } else if (currentPct < 82) {
-      currentPct = Math.min(82, currentPct + 4);
-      onProgress?.(currentPct, 'Guardando en tu carpeta privada de Google Drive...');
-    } else if (currentPct < 94) {
-      currentPct = Math.min(94, currentPct + 1);
-      onProgress?.(currentPct, 'Registrando entrega en Google Sheets...');
-    }
-  }, 550);
-
-  try {
-    const res = await fetch(baseUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
       throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
     }
 
-    const text = await res.text();
-    let data: T;
-    try {
-      data = JSON.parse(text) as T;
-    } catch {
-      throw new Error(
-        'El servidor no devolvió una respuesta JSON válida. Verifica que el script de Apps Script esté actualizado e implementado.'
+    if (parsed.servidorCerrado) {
+      setLocalServerClosedFlag(true);
+      throw new ServerClosedError(
+        parsed.error ||
+          'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
       );
     }
 
-    onProgress?.(100, '¡Entrega verificada y guardada!');
-    return data;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(
-        'La subida tardó demasiado en responder. Si el archivo pesa mucho, comprímelo un poco e inténtalo nuevamente.'
-      );
+    if (!res.ok) {
+      return parsed;
     }
-    throw err;
+
+    return parsed;
   } finally {
     window.clearTimeout(timer);
-    window.clearInterval(progressTimer);
   }
 }
 
@@ -592,10 +504,12 @@ export interface LoginResponse {
 }
 
 export async function loginWithSheets(usuario: string, clave: string): Promise<UserSession> {
-  const res = await callAppsScript<LoginResponse>({
-    accion: 'login',
-    usuario: usuario.trim(),
-    clave: clave.trim(),
+  const res = await apiFetch<LoginResponse>('/api/classroom/login', {
+    method: 'POST',
+    body: {
+      usuario: usuario.trim(),
+      clave: clave.trim(),
+    },
   });
 
   if (res.servidorCerrado) {
@@ -607,9 +521,10 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
   }
 
   if (!res.ok || !res.usuario) {
-    throw new Error(res.error || 'No se pudo iniciar sesión en Google Sheets');
+    throw new Error(res.error || 'No se pudo iniciar sesión en el Aula Virtual.');
   }
 
+  setSessionTokenInMemory(res.token);
   if (res.usuario.rol === 'estudiante') {
     setLocalServerClosedFlag(false);
   }
@@ -628,14 +543,68 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
     usuario: resolvedUsuario,
     rol: res.usuario.rol,
     grupo: res.usuario.rol === 'estudiante' ? resolvedUsuario : undefined,
-    token: res.token,
     serverEpoch: res.serverEpoch,
     fechaLimite: res.fechaLimite || undefined,
     source: 'sheets',
-    authNote: res.token
-      ? undefined
-      : 'El servidor respondió con una versión anterior de Code.gs sin token de sesión. Actualiza Code.gs v2.8 e implementa una nueva versión.',
   };
+}
+
+export async function authenticateProfessorWithGoogle(
+  firebaseIdToken: string
+): Promise<UserSession> {
+  const res = await apiFetch<LoginResponse>('/api/auth/google-session', {
+    method: 'POST',
+    tokenOverride: firebaseIdToken,
+    body: {},
+  });
+
+  if (!res.ok || !res.usuario) {
+    throw new Error(
+      res.error || 'No se pudo validar tu cuenta de Google en el Aula Virtual.'
+    );
+  }
+
+  setSessionTokenInMemory(res.token);
+  if (res.serverEpoch) {
+    setLocalServerEpoch(res.serverEpoch);
+  }
+
+  return {
+    id: res.usuario.id,
+    nombre: res.usuario.nombre || PROFESSOR_NAME,
+    usuario: res.usuario.usuario || 'enrique',
+    rol: 'profesor',
+    serverEpoch: res.serverEpoch,
+    fechaLimite: res.fechaLimite || undefined,
+    source: 'sheets',
+  };
+}
+
+export async function restoreSessionFromServer(): Promise<{
+  ok: boolean;
+  serverEpoch?: string;
+  fechaLimite?: string;
+  usuario?: {
+    id: string;
+    usuario: string;
+    nombre: string;
+    rol: UserRole;
+  };
+}> {
+  try {
+    return await apiFetch('/api/auth/me', { method: 'GET', timeoutMs: 8000 });
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function logoutFromClassroom(): Promise<void> {
+  setSessionTokenInMemory(null);
+  try {
+    await apiFetch('/api/classroom/logout', { method: 'POST', body: {} });
+  } catch {
+    // Ignore offline errors during logout
+  }
 }
 
 export async function authenticateStudentGroupWithSheets(
@@ -644,7 +613,6 @@ export async function authenticateStudentGroupWithSheets(
   nombreEstudiante?: string
 ): Promise<UserSession> {
   if (getLocalServerClosedFlag()) {
-    // Still probe server once in case professor reconnected, otherwise fail fast
     const status = await fetchServerStatus();
     if (status.ok && status.servidorActivo === false) {
       throw new ServerClosedError(
@@ -658,29 +626,15 @@ export async function authenticateStudentGroupWithSheets(
     }
   }
 
-  let lastErr: unknown = null;
-  const candidates = [grupo.trim(), grupo.replace(/\s+/g, '')];
-  for (const candidate of candidates) {
-    try {
-      const session = await loginWithSheets(candidate, clave);
-      return {
-        ...session,
-        nombre:
-          nombreEstudiante && nombreEstudiante.trim()
-            ? `${nombreEstudiante.trim()} (${grupo})`
-            : session.nombre,
-        grupo,
-      };
-    } catch (err) {
-      if (err instanceof ServerClosedError) {
-        throw err;
-      }
-      lastErr = err;
-    }
-  }
-  throw lastErr instanceof Error
-    ? lastErr
-    : new Error('No se pudo verificar el grupo en Google Sheets.');
+  const session = await loginWithSheets(grupo.trim(), clave);
+  return {
+    ...session,
+    nombre:
+      nombreEstudiante && nombreEstudiante.trim()
+        ? `${nombreEstudiante.trim()} (${grupo})`
+        : session.nombre,
+    grupo,
+  };
 }
 
 export interface GetCursosResponse {
@@ -695,15 +649,10 @@ export interface GetCursosResponse {
 }
 
 export async function fetchCoursesFromSheets(
-  usuarioId: string | number,
-  rol: UserRole
+  _usuarioId: string | number,
+  _rol: UserRole
 ): Promise<Course[]> {
-  const res = await callAppsScript<GetCursosResponse>({
-    accion: 'getCursos',
-    usuarioId,
-    rol,
-  });
-
+  const res = await apiFetch<GetCursosResponse>('/api/courses', { method: 'GET' });
   if (!res.ok || !res.cursos) {
     throw new Error(res.error || 'No se pudieron obtener los cursos');
   }
@@ -711,11 +660,11 @@ export async function fetchCoursesFromSheets(
   return res.cursos.map((c) => ({
     id: c.id,
     titulo: c.titulo,
-    descripcion: c.descripcion || 'Curso sincronizado desde Google Sheets.',
-    profesor: 'Prof. Eduardo Sanamé Durán',
+    descripcion: c.descripcion || 'Curso sincronizado en la nube del Aula Virtual.',
+    profesor: PROFESSOR_NAME,
     profesor_id: c.profesor_id,
     codigo: `IPU-${c.id}`,
-    categoria: 'Google Sheets · Aula Virtual',
+    categoria: 'Aula Virtual · Curso Activo',
     origen: 'sheets',
     clases: [],
     tareas: [],
@@ -730,25 +679,172 @@ export async function createCourseInSheets(params: {
   rol: UserRole;
   token?: string;
 }): Promise<{ ok: boolean; id?: string | number; error?: string }> {
-  return callAppsScript({
-    accion: 'crearCurso',
-    titulo: params.titulo,
-    descripcion: params.descripcion,
-    usuarioId: params.usuarioId,
-    rol: params.rol,
-    token: params.token,
+  return apiFetch('/api/courses', {
+    method: 'POST',
+    tokenOverride: params.token,
+    body: {
+      titulo: params.titulo,
+      descripcion: params.descripcion,
+    },
   });
 }
 
 export async function tryExtendedAction(
   params: Record<string, string | number | undefined>
 ): Promise<{ synced: boolean; unsupportedAction?: boolean; data?: Record<string, unknown> }> {
+  const accion = String(params.accion || '');
+  const token = typeof params.token === 'string' ? params.token : undefined;
+
   try {
-    const res = await callAppsScript<{ ok: boolean; error?: string; [k: string]: unknown }>(params);
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { synced: false, unsupportedAction: true };
+    if (accion === 'getEntregas') {
+      const q = new URLSearchParams();
+      if (params.cursoId) q.set('cursoId', String(params.cursoId));
+      if (params.estudianteNombre) q.set('estudianteNombre', String(params.estudianteNombre));
+      const data = await apiFetch<Record<string, unknown>>(`/api/submissions?${q.toString()}`, {
+        method: 'GET',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
     }
-    return { synced: res.ok, data: res };
+
+    if (accion === 'entregarTarea') {
+      const data = await apiFetch<Record<string, unknown>>('/api/submissions', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          cursoId: params.cursoId || 'ciberseguridad-ipu',
+          tareaId: params.tareaId,
+          estudianteNombre: params.estudianteNombre,
+          grupo: params.grupo,
+          texto: params.texto,
+          puntosAuto: params.puntosAuto,
+          retroAuto: params.retroAuto,
+        },
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'calificarEntrega') {
+      const data = await apiFetch<Record<string, unknown>>(
+        `/api/submissions/${encodeURIComponent(String(params.entregaId || ''))}/grade`,
+        {
+          method: 'PATCH',
+          tokenOverride: token,
+          body: {
+            puntos: params.puntos,
+            retroalimentacion: params.retroalimentacion,
+          },
+        }
+      );
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'getCursoDetalle') {
+      const cid = encodeURIComponent(String(params.cursoId || 'ciberseguridad-ipu'));
+      const data = await apiFetch<Record<string, unknown>>(`/api/courses/${cid}/details`, {
+        method: 'GET',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'publicarForo') {
+      const data = await apiFetch<Record<string, unknown>>('/api/forum', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          cursoId: params.cursoId || 'ciberseguridad-ipu',
+          autor: params.autor,
+          mensaje: params.mensaje,
+        },
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'eliminarForo') {
+      const pid = encodeURIComponent(String(params.postId || ''));
+      const data = await apiFetch<Record<string, unknown>>(`/api/forum/${pid}`, {
+        method: 'DELETE',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'crearMaterial') {
+      const data = await apiFetch<Record<string, unknown>>('/api/materials', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          cursoId: params.cursoId || 'ciberseguridad-ipu',
+          titulo: params.titulo,
+          tipo: params.tipo,
+          contenido: params.contenido,
+        },
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'crearTarea') {
+      const data = await apiFetch<Record<string, unknown>>('/api/tasks', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          cursoId: params.cursoId || 'ciberseguridad-ipu',
+          titulo: params.titulo,
+          instrucciones: params.instrucciones,
+          fechaEntrega: params.fechaEntrega,
+          puntos: params.puntos,
+        },
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'cambiarClave') {
+      const data = await apiFetch<Record<string, unknown>>('/api/users/password', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          usuarioObjetivo: params.usuarioObjetivo || 'enrique',
+          nuevaClave: params.nuevaClave,
+        },
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'getServidorEstado') {
+      const data = await apiFetch<Record<string, unknown>>('/api/server/status', {
+        method: 'GET',
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'getUsuarios') {
+      const data = await apiFetch<Record<string, unknown>>('/api/users', {
+        method: 'GET',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'getEquiposRegistro') {
+      const data = await apiFetch<Record<string, unknown>>('/api/teams', {
+        method: 'GET',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'getProyectosFinales') {
+      const q = new URLSearchParams();
+      if (params.grupo) q.set('grupo', String(params.grupo));
+      const data = await apiFetch<Record<string, unknown>>(`/api/projects?${q.toString()}`, {
+        method: 'GET',
+        tokenOverride: token,
+      });
+      return { synced: Boolean(data.ok), data };
+    }
+
+    return { synced: false, unsupportedAction: true };
   } catch {
     return { synced: false };
   }
@@ -877,7 +973,7 @@ export async function fetchCourseDetailsFromSheets(
           descripcion: parsed?.descripcion || 'Material de estudio en PDF compartido por el profesor.',
           url,
           origen: 'enlace',
-          fecha: parsed?.fecha || 'Google Sheets',
+          fecha: parsed?.fecha || 'Aula Virtual',
         });
       }
     } else if (tipo === 'quiz') {
@@ -904,7 +1000,7 @@ export async function fetchCourseDetailsFromSheets(
         id: `remote-clase-${m.id}`,
         numero: 10 + index,
         titulo: m.titulo || `Clase adicional ${index + 1}`,
-        resumen: 'Clase publicada por el profesor desde Google Sheets.',
+        resumen: 'Clase publicada por el profesor en el Aula Virtual.',
         duracion: '25 min',
         contenido: [
           {
@@ -943,17 +1039,21 @@ export interface ValidatedProjectFile {
 }
 
 export async function validateFinalProjectFile(file: File): Promise<ValidatedProjectFile> {
-  const maxBytes = 5 * 1024 * 1024; // 5 MB
+  const maxBytes = 5 * 1024 * 1024;
   const lower = file.name.toLowerCase();
   const isPdf = lower.endsWith('.pdf');
   const isOpenXml = lower.endsWith('.docx') || lower.endsWith('.pptx');
   const isLegacyOffice = lower.endsWith('.doc') || lower.endsWith('.ppt');
 
   if (!isPdf && !isOpenXml && !isLegacyOffice) {
-    throw new Error('Formato no permitido. Sube un archivo Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx).');
+    throw new Error(
+      'Formato no permitido. Sube un archivo Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx).'
+    );
   }
   if (file.size === 0 || file.size > maxBytes) {
-    throw new Error('El archivo supera el límite de 5 MB. Comprime un poco las imágenes si es necesario.');
+    throw new Error(
+      'El archivo supera el límite de 5 MB. Comprime un poco las imágenes si es necesario.'
+    );
   }
 
   const headerSlice = await file.slice(0, 5).arrayBuffer();
@@ -1025,24 +1125,58 @@ export async function uploadFinalProjectToDrive(
   },
   onProgress?: (pct: number, stage: string) => void
 ): Promise<{ ok: boolean; id?: string; archivo_url?: string; fecha?: string; error?: string }> {
-  return callAppsScriptPostWithProgress(
-    {
-      accion: 'subirProyectoFinal',
-      token: params.token,
-      cursoId: params.cursoId,
-      grupo: params.grupo,
-      equipo: params.equipo,
-      integrantes: params.integrantes,
-      subidoPor: params.subidoPor,
-      comentario: params.comentario,
-      archivoNombre: params.archivoNombre,
-      archivoTipo: params.archivoTipo,
-      archivoTamano: params.archivoTamano,
-      archivoBase64: params.archivoBase64,
-      evidenciaMoodle: JSON.stringify(params.evidenciaMoodle),
-    },
-    onProgress
-  );
+  let currentPct = 15;
+  onProgress?.(currentPct, 'Preparando envío cifrado por HTTPS...');
+
+  const progressTimer = window.setInterval(() => {
+    if (currentPct < 55) {
+      currentPct = Math.min(55, currentPct + 10);
+      onProgress?.(currentPct, 'Subiendo archivo al servidor del aula...');
+    } else if (currentPct < 90) {
+      currentPct = Math.min(90, currentPct + 7);
+      onProgress?.(currentPct, 'Guardando en el buzón privado del profesor...');
+    }
+  }, 450);
+
+  try {
+    const res = await apiFetch<{
+      ok: boolean;
+      id?: string;
+      archivo_url?: string;
+      fecha?: string;
+      error?: string;
+    }>('/api/projects', {
+      method: 'POST',
+      tokenOverride: params.token,
+      timeoutMs: 90000,
+      body: {
+        cursoId: params.cursoId,
+        grupo: params.grupo,
+        equipo: params.equipo,
+        integrantes: params.integrantes,
+        subidoPor: params.subidoPor,
+        comentario: params.comentario,
+        archivoNombre: params.archivoNombre,
+        archivoTipo: params.archivoTipo,
+        archivoTamano: params.archivoTamano,
+        archivoBase64: params.archivoBase64,
+        evidenciaMoodle: params.evidenciaMoodle,
+      },
+    });
+    if (res.ok) {
+      onProgress?.(100, '¡Entrega verificada y guardada!');
+    }
+    return res;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'La subida tardó demasiado en responder. Si el archivo pesa mucho, comprímelo un poco e inténtalo nuevamente.'
+      );
+    }
+    throw err;
+  } finally {
+    window.clearInterval(progressTimer);
+  }
 }
 
 interface RemoteFinalProjectRow {
@@ -1126,16 +1260,8 @@ export async function fetchFinalProjectsFromSheets(
       : null;
 
     const safeFileUrl = isSafeHttpUrl(r.archivo_url) ? r.archivo_url : '';
-    const derivedDriveId =
-      r.archivo_id ||
-      (safeFileUrl.match(/\/d\/([^/]+)/)?.[1] ?? safeFileUrl.match(/[?&]id=([^&]+)/)?.[1] ?? '');
-
-    const previewCandidate =
-      r.archivo_preview_url ||
-      (derivedDriveId ? `https://drive.google.com/file/d/${derivedDriveId}/preview` : '');
-    const downloadCandidate =
-      r.archivo_download_url ||
-      (derivedDriveId ? `https://drive.google.com/uc?export=download&id=${derivedDriveId}` : '');
+    const previewCandidate = r.archivo_preview_url || '';
+    const downloadCandidate = r.archivo_download_url || '';
 
     return {
       id: String(r.id),
@@ -1145,7 +1271,7 @@ export async function fetchFinalProjectsFromSheets(
       integrantes: r.integrantes,
       subido_por: r.subido_por || undefined,
       comentario: r.comentario || undefined,
-      archivo_id: derivedDriveId || undefined,
+      archivo_id: r.archivo_id || String(r.id),
       archivo_nombre: r.archivo_nombre,
       archivo_url: safeFileUrl,
       archivo_preview_url: isSafeHttpUrl(previewCandidate) ? previewCandidate : undefined,
@@ -1183,15 +1309,15 @@ export async function gradeFinalProjectInSheets(params: {
   clave: ProjectRubricCriterion[];
   retroalimentacion: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  return callAppsScriptPost({
-    accion: 'calificarProyectoFinal',
-    rol: params.rol,
-    token: params.token,
-    proyectoId: params.proyectoId,
-    notaTeoria: params.notaTeoria,
-    notaPractica: params.notaPractica,
-    claveJson: JSON.stringify(params.clave),
-    retroalimentacion: params.retroalimentacion,
+  return apiFetch(`/api/projects/${encodeURIComponent(params.proyectoId)}/grade`, {
+    method: 'PATCH',
+    tokenOverride: params.token,
+    body: {
+      notaTeoria: params.notaTeoria,
+      notaPractica: params.notaPractica,
+      claveJson: JSON.stringify(params.clave),
+      retroalimentacion: params.retroalimentacion,
+    },
   });
 }
 
@@ -1203,14 +1329,15 @@ export async function saveUploadConfigInSheets(params: {
   maxPorGrupo: number;
   gruposCerrados: string[];
 }): Promise<{ ok: boolean; configSubidas?: UploadControlConfig; error?: string }> {
-  return callAppsScriptPost({
-    accion: 'configurarSubidas',
-    rol: params.rol,
-    token: params.token,
-    abierta: params.abierta,
-    fechaLimite: params.fechaLimite,
-    maxPorGrupo: params.maxPorGrupo,
-    gruposCerrados: JSON.stringify(params.gruposCerrados),
+  return apiFetch('/api/upload-config', {
+    method: 'PUT',
+    tokenOverride: params.token,
+    body: {
+      abierta: params.abierta,
+      fechaLimite: params.fechaLimite,
+      maxPorGrupo: params.maxPorGrupo,
+      gruposCerrados: params.gruposCerrados,
+    },
   });
 }
 
@@ -1227,36 +1354,20 @@ export async function fetchProjectFileFromDrive(params: {
   error?: string;
 }> {
   try {
-    const res = await callAppsScriptPost<{
-      ok: boolean;
-      archivoNombre?: string;
-      mimeType?: string;
-      archivoBase64?: string;
-      error?: string;
-    }>(
-      {
-        accion: 'leerProyectoDrive',
-        rol: params.rol,
-        token: params.token,
-        proyectoId: params.proyectoId,
-      },
-      45000
-    );
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
-    return res;
+    return await apiFetch(`/api/projects/${encodeURIComponent(params.proyectoId)}/base64`, {
+      method: 'GET',
+      tokenOverride: params.token,
+      timeoutMs: 45000,
+    });
   } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : '';
-    const isFailedFetch = rawMsg.toLowerCase().includes('failed to fetch');
     const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       ok: false,
       error: isAbort
-        ? 'Tiempo de espera agotado al descargar el archivo desde Drive. Descárgalo y usa el botón "Comparar local".'
-        : isFailedFetch
-        ? 'No se pudo leer desde Google Apps Script (cuando Código.gs tiene algún carácter suelto o falta publicar la Nueva versión v2.1, Google bloquea la respuesta). Revisa tu Código.gs en la pestaña Servidor o descarga el archivo y usa "Comparar local".'
-        : rawMsg || 'Error de red al leer el archivo en Drive.',
+        ? 'Tiempo de espera agotado al descargar el archivo. Descárgalo y usa el botón "Comparar local".'
+        : err instanceof Error
+        ? err.message
+        : 'Error de red al leer el archivo del proyecto.',
     };
   }
 }
@@ -1266,11 +1377,9 @@ export async function deleteFinalProjectInSheets(params: {
   token?: string;
   proyectoId: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  return callAppsScriptPost({
-    accion: 'eliminarProyectoFinal',
-    rol: params.rol,
-    token: params.token,
-    proyectoId: params.proyectoId,
+  return apiFetch(`/api/projects/${encodeURIComponent(params.proyectoId)}`, {
+    method: 'DELETE',
+    tokenOverride: params.token,
   });
 }
 
@@ -1278,10 +1387,9 @@ export async function clearAllFinalProjectsInSheets(params: {
   rol: UserRole;
   token?: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  return callAppsScriptPost({
-    accion: 'limpiarProyectosFinales',
-    rol: params.rol,
-    token: params.token,
+  return apiFetch('/api/projects', {
+    method: 'DELETE',
+    tokenOverride: params.token,
   });
 }
 
@@ -1295,9 +1403,6 @@ export async function fetchServerStatus(): Promise<{
   unsupportedAction?: boolean;
 }> {
   const res = await tryExtendedAction({ accion: 'getServidorEstado' });
-  if (res.unsupportedAction) {
-    return { ok: false, unsupportedAction: true };
-  }
   if (!res.synced || !res.data) {
     return { ok: false };
   }
@@ -1345,20 +1450,11 @@ export async function setTeacherButtonVisibleState(params: {
 }> {
   setLocalTeacherButtonVisible(params.visible);
   try {
-    const res = await callAppsScriptPost<{
-      ok: boolean;
-      botonProfesorVisible?: boolean;
-      error?: string;
-    }>({
-      accion: 'configurarBotonProfesor',
-      rol: params.rol,
-      token: params.token,
-      visible: params.visible,
+    return await apiFetch('/api/server/teacher-button', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: { visible: params.visible },
     });
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
-    return res;
   } catch (err) {
     return {
       ok: false,
@@ -1372,17 +1468,17 @@ export async function setServerActiveState(params: {
   token?: string;
   activo: boolean;
 }): Promise<{ ok: boolean; servidorActivo?: boolean; serverEpoch?: string; error?: string }> {
-  const res = await callAppsScriptPost<{
+  const res = await apiFetch<{
     ok: boolean;
     servidorActivo?: boolean;
     serverEpoch?: string;
     error?: string;
-  }>({
-    accion: 'configurarServidorEstado',
-    rol: params.rol,
-    token: params.token,
-    activo: params.activo,
+  }>('/api/server/state', {
+    method: 'POST',
+    tokenOverride: params.token,
+    body: { activo: params.activo },
   });
+
   if (res.ok) {
     setLocalServerClosedFlag(!params.activo);
     if (!params.activo) {
@@ -1414,12 +1510,8 @@ export async function fetchUsersFromSheets(token?: string): Promise<{
 }> {
   const res = await tryExtendedAction({
     accion: 'getUsuarios',
-    rol: 'profesor',
     token,
   });
-  if (res.unsupportedAction) {
-    return { ok: false, unsupportedAction: true };
-  }
   if (!res.synced || !res.data || !Array.isArray(res.data.usuarios)) {
     return {
       ok: false,
@@ -1439,17 +1531,14 @@ export async function changeUserPasswordInSheets(params: {
   nuevaClave: string;
 }): Promise<{ ok: boolean; error?: string; unsupportedAction?: boolean }> {
   try {
-    const res = await callAppsScriptPost<{ ok: boolean; error?: string }>({
-      accion: 'cambiarClaveUsuario',
-      rol: params.rol,
-      token: params.token,
-      usuarioObjetivo: params.usuarioObjetivo,
-      nuevaClave: params.nuevaClave,
+    return await apiFetch('/api/users/password', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {
+        usuarioObjetivo: params.usuarioObjetivo,
+        nuevaClave: params.nuevaClave,
+      },
     });
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
-    return res;
   } catch (err) {
     return {
       ok: false,
@@ -1481,17 +1570,16 @@ export async function registerTeamSessionInSheets(params: {
   integrantes: string;
 }): Promise<TeamRegistrationResult> {
   try {
-    const res = await callAppsScriptPost<TeamRegistrationResult>({
-      accion: 'registrarEquipoSesion',
-      token: params.token,
-      grupo: params.grupo,
-      equipo: params.equipo,
-      jefeEquipo: params.jefeEquipo,
-      integrantes: params.integrantes,
+    const res = await apiFetch<TeamRegistrationResult>('/api/teams/register', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {
+        grupo: params.grupo,
+        equipo: params.equipo,
+        jefeEquipo: params.jefeEquipo,
+        integrantes: params.integrantes,
+      },
     });
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
     if (res.ok && typeof res.penalizacionPts === 'number') {
       setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
     }
@@ -1504,10 +1592,11 @@ export async function registerTeamSessionInSheets(params: {
   }
 }
 
-export async function fetchTeamRegistryFromSheets(token?: string): Promise<TeamSessionRecord[] | null> {
+export async function fetchTeamRegistryFromSheets(
+  token?: string
+): Promise<TeamSessionRecord[] | null> {
   const res = await tryExtendedAction({
     accion: 'getEquiposRegistro',
-    rol: 'profesor',
     token,
   });
   if (!res.synced || !res.data || !Array.isArray(res.data.equipos)) {
@@ -1539,88 +1628,44 @@ export async function resetTeamProgressInSheets(params: {
   unsupportedAction?: boolean;
   error?: string;
 }> {
-  if (!params.token) {
+  try {
+    return await apiFetch('/api/teams/reset', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {
+        grupo: params.grupo,
+        equipo: params.equipo,
+        modo: params.modo,
+        recordIds: params.recordIds,
+      },
+    });
+  } catch (err) {
     return {
       ok: false,
-      error:
-        'Tu sesión docente actual no tiene token del servidor. Cierra sesión y vuelve a entrar como profesor para poder borrar registros en Google Sheets.',
+      error: err instanceof Error ? err.message : 'Error de red al reiniciar el equipo.',
     };
   }
-  const esJustificado = params.modo !== 'injustificado';
-  const toCsv = (ids?: string[], stripRemotePrefix = false) => {
-    if (!ids || ids.length === 0) return '';
-    return Array.from(
-      new Set(
-        ids
-          .map((x) => {
-            const trimmed = String(x || '').trim();
-            return stripRemotePrefix ? trimmed.replace(/^remote-/, '') : trimmed;
-          })
-          .filter(Boolean)
-      )
-    ).join(',');
-  };
-  const regCsv = toCsv(params.recordIds?.registryIds);
-  const subCsv = toCsv(params.recordIds?.submissionIds);
-  const forumCsv = toCsv(params.recordIds?.forumIds, true);
-  const projCsv = toCsv(params.recordIds?.projectIds);
+}
 
-  const payload: Record<string, string | number | undefined> = {
-    accion: 'reiniciarAvanceEquipo',
-    rol: params.rol,
-    token: params.token,
-    grupo: params.grupo,
-    equipo: params.equipo,
-    modo: params.modo,
-    justificado: esJustificado ? 'true' : 'false',
-    ...(regCsv ? { registryIds: regCsv } : {}),
-    ...(subCsv ? { submissionIds: subCsv } : {}),
-    ...(forumCsv ? { forumIds: forumCsv } : {}),
-    ...(projCsv ? { projectIds: projCsv } : {}),
-  };
-
-  const queryCheck = new URLSearchParams();
-  Object.entries(payload).forEach(([k, v]) => {
-    if (v !== undefined) queryCheck.set(k, String(v));
-  });
-  const usePostFallback = queryCheck.toString().length > 1400;
-
+export async function clearTeamPenaltyInSheets(params: {
+  rol: UserRole;
+  token?: string;
+  grupo: string;
+  equipo: string;
+}): Promise<{ ok: boolean; penalizacionPts?: number; error?: string }> {
   try {
-    type ResetResp = {
-      ok: boolean;
-      serverVersion?: string;
-      entregasEliminadas?: number;
-      modo?: TeamResetMode;
-      justificado?: boolean;
-      penalizacionPts?: number;
-      error?: string;
-    };
-    const res = usePostFallback
-      ? await callAppsScriptPost<ResetResp>(payload, 18000)
-      : await callAppsScript<ResetResp>(payload, 15000);
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
-    if (res.ok) {
-      resetLocalTeamLock(params.grupo, params.equipo);
-      if (params.modo === 'probando') {
-        setLocalTeamPenalty(params.grupo, params.equipo, 0);
-      } else if (typeof res.penalizacionPts === 'number') {
-        setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
-      } else if (params.modo === 'injustificado') {
-        addLocalTeamPenalty(params.grupo, params.equipo, 2);
-      }
-    }
-    return res;
+    return await apiFetch('/api/teams/clear-penalty', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {
+        grupo: params.grupo,
+        equipo: params.equipo,
+      },
+    });
   } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
     return {
       ok: false,
-      error: isAbort
-        ? 'El servidor tardó más de 15 s en responder. Actualiza Code.gs v2.8 (que es instantáneo) en script.google.com y publica una Nueva versión.'
-        : err instanceof Error
-        ? err.message
-        : 'Error de red al reiniciar/eliminar el registro del equipo.',
+      error: err instanceof Error ? err.message : 'Error de red al retirar penalización.',
     };
   }
 }
@@ -1635,80 +1680,25 @@ export async function clearAllRecordsInSheets(params: {
   unsupportedAction?: boolean;
   error?: string;
 }> {
-  if (!params.token) {
-    return {
-      ok: false,
-      error:
-        'Tu sesión docente actual no tiene token del servidor. Cierra sesión y vuelve a entrar como profesor para borrar todos los registros en Google Sheets.',
-    };
-  }
   try {
-    const res = await callAppsScript<{
+    const res = await apiFetch<{
       ok: boolean;
       serverVersion?: string;
       serverEpoch?: string;
       error?: string;
-    }>(
-      {
-        accion: 'limpiarTodosRegistros',
-        rol: params.rol,
-        token: params.token,
-      },
-      20000
-    );
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
-    }
-    if (res.ok) {
-      clearAllLocalTeamLocks();
-      if (res.serverEpoch) {
-        setLocalServerEpoch(res.serverEpoch);
-      }
-    }
-    return res;
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    return {
-      ok: false,
-      error: isAbort
-        ? 'El servidor tardó más de 20 s en responder. Actualiza Code.gs v2.8 en script.google.com y publica una Nueva versión.'
-        : err instanceof Error
-        ? err.message
-        : 'Error de red al borrar todos los registros.',
-    };
-  }
-}
-
-export async function clearTeamPenaltyInSheets(params: {
-  rol: UserRole;
-  token?: string;
-  grupo: string;
-  equipo: string;
-}): Promise<{ ok: boolean; penalizacionPts?: number; unsupportedAction?: boolean; error?: string }> {
-  setLocalTeamPenalty(params.grupo, params.equipo, 0);
-  try {
-    const res = await callAppsScript<{
-      ok: boolean;
-      penalizacionPts?: number;
-      error?: string;
-    }>(
-      {
-        accion: 'quitarPenalizacionEquipo',
-        rol: params.rol,
-        token: params.token,
-        grupo: params.grupo,
-        equipo: params.equipo,
-      },
-      12000
-    );
-    if (!res.ok && res.error === 'Accion no valida') {
-      return { ok: false, unsupportedAction: true, error: res.error };
+    }>('/api/records/clear-all', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {},
+    });
+    if (res.ok && res.serverEpoch) {
+      setLocalServerEpoch(res.serverEpoch);
     }
     return res;
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al retirar penalización.',
+      error: err instanceof Error ? err.message : 'Error de red al borrar todos los registros.',
     };
   }
 }

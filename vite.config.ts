@@ -130,8 +130,12 @@ export default defineConfig(() => {
             '**/version.json',
             '**/src/assets/**',
           ],
-          navigateFallbackDenylist: [/version\.json/],
+          navigateFallbackDenylist: [/version\.json/, /^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: /^\/api\/.*/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /\/version\.json(\?.*)?$/i,
               handler: 'NetworkOnly',

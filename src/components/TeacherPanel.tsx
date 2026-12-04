@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Copy,
   Check,
-  Database,
   FileText,
   ClipboardCheck,
   Loader2,
@@ -48,7 +47,6 @@ import {
   STUDENT_GROUPS,
   TASK_LMS_CRITERIA,
   TASK_REFERENCE_PATTERNS,
-  UPGRADED_APPS_SCRIPT_CODE,
 } from '../data/cybersecurityCourse';
 import {
   changeUserPasswordInSheets,
@@ -59,14 +57,12 @@ import {
   fetchProjectFileFromDrive,
   fetchServerStatus,
   fetchUsersFromSheets,
-  getAppsScriptUrl,
   getLocalTeacherButtonVisible,
   getLocalTeamPenalty,
   gradeFinalProjectInSheets,
   isSafeHttpUrl,
   isSafePdfReference,
   saveUploadConfigInSheets,
-  setAppsScriptUrl,
   setLocalGroupPassword,
   setLocalProfessorPassword,
   setServerActiveState,
@@ -519,15 +515,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   ]);
 
   // Server & password state
-  const [scriptUrl, setScriptUrl] = useState(getAppsScriptUrl());
-  const [copiedCode, setCopiedCode] = useState(false);
   const [newProfPass, setNewProfPass] = useState('');
   const [confirmProfPass, setConfirmProfPass] = useState('');
   const [showProfPasswords, setShowProfPasswords] = useState(false);
   const [savingPass, setSavingPass] = useState(false);
   const [serverActive, setServerActive] = useState<boolean | null>(null);
-  const [serverCodeVersion, setServerCodeVersion] = useState<string | null>(null);
-  const [serverStatusUnsupported, setServerStatusUnsupported] = useState(false);
   const [loadingServerState, setLoadingServerState] = useState(false);
   const [togglingServer, setTogglingServer] = useState(false);
   const [confirmDisconnectServer, setConfirmDisconnectServer] = useState(false);
@@ -542,7 +534,6 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   // User & group password management state
   const [remoteUsers, setRemoteUsers] = useState<RemoteUserAccount[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
-  const [usersUnsupported, setUsersUnsupported] = useState(false);
   const [targetUserLogin, setTargetUserLogin] = useState<string>(STUDENT_GROUPS[0]);
   const [newUserPass, setNewUserPass] = useState('');
   const [confirmUserPass, setConfirmUserPass] = useState('');
@@ -553,14 +544,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     setLoadingServerState(true);
     const res = await fetchServerStatus();
     setLoadingServerState(false);
-    if (res.unsupportedAction) {
-      setServerStatusUnsupported(true);
-      return;
-    }
     if (res.ok) {
-      setServerStatusUnsupported(false);
       setServerActive(res.servidorActivo !== false);
-      setServerCodeVersion(res.serverVersion || 'anterior');
       if (res.botonProfesorVisible !== undefined) {
         setTeacherBtnVisible(res.botonProfesorVisible);
       }
@@ -571,12 +556,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     setLoadingUsers(true);
     const res = await fetchUsersFromSheets(user.token);
     setLoadingUsers(false);
-    if (res.unsupportedAction) {
-      setUsersUnsupported(true);
-      return;
-    }
     if (res.ok && res.usuarios) {
-      setUsersUnsupported(false);
       setRemoteUsers(res.usuarios);
     }
   };
@@ -729,6 +709,27 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       return { grupo, equipo };
     };
 
+    const parseDateScore = (raw?: string): number => {
+      if (!raw) return Number.MAX_SAFE_INTEGER;
+      const trimmed = raw.trim();
+      const esMatch = trimmed.match(
+        /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+      );
+      if (esMatch) {
+        const day = Number(esMatch[1]);
+        const month = Number(esMatch[2]) - 1;
+        let year = Number(esMatch[3]);
+        if (year < 100) year += 2000;
+        const hour = Number(esMatch[4] || 0);
+        const min = Number(esMatch[5] || 0);
+        const sec = Number(esMatch[6] || 0);
+        const ms = new Date(year, month, day, hour, min, sec).getTime();
+        if (!Number.isNaN(ms)) return ms;
+      }
+      const parsed = Date.parse(trimmed);
+      return Number.isNaN(parsed) ? Number.MAX_SAFE_INTEGER : parsed;
+    };
+
     interface TeamEntry {
       key: string;
       grupo: string;
@@ -737,6 +738,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       integrantes?: string;
       totalIntegrantes?: number;
       fechaRegistro?: string;
+      firstActivityFecha?: string;
       fechaLimite?: string;
       ultimoAcceso?: string;
       reinicios?: number;
@@ -774,6 +776,16 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       }
       return cur;
     };
+    const trackActivityDate = (entry: TeamEntry, fecha?: string) => {
+      if (!fecha || !fecha.trim()) return;
+      if (!entry.firstActivityFecha) {
+        entry.firstActivityFecha = fecha.trim();
+        return;
+      }
+      if (parseDateScore(fecha) < parseDateScore(entry.firstActivityFecha)) {
+        entry.firstActivityFecha = fecha.trim();
+      }
+    };
 
     teamRegistry.forEach((tr) => {
       const { grupo, equipo } = parseGroupTeam(`${tr.grupo} · ${tr.equipo}`);
@@ -785,6 +797,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (tr.integrantes) entry.integrantes = tr.integrantes;
       if (tr.totalIntegrantes) entry.totalIntegrantes = tr.totalIntegrantes;
       if (tr.fechaRegistro) entry.fechaRegistro = tr.fechaRegistro;
+      trackActivityDate(entry, tr.fechaRegistro || tr.ultimoAcceso);
       if (tr.fechaLimite) entry.fechaLimite = tr.fechaLimite;
       if (tr.ultimoAcceso) entry.ultimoAcceso = tr.ultimoAcceso;
       if (tr.reinicios !== undefined) entry.reinicios = tr.reinicios;
@@ -802,6 +815,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
       const entry = ensureEntry(grupo, equipo);
       if (s.id) entry.submissionIds.add(String(s.id));
+      trackActivityDate(entry, s.fecha);
       const taskKey = String(s.tarea_id);
       if (!entry.tasksMap.has(taskKey)) {
         entry.tasksMap.set(taskKey, s);
@@ -819,6 +833,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
         const entry = ensureEntry(grupo, equipo);
         if (s.id) entry.submissionIds.add(String(s.id));
+        trackActivityDate(entry, s.fecha);
       });
 
     remoteQuizSubmissions.forEach((q) => {
@@ -826,6 +841,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (grupo === 'Sin grupo' && equipo === 'Sin equipo') return;
       const entry = ensureEntry(grupo, equipo);
       if (q.submissionId) entry.submissionIds.add(String(q.submissionId));
+      trackActivityDate(entry, q.attempt.fecha);
       entry.quizzesMap.set(q.lessonId, q);
       if (q.responsable && !entry.responsable) {
         entry.responsable = q.responsable;
@@ -846,6 +862,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       }
       const entry = ensureEntry(grupo, equipo);
       if (fp.id) entry.forumIds.add(String(fp.id));
+      trackActivityDate(entry, fp.fecha);
       entry.forumCount += 1;
     });
 
@@ -856,6 +873,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         equipo === 'Sin equipo' ? fp.equipo : equipo
       );
       if (fp.id) entry.projectIds.add(String(fp.id));
+      trackActivityDate(entry, fp.fecha);
       entry.project = fp;
       if (fp.subido_por && !entry.responsable) {
         entry.responsable = fp.subido_por;
@@ -935,8 +953,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           entry.totalIntegrantes ||
           extractMemberSet(entry.responsable || '', entry.integrantes || '').length;
 
+        const displayDate =
+          entry.fechaRegistro ||
+          entry.firstActivityFecha ||
+          entry.ultimoAcceso ||
+          '';
+        const dateTimestamp = parseDateScore(displayDate);
+
         return {
           ...entry,
+          displayDate,
+          dateTimestamp,
           registryIds: Array.from(entry.registryIds),
           submissionIds: Array.from(entry.submissionIds),
           forumIds: Array.from(entry.forumIds),
@@ -960,8 +987,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             entregasGroupFilter.replace(/\s+/g, '').toLowerCase()
       )
       .sort((a, b) => {
+        const groupRank = (g: string) => {
+          const idx = STUDENT_GROUPS.findIndex(
+            (sg) => sg.toLowerCase() === g.trim().toLowerCase()
+          );
+          if (idx >= 0) return idx;
+          return g === 'Sin grupo' ? 999 : 500;
+        };
+        const rA = groupRank(a.grupo);
+        const rB = groupRank(b.grupo);
+        if (rA !== rB) return rA - rB;
         const gCmp = a.grupo.localeCompare(b.grupo);
-        return gCmp !== 0 ? gCmp : a.equipo.localeCompare(b.equipo);
+        if (gCmp !== 0) return gCmp;
+        if (a.dateTimestamp !== b.dateTimestamp) {
+          return a.dateTimestamp - b.dateTimestamp;
+        }
+        return a.equipo.localeCompare(b.equipo, undefined, { numeric: true });
       });
   }, [
     teamRegistry,
@@ -973,6 +1014,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     entregasGroupFilter,
     localPenaltyVersion,
   ]);
+
+  const scoreboardByGroup = useMemo(() => {
+    const groups: Array<{ grupo: string; teams: typeof teamScoreboard }> = [];
+    const byGrupo = new Map<string, typeof teamScoreboard>();
+    teamScoreboard.forEach((team) => {
+      const list = byGrupo.get(team.grupo);
+      if (list) {
+        list.push(team);
+      } else {
+        const nextList = [team];
+        byGrupo.set(team.grupo, nextList);
+        groups.push({ grupo: team.grupo, teams: nextList });
+      }
+    });
+    return groups;
+  }, [teamScoreboard]);
 
   const gradingStats = useMemo(() => {
     const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
@@ -1109,9 +1166,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (!remote.ok || !remote.archivoBase64) {
         setPatternErrors((prev) => ({
           ...prev,
-          [proj.id]: remote.unsupportedAction
-            ? 'Para analizar archivos directo desde Google Drive, actualiza tu Code.gs v2.8 en la pestaña Seguridad y Servidor (o usa "Comparar local" en la ficha).'
-            : remote.error || 'No se pudo leer el archivo desde Google Drive.',
+          [proj.id]:
+            remote.error ||
+            'No se pudo leer el archivo del proyecto en el servidor (usa "Comparar local" en la ficha si estás sin señal).',
         }));
         return;
       }
@@ -1162,13 +1219,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       });
       if (res.ok) {
         setStatusMsg(
-          `Nota (${sumTotal}/100) y clave enviadas al equipo ${proj.equipo} (${proj.grupo}) en Google Sheets.`
+          `Nota (${sumTotal}/100) y clave guardadas en el servidor para ${proj.equipo} (${proj.grupo}).`
         );
       } else {
-        setErrorMsg(
-          res.error ||
-            'Guardado localmente. Actualiza Code.gs v2.8 en Apps Script para sincronizar la entrega.'
-        );
+        setErrorMsg(res.error || 'No se pudo sincronizar la calificación en este momento.');
       }
     } catch {
       setStatusMsg(`Calificación (${sumTotal}/100) guardada localmente para ${proj.equipo}.`);
@@ -1238,7 +1292,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       });
       setNewTitle('');
       setNewDesc('');
-      setStatusMsg('Sin conexión con Google Sheets: curso creado localmente.');
+      setStatusMsg('Sin conexión con el servidor: curso creado localmente.');
     } finally {
       setCreatingCourse(false);
     }
@@ -1257,13 +1311,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         token: user.token,
       });
       if (res.ok) {
-        setStatusMsg('El curso Ciberseguridad ya quedó registrado en tu Google Sheet.');
+        setStatusMsg('El curso Ciberseguridad ya quedó registrado en el servidor del aula.');
         await onSyncFromSheets();
       } else {
-        setErrorMsg(res.error || 'No se pudo registrar en Google Sheets.');
+        setErrorMsg(res.error || 'No se pudo registrar el curso en el servidor.');
       }
     } catch {
-      setErrorMsg('Error de conexión al intentar escribir en Google Sheets.');
+      setErrorMsg('Error de conexión al intentar registrar el curso.');
     } finally {
       setCreatingCourse(false);
     }
@@ -1293,7 +1347,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     setLessonBody('');
     setStatusMsg(
       sync.synced
-        ? 'Clase publicada en el curso y guardada en Google Sheets.'
+        ? 'Clase publicada en el curso y guardada en el servidor del aula.'
         : 'Clase añadida al temario local del curso.'
     );
   };
@@ -1379,12 +1433,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       });
       setStatusMsg(
         sync.synced
-          ? 'PDF publicado en el curso y sincronizado en Google Sheets para todos los grupos.'
+          ? 'PDF publicado en el curso y sincronizado en el servidor para todos los grupos.'
           : 'PDF añadido al curso en este dispositivo.'
       );
     } else {
       setStatusMsg(
-        'PDF cargado y disponible dentro del curso. Nota: para compartirlo por Google Sheets a todos los alumnos, súbelo a tu Google Drive y pega el enlace HTTPS.'
+        'PDF cargado y disponible dentro del curso. Para compartir un libro pesado a todos los grupos, también puedes usar la opción de enlace HTTPS.'
       );
     }
 
@@ -1432,7 +1486,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     setSavingTask(false);
     setStatusMsg(
       sync.synced
-        ? 'Tarea creada y guardada en Google Sheets.'
+        ? 'Tarea creada y guardada en el servidor del aula.'
         : 'Tarea añadida localmente al curso.'
     );
   };
@@ -1487,19 +1541,63 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     setSavingQuiz(false);
     setStatusMsg(
       sync.synced
-        ? 'Pregunta añadida a la evaluación y guardada en Google Sheets.'
+        ? 'Pregunta añadida a la evaluación y guardada en el servidor.'
         : 'Pregunta añadida al cuestionario de la clase.'
     );
   };
 
-  const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(UPGRADED_APPS_SCRIPT_CODE);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 2500);
-    } catch {
-      setErrorMsg('Selecciona y copia el código manualmente desde el cuadro inferior.');
-    }
+  const handleExportScoreboardCsv = () => {
+    clearFeedback();
+    const esc = (val: unknown) => {
+      const str = String(val ?? '').replace(/\r?\n/g, ' ');
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Grupo',
+      'Equipo',
+      'Jefe (#1)',
+      'Integrantes',
+      'Fecha de registro',
+      'Quizzes (/8)',
+      'Tareas (/8)',
+      'Foro (/4)',
+      'Penalización (pts)',
+      'Pregunta 4 (/20)',
+      'Proyecto Final (/100)',
+    ];
+    const rows: string[] = [headers.map(esc).join(',')];
+    scoreboardByGroup.forEach((gb) => {
+      gb.teams.forEach((team) => {
+        rows.push(
+          [
+            team.grupo,
+            team.equipo,
+            team.responsable || '',
+            team.integrantes || '',
+            team.displayDate || team.fechaRegistro || team.ultimoAcceso || '',
+            team.quizzesPts8.toFixed(2),
+            team.tareasPts8.toFixed(2),
+            team.foroPts4.toFixed(1),
+            team.penalizacionPts ?? 0,
+            team.preg4Base20.toFixed(1),
+            team.project?.nota_total !== undefined ? team.project.nota_total : '',
+          ]
+            .map(esc)
+            .join(',')
+        );
+      });
+    });
+    const csvContent = `\uFEFF${rows.join('\r\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `notas_ciberseguridad_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setStatusMsg('Archivo CSV de notas por grupo descargado correctamente.');
   };
 
   return (
@@ -1625,7 +1723,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           <p className="text-[11px] text-slate-500">
             {serverActive === false
               ? 'Sesiones estudiantiles anuladas'
-              : 'Sincronización con Google Sheets'}
+              : 'Sincronización activa en la nube'}
           </p>
         </div>
       </div>
@@ -1675,13 +1773,23 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 type="button"
                 onClick={async () => {
                   await onSyncFromSheets();
-                  setStatusMsg('Tabla de equipos, registros y notas actualizada desde Google Sheets.');
+                  setStatusMsg('Tabla de equipos, registros y notas actualizada desde el servidor.');
                 }}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Actualizar tabla</span>
               </button>
+              {teamScoreboard.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportScoreboardCsv}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Exportar notas (CSV)</span>
+                </button>
+              )}
               {onClearAllRecords && !confirmClearAllRecords && (
                 <button
                   type="button"
@@ -1707,7 +1815,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     ¿Ya terminaste de calificar? Confirmar borrado total de registros
                   </p>
                   <p className="text-xs text-red-800 leading-relaxed">
-                    Esta acción eliminará todos los equipos registrados, entregas de tareas y quizzes, proyectos finales (a la papelera de Drive) y mensajes estudiantiles del foro, tanto aquí como en Google Sheets, dejando el aula limpia.
+                    Esta acción eliminará todos los equipos registrados, entregas de tareas y quizzes, proyectos finales y mensajes estudiantiles del foro en el aula, dejando el curso limpio.
                   </p>
                 </div>
               </div>
@@ -1730,23 +1838,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     setClearingAllRecords(false);
                     setConfirmClearAllRecords(false);
                     setLocalPenaltyVersion((v) => v + 1);
-                    if (res.serverVersion) {
-                      setServerCodeVersion(res.serverVersion);
-                    } else if (res.ok) {
-                      setServerCodeVersion('anterior');
-                    }
                     if (res.ok) {
                       setStatusMsg(
-                        'Todos los registros (equipos, tareas, quizzes, proyectos y foro estudiantil) fueron borrados limpiamente en la app y en Google Sheets.'
-                      );
-                    } else if (res.unsupportedAction) {
-                      setErrorMsg(
-                        'Registros limpiados en este dispositivo, pero tu enlace /exec todavía tiene un Code.gs anterior sin borrado masivo. Publica Code.gs v2.8 en script.google.com usando Editar → Nueva versión.'
+                        'Todos los registros (equipos, tareas, quizzes, proyectos y foro estudiantil) fueron borrados limpiamente en el servidor.'
                       );
                     } else {
                       setErrorMsg(
-                        res.error ||
-                          'Registros limpiados localmente. Actualiza Code.gs v2.8 en Apps Script para borrarlos también en Google Sheets.'
+                        res.error || 'Registros limpiados localmente en este dispositivo.'
                       );
                     }
                   }}
@@ -1815,30 +1913,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           )}
 
-          {!user.token && (
+          {user.source !== 'sheets' && (
             <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
               <span>
-                Tu sesión actual es local (sin token del servidor). Cierra sesión y vuelve a entrar como profesor con conexión para que <strong>Eliminar / Probando</strong> también borre las filas en Google Sheets.
+                Tu sesión actual es local sin verificación del servidor. Cierra sesión y vuelve a entrar como profesor para que <strong>Eliminar / Probando</strong> sincronice en el servidor.
               </span>
-            </div>
-          )}
-
-          {serverCodeVersion && serverCodeVersion !== 'v2.8' && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-                <span>
-                  Tu enlace <code>/exec</code> de Apps Script todavía responde con un <strong>Code.gs anterior</strong> ({serverCodeVersion}, no v2.8). Para que <strong>Probando</strong> y <strong>Borrar todos los registros</strong> limpien Sheets al instante, pega <strong>Code.gs v2.8</strong> en <code>script.google.com</code> usando <em>Implementar → Gestionar implementaciones → Editar → Nueva versión</em>.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSection('servidor')}
-                className="shrink-0 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-              >
-                Ir a Code.gs
-              </button>
             </div>
           )}
 
@@ -1887,7 +1967,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <th className="px-3 py-2.5">Grupo · Equipo</th>
                         <th className="px-3 py-2.5">Jefe (#1)</th>
                         <th className="px-3 py-2.5">Integrantes (4–6)</th>
-                        <th className="px-3 py-2.5">Vigencia / Límite</th>
+                        <th className="px-3 py-2.5">Fecha de registro / Límite</th>
                         <th className="px-3 py-2.5 tabular-nums">Quizzes (/8)</th>
                         <th className="px-3 py-2.5 tabular-nums">Tareas (/8)</th>
                         <th className="px-3 py-2.5 tabular-nums">Foro (/4)</th>
@@ -1896,8 +1976,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <th className="px-3 py-2.5 text-right">Eliminar / Reiniciar</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {teamScoreboard.map((team) => {
+                    {scoreboardByGroup.map((groupBlock) => (
+                      <tbody key={`grp-${groupBlock.grupo}`} className="divide-y divide-slate-100">
+                        <tr className="border-y border-blue-200 bg-blue-50/80">
+                          <td colSpan={10} className="px-3 py-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F6CBF]">
+                                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Grupo {groupBlock.grupo}</span>
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
+                                {groupBlock.teams.length} registro(s) ordenado(s) por fecha
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                        {groupBlock.teams.map((team) => {
                         const isConfirmingReset = confirmResetTeamKey === team.key;
                         const isResetting = resettingTeamKey === team.key;
                         const isClearingPenalty = clearingPenaltyKey === team.key;
@@ -1920,22 +2014,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           setResettingTeamKey(null);
                           setConfirmResetTeamKey(null);
                           setLocalPenaltyVersion((v) => v + 1);
-                          if (res.serverVersion) {
-                            setServerCodeVersion(res.serverVersion);
-                          } else if (res.ok) {
-                            setServerCodeVersion('anterior');
-                          }
-                          if (res.ok && (modo !== 'probando' || res.modo === 'probando')) {
+                          if (res.ok) {
                             setStatusMsg(
                               modo === 'probando'
                                 ? `Registro y entregas de prueba de ${team.grupo} · ${team.equipo} eliminados limpiamente (sin historial ni penalización).`
                                 : modo === 'justificado'
                                 ? `Reinicio JUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (sin penalización / 0 pts).`
                                 : `Reinicio INJUSTIFICADO aplicado a ${team.grupo} · ${team.equipo} (-2 puntos registrados en Pregunta 4).`
-                            );
-                          } else if (res.ok && modo === 'probando' && res.modo !== 'probando') {
-                            setErrorMsg(
-                              `Tu enlace de Apps Script todavía respondió con una versión anterior de Code.gs (no v2.8). En script.google.com asegúrate de usar Implementar → Gestionar implementaciones → Editar → Nueva versión con Code.gs v2.8 (no "Nueva implementación", que cambia la URL).`
                             );
                           } else {
                             const modeLabel =
@@ -1946,7 +2031,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 : 'Injustificado: -2 pts';
                             setErrorMsg(
                               res.error ||
-                                `Limpieza local aplicada (${modeLabel}). Publica Code.gs v2.8 en Apps Script para sincronizarlo con Sheets.`
+                                `Limpieza local aplicada (${modeLabel}). Comprueba tu conexión para sincronizar.`
                             );
                           }
                         };
@@ -1982,14 +2067,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               ) : null}
                             </td>
                             <td className="px-3 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">
-                              <p className="font-medium text-slate-700">
-                                {team.fechaLimite || 'Fin del período'}
+                              <p className="font-semibold text-slate-800">
+                                {team.displayDate || 'Fecha pendiente'}
                               </p>
-                              {team.fechaRegistro && (
-                                <p className="text-[10px] text-slate-400">
-                                  Reg: {team.fechaRegistro}
-                                </p>
-                              )}
+                              <p className="text-[10px] text-slate-500">
+                                Límite: {team.fechaLimite || 'Fin del período'}
+                              </p>
                             </td>
                             <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap">
                               <strong>{team.quizzesPts8}</strong>/8{' '}
@@ -2102,8 +2185,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             </td>
                           </tr>
                         );
-                      })}
-                    </tbody>
+                        })}
+                      </tbody>
+                    ))}
                   </table>
                 </div>
               </div>
@@ -2250,7 +2334,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     Subir curso o guía en formato PDF
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Sube un PDF desde tu teléfono o enlaza un PDF de Google Drive para que los alumnos lo lean y descarguen
+                    Sube un PDF desde tu teléfono o enlaza un PDF externo para que los alumnos lo lean y descarguen
                   </p>
                 </div>
               </div>
@@ -2276,7 +2360,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Enlace Google Drive
+                  Enlace HTTPS
                 </button>
               </div>
             </div>
@@ -2374,17 +2458,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Create Course in Google Sheets */}
+            {/* Create Course */}
             <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <PlusCircle className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
-                <h3 className="text-base font-bold text-slate-900">Crear curso en Google Sheets</h3>
+                <h3 className="text-base font-bold text-slate-900">Crear nuevo curso</h3>
               </div>
 
               {!hasCyberInSheets && user.source === 'sheets' && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
                   <p className="font-semibold">
-                    Tu curso "Ciberseguridad" aún no aparece en la pestaña "cursos" de tu hoja.
+                    El curso "Ciberseguridad" aún no aparece sincronizado en el servidor.
                   </p>
                   <button
                     type="button"
@@ -2392,7 +2476,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     disabled={creatingCourse}
                     className="mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
                   >
-                    Publicar "Ciberseguridad" en Google Sheet ahora
+                    Registrar "Ciberseguridad" en el servidor ahora
                   </button>
                 </div>
               )}
@@ -2758,7 +2842,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 type="button"
                 onClick={async () => {
                   await onSyncFromSheets();
-                  setStatusMsg('Notas de equipos, tareas y quizzes actualizadas desde Google Sheets.');
+                  setStatusMsg('Notas de equipos, tareas y quizzes actualizadas desde el servidor.');
                 }}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
               >
@@ -3152,7 +3236,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             });
                             if (sync.synced) {
                               setStatusMsg(
-                                `Calificación (${pts}/100) guardada en Google Sheets para ${sub.estudiante_nombre}.`
+                                `Calificación (${pts}/100) guardada en el servidor para ${sub.estudiante_nombre}.`
                               );
                             } else if (sync.data?.error) {
                               setErrorMsg(String(sync.data.error));
@@ -3179,7 +3263,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           {entregasSubTab === 'quizzes' && (
             <div className="space-y-4">
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1D2125]">
-                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios por Equipo:</strong> Aquí aparecen todos los cuestionarios resueltos por cada equipo desde sus teléfonos (y los de prueba local). Puedes moderar respuesta por respuesta o ajustar la nota y guardarla en Google Sheets.
+                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios por Equipo:</strong> Aquí aparecen todos los cuestionarios resueltos por cada equipo desde sus teléfonos (y los de prueba local). Puedes moderar respuesta por respuesta o ajustar la nota y guardarla en el servidor.
               </div>
 
               {(() => {
@@ -3439,7 +3523,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 });
                                 setStatusMsg(
                                   sync.synced
-                                    ? `Nota del cuestionario (${finalScore}/100) guardada en Google Sheets para ${studentLabel}.`
+                                    ? `Nota del cuestionario (${finalScore}/100) guardada en el servidor para ${studentLabel}.`
                                     : `Nota del cuestionario (${finalScore}/100) guardada localmente.`
                                 );
                               } else {
@@ -3596,7 +3680,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       } else {
                         setErrorMsg(
                           res.error ||
-                            'Guardado localmente. Recuerda pegar el nuevo Code.gs para aplicarlo en el servidor.'
+                            'Guardado localmente. Comprueba la conexión para aplicarlo en el servidor.'
                         );
                       }
                     } catch {
@@ -3639,12 +3723,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           setConfirmClearAll(false);
                           if (res.ok) {
                             setStatusMsg(
-                              'Todas las entregas fueron enviadas a la papelera de Drive y limpiadas de la hoja.'
+                              'Todas las entregas de proyectos finales fueron eliminadas del servidor.'
                             );
                           } else {
-                            setStatusMsg(
-                              'Lista limpiada localmente. Si ya habías subido el nuevo Code.gs, revisa la sesión docente.'
-                            );
+                            setStatusMsg('Lista limpiada localmente.');
                           }
                         } catch {
                           onClearAllFinalProjects();
@@ -3859,7 +3941,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 type="button"
                 onClick={async () => {
                   await onSyncFromSheets();
-                  setStatusMsg('Proyectos finales actualizados desde Google Sheets y Drive.');
+                  setStatusMsg('Proyectos finales actualizados desde el buzón del profesor.');
                 }}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shrink-0"
               >
@@ -4347,7 +4429,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                           >
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Abrir en Drive</span>
+                            <span>Abrir archivo</span>
                           </a>
                         )}
 
@@ -4378,7 +4460,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                   setConfirmDeleteId(null);
                                   setStatusMsg(
                                     res.ok
-                                      ? `Archivo "${proj.archivo_nombre}" enviado a la papelera de Drive y eliminado de la lista.`
+                                      ? `Archivo "${proj.archivo_nombre}" eliminado del servidor.`
                                       : 'Entrega eliminada de la lista local.'
                                   );
                                 } catch {
@@ -4656,8 +4738,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           className="h-[460px] lg:h-[760px] w-full bg-white"
                         />
                         <p className="border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">
-                          Si Google Drive pide iniciar sesión en el marco, toca{' '}
-                          <strong>Abrir en Drive</strong> o <strong>Descargar</strong> arriba.
+                          Si el visor no carga el formato en este navegador, toca{' '}
+                          <strong>Abrir archivo</strong> o <strong>Descargar</strong> arriba.
                         </p>
                       </div>
                     )}
@@ -5132,7 +5214,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 5: SEGURIDAD Y SERVIDOR SHEETS */}
+      {/* TAB 5: SEGURIDAD Y SERVIDOR */}
       {section === 'servidor' && (
         <div className="space-y-5">
           {/* Master Server Kill-Switch Card */}
@@ -5155,7 +5237,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     Interruptor Maestro del Servidor (Destrucción de Sesiones y Nuevo Curso)
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                    Al desconectar el servidor, se rotan las llaves criptográficas y se destruyen las sesiones activas en cualquier dispositivo (con o sin conexión). Quien conserve la app instalada o una contraseña anterior no podrá iniciar sesión ni subir nada. Si vuelves a conectarla en otro curso escolar, iniciará una época nueva limpia.
+                    Al desconectar el servidor, se rotan las llaves de sesión y se destruyen las sesiones activas en cualquier dispositivo. Quien conserve la app instalada o una contraseña anterior no podrá iniciar sesión ni subir nada. Si vuelves a conectarla en otro curso escolar, iniciará una época nueva limpia.
                   </p>
                 </div>
               </div>
@@ -5175,19 +5257,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   : serverActive === false
                   ? 'Servidor desconectado'
                   : serverActive === true
-                  ? `Servidor conectado${serverCodeVersion ? ` · ${serverCodeVersion}` : ''}`
+                  ? 'Servidor conectado'
                   : 'Estado pendiente'}
               </span>
             </div>
-
-            {serverStatusUnsupported && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                <span>
-                  Para usar el Interruptor Maestro del Servidor con rotación de sesiones, actualiza tu implementación en <code>script.google.com</code> con el código <strong>Code.gs v2.8</strong> que está abajo.
-                </span>
-              </div>
-            )}
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               {serverActive === false ? (
@@ -5210,9 +5283,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         'Servidor conectado con una nueva época escolar. Las sesiones viejas siguen anuladas; solo los grupos con acceso actual podrán entrar.'
                       );
                     } else {
-                      setErrorMsg(
-                        res.error || 'No se pudo reactivar el servidor en Google Apps Script.'
-                      );
+                      setErrorMsg(res.error || 'No se pudo reactivar el servidor.');
                     }
                   }}
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
@@ -5248,10 +5319,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           'App desconectada del servidor y llaves rotadas. Todas las sesiones estudiantiles en cualquier dispositivo quedaron destruidas.'
                         );
                       } else {
-                        setErrorMsg(
-                          res.error ||
-                            'No se pudo desconectar. Asegúrate de haber publicado Code.gs v2.8 en Apps Script.'
-                        );
+                        setErrorMsg(res.error || 'No se pudo desconectar el servidor.');
                       }
                     }}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
@@ -5337,16 +5405,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   if (res.ok) {
                     setTeacherBtnVisible(nextVisible);
                     setStatusMsg(
-                      'Preferencia guardada. El acceso administrativo permanece camuflado en la esquina superior derecha (4 toques).'
+                      'Preferencia guardada en el servidor. El acceso administrativo permanece camuflado en la esquina superior derecha (4 toques).'
                     );
-                  } else if (res.unsupportedAction) {
-                    setTeacherBtnVisible(nextVisible);
-                    setStatusMsg('Guardado en este dispositivo.');
                   } else {
-                    setErrorMsg(
-                      res.error ||
-                        'No se pudo guardar en Apps Script. Verifica que publicaste Code.gs v2.8.'
-                    );
+                    setErrorMsg(res.error || 'No se pudo guardar la preferencia en el servidor.');
                   }
                 }}
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
@@ -5427,11 +5489,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 setNewProfPass('');
                 setConfirmProfPass('');
                 if (sync.synced) {
-                  setStatusMsg('Contraseña actualizada en Google Sheets y en este dispositivo.');
+                  setStatusMsg('Contraseña actualizada en el servidor del aula y en este dispositivo.');
                 } else {
-                  setStatusMsg(
-                    'Contraseña guardada en este dispositivo. Para aplicarla también en Google Sheets, copia el nuevo Code.gs abajo e impleméntalo en Apps Script.'
-                  );
+                  setStatusMsg('Contraseña guardada localmente en este dispositivo.');
                 }
               }}
               className="grid grid-cols-1 gap-3 sm:grid-cols-2"
@@ -5494,7 +5554,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     Cambiar contraseña de los usuarios (Grupos y Estudiantes)
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Actualiza la contraseña de acceso de cualquier grupo (`12mo 1` a `12mo 4`) o usuario registrado en tu hoja de Google Sheets. Al cambiarla, la clave anterior deja de funcionar.
+                    Actualiza la contraseña de acceso de cualquier grupo (`12mo 1` a `12mo 4`) o cuenta docente registrada en el Aula Virtual. Al cambiarla, la clave anterior deja de funcionar.
                   </p>
                 </div>
               </div>
@@ -5511,15 +5571,6 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 <span>Actualizar usuarios</span>
               </button>
             </div>
-
-            {usersUnsupported && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                <span>
-                  Para administrar y cambiar claves de usuarios directamente desde el servidor, actualiza tu implementación en <code>script.google.com</code> con <strong>Code.gs v2.8</strong> que está abajo.
-                </span>
-              </div>
-            )}
 
             <form
               onSubmit={async (e) => {
@@ -5563,14 +5614,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   setNewUserPass('');
                   setConfirmUserPass('');
                   setStatusMsg(
-                    `Contraseña actualizada en Google Sheets para "${targetUserLogin}". Comparte la nueva clave únicamente con ese grupo.`
-                  );
-                } else if (res.unsupportedAction) {
-                  setUsersUnsupported(true);
-                  setNewUserPass('');
-                  setConfirmUserPass('');
-                  setStatusMsg(
-                    `Clave guardada localmente para "${targetUserLogin}". Actualiza Code.gs v2.8 en Apps Script para aplicarla en el servidor.`
+                    `Contraseña actualizada en el servidor para "${targetUserLogin}". Comparte la nueva clave únicamente con ese grupo.`
                   );
                 } else {
                   setErrorMsg(
@@ -5683,92 +5727,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </form>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-[#0F6CBF]" aria-hidden="true" />
-              <h3 className="text-base font-bold text-slate-900">
-                Enlace de tu Google Apps Script
-              </h3>
-            </div>
-            <p className="text-xs text-slate-600">
-              Actualmente la aplicación está conectada a tu implementación <code>/exec</code> mediante protocolo seguro HTTPS.
-            </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="url"
-                value={scriptUrl}
-                onChange={(e) => setScriptUrl(e.target.value)}
-                className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 font-mono text-xs text-slate-800"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  clearFeedback();
-                  if (!isSafeHttpUrl(scriptUrl)) {
-                    setErrorMsg('Ingresa una URL válida que empiece por https://');
-                    return;
-                  }
-                  setAppsScriptUrl(scriptUrl);
-                  await onSyncFromSheets();
-                  setStatusMsg('URL actualizada y sincronización ejecutada.');
-                }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Guardar y probar
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Código Apps Script blindado (Code.gs v2.8)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Incluye registro blindado de equipos (4–6 integrantes con Jefe #1 y bloqueo por vigencia en <code>equipos_registro</code>), botón Eliminar/Reiniciar ultrarrápido con modos <strong>Justificado (0 pts)</strong>, <strong>Injustificado (-2 pts)</strong> y <strong>Probando</strong> (borrado limpio en lote), destrucción real de sesiones por época al desconectar el servidor, autocalificación por patrones y análisis en Drive. Toca <strong>Copiar Code.gs</strong>, pégalo en <code>script.google.com</code>, guarda, ejecuta <code>configurarDefinitivoIPU</code> una vez y pulsa <strong>Implementar → Gestionar implementaciones → Editar → Nueva versión</strong>.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 self-start shrink-0"
-              >
-                {copiedCode ? (
-                  <>
-                    <Check className="h-4 w-4 text-emerald-600" />
-                    <span>¡Copiado!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    <span>Copiar Code.gs</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <pre className="max-h-64 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-4 font-mono text-xs text-slate-100">
-              {UPGRADED_APPS_SCRIPT_CODE}
-            </pre>
-          </div>
-
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 space-y-2.5">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-emerald-700" aria-hidden="true" />
               <h3 className="text-sm font-bold text-emerald-950">
-                Tu Cuenta de Google y Drive están protegidos
+                Sesiones y entregas protegidas en el Aula Virtual
               </h3>
             </div>
             <ul className="space-y-1.5 text-xs text-emerald-900 list-disc pl-4">
               <li>
-                La aplicación <strong>nunca pide ni guarda tu contraseña de Google</strong> ni lee tu correo Gmail.
+                Todas las contraseñas se almacenan cifradas con sal única y los archivos de Proyectos Finales permanecen privados exclusivamente para tu vista docente.
               </li>
               <li>
-                El permiso de Drive lo ejecuta únicamente tu propio código en <code>script.google.com</code> y solo escribe dentro de la carpeta <em>Proyectos Finales IPU - Informatica 12mo</em>.
+                Puedes iniciar sesión con tu cuenta autorizada de Google o con tu usuario del aula; los estudiantes acceden directamente sin necesitar VPN ni cuentas externas.
               </li>
               <li>
-                Al finalizar el curso escolar puedes pulsar <strong>Cerrar Evaluación Final</strong> o archivar la implementación web en Apps Script para cortar todo acceso al instante.
+                Al finalizar el curso escolar puedes desconectar el servidor arriba o cerrar las entregas en Proyecto Final para cortar el acceso al instante.
               </li>
             </ul>
           </div>

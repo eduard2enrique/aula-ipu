@@ -169,7 +169,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const isTeamAlreadySubmitted = groupProjects.some(
     (p) => normText(p.equipo) === normText(equipo)
   );
-  const isStudentUnauthenticated = user.source !== 'sheets' || !user.token;
+  const isStudentUnauthenticated = user.source !== 'sheets';
   const uploadsLocked = isClosedByTeacher || isGroupClosed || isPastDeadline || isGroupFull;
   const detectedMembers = parseTeamMembers(integrantes);
   const membersCount = detectedMembers.length;
@@ -336,7 +336,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
 
       if (res.ok) {
         setUploadProgress(100);
-        setUploadStage('¡Archivo guardado en el Drive del profesor!');
+        setUploadStage('¡Archivo guardado en el buzón privado del profesor!');
         const savedEntry: FinalProjectSubmission = {
           id: res.id || `pf-${Date.now()}`,
           curso_id: 'ciberseguridad-ipu',
@@ -391,7 +391,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         isOffline
           ? 'Tu dispositivo aparece sin conexión a internet. Conéctate para enviar el archivo al profesor.'
           : errMsg ||
-              'No se pudo completar la conexión con Google Drive/Sheets en este momento. Inténtalo de nuevo en unos segundos o prueba con un archivo PDF más ligero.'
+              'No se pudo completar la conexión con el servidor del aula en este momento. Inténtalo de nuevo en unos segundos o prueba con un archivo PDF más ligero.'
       );
     } finally {
       setUploading(false);
@@ -430,9 +430,9 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
         reconnectClave,
         user.nombre.replace(/\s*\([^)]*\)$/, '')
       );
-      if (!upgraded.token) {
+      if (!upgraded || upgraded.source !== 'sheets') {
         setReconnectMsg(
-          'El servidor respondió, pero falta actualizar Code.gs v1.7 en Google Apps Script e implementar una Nueva versión para emitir tokens de subida.'
+          'No se pudo validar tu sesión con el servidor del aula. Intenta nuevamente.'
         );
         return;
       }
@@ -443,7 +443,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
       setReconnectMsg(
         err instanceof Error
           ? err.message
-          : 'No se pudo verificar el grupo en Google Sheets. Revisa tu conexión o la contraseña.'
+          : 'No se pudo verificar el grupo en el servidor. Revisa tu conexión o la contraseña.'
       );
     } finally {
       setReconnecting(false);
@@ -1002,11 +1002,11 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                   <div className="space-y-1">
                     <p className="font-bold">
-                      Sesión en modo práctica local (subida a Google Drive aún sin verificar)
+                      Sesión en modo práctica local (subida aún sin verificar)
                     </p>
                     <p className="text-amber-900">
                       {user.authNote ||
-                        'Tu entrada actual se validó solo en el teléfono sin confirmar con Google Sheets. Conecta tu grupo con el servidor para habilitar la subida.'}
+                        'Tu entrada actual se validó solo en el teléfono sin confirmar con el servidor del aula. Conecta tu grupo para habilitar la subida.'}
                     </p>
                   </div>
                 </div>

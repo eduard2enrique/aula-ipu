@@ -1,0 +1,1460 @@
+import crypto from 'crypto';
+import { asc, count, eq, inArray, ne } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  appSettings,
+  classroomAccounts,
+  courses,
+  finalProjects,
+  forumPosts,
+  materials,
+  submissions,
+  tasks,
+  teamRegistry,
+} from './schema.ts';
+import type {
+  TeamResetMode,
+  TeamResetRecordIds,
+  TeamSessionRecord,
+  UploadControlConfig,
+  UserRole,
+} from '../types/moodle.ts';
+
+const DEFAULT_SERVER_VERSION = 'pg-v2.0';
+const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
+const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
+
+const DEFAULT_UPLOAD_CONFIG: UploadControlConfig = {
+  abierta: true,
+  fechaLimite: '',
+  maxPorGrupo: 8,
+  gruposCerrados: [],
+};
+
+let seedInitPromise: Promise<void> | null = null;
+
+function hashPasswordScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password.trim(), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasswordScrypt(password: string, stored: string): boolean {
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, hashHex] = parts;
+  if (!salt || !hashHex) return false;
+  try {
+    const derived = crypto.scryptSync(password.trim(), salt, 64);
+    const storedBuf = Buffer.from(hashHex, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function formatEsTimestamp(date = new Date()): string {
+  return date.toLocaleString('es-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function compactNorm(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '');
+}
+
+function normalizeIdentityName(name: string): string {
+  return String(name || '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function extractMemberSetServer(jefe: string, integrantes: string): string[] {
+  const combined = `${jefe || ''},${integrantes || ''}`
+    .split(/[,;\n]+/)
+    .map((x) => normalizeIdentityName(x))
+    .filter(Boolean);
+  return Array.from(new Set(combined)).sort();
+}
+
+function teamRostersMatchServer(
+  jefeA: string,
+  integrantesA: string,
+  jefeB: string,
+  integrantesB: string
+): boolean {
+  if (normalizeIdentityName(jefeA) !== normalizeIdentityName(jefeB)) {
+    return false;
+  }
+  const setA = extractMemberSetServer(jefeA, integrantesA);
+  const setB = extractMemberSetServer(jefeB, integrantesB);
+  if (setA.length === 0 || setA.length !== setB.length) return false;
+  return setA.every((val, idx) => val === setB[idx]);
+}
+
+function matchesTeamLabelServer(
+  rawText: string,
+  grupoCompact: string,
+  equipoCompact: string,
+  isSinEquipo: boolean
+): boolean {
+  const txt = compactNorm(rawText);
+  if (!txt || !grupoCompact || grupoCompact === 'singrupo') return false;
+
+  if (isSinEquipo) {
+    const idxG = txt.indexOf(grupoCompact);
+    if (idxG < 0) return false;
+    const nextG = txt.charAt(idxG + grupoCompact.length);
+    if (nextG && /[0-9]/.test(nextG)) return false;
+    return !/equipo[1-8]/.test(txt);
+  }
+
+  for (const pat of [`${grupoCompact}·${equipoCompact}`, `${grupoCompact}${equipoCompact}`]) {
+    const idx = txt.indexOf(pat);
+    if (idx >= 0) {
+      const nextCh = txt.charAt(idx + pat.length);
+      if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+    }
+  }
+
+  const idxE = txt.indexOf(equipoCompact);
+  if (txt.includes(grupoCompact) && idxE >= 0) {
+    const nextCh = txt.charAt(idxE + equipoCompact.length);
+    if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+  }
+  return false;
+}
+
+function matchesGroupTeamColsServer(
+  gVal: string,
+  eVal: string,
+  grupoCompact: string,
+  equipoCompact: string,
+  isSinEquipo: boolean
+): boolean {
+  if (!grupoCompact || grupoCompact === 'singrupo') return false;
+  if (compactNorm(gVal) !== grupoCompact) return false;
+  const eN = compactNorm(eVal);
+  if (eN === equipoCompact) return true;
+  if (isSinEquipo) return !eN || eN === 'sinequipo' || !/equipo[1-8]/.test(eN);
+  const idxE = eN.indexOf(equipoCompact);
+  if (idxE >= 0) {
+    const nextCh = eN.charAt(idxE + equipoCompact.length);
+    if (!nextCh || !/[0-9]/.test(nextCh)) return true;
+  }
+  return false;
+}
+
+export async function ensureClassroomInitialized(): Promise<void> {
+  if (!seedInitPromise) {
+    seedInitPromise = (async () => {
+      try {
+        const defaultEpoch = `epoch-${Date.now()}`;
+        await db
+          .insert(appSettings)
+          .values([
+            { key: 'server_active', value: 'true' },
+            { key: 'server_epoch', value: defaultEpoch },
+            { key: 'teacher_btn_visible', value: 'false' },
+            { key: 'upload_config', value: JSON.stringify(DEFAULT_UPLOAD_CONFIG) },
+          ])
+          .onConflictDoNothing();
+
+        const initialAccounts = [
+          {
+            usuario: 'enrique',
+            nombre: 'Prof. Eduardo Sanamé Durán',
+            rol: 'profesor',
+            passwordHash: hashPasswordScrypt('1234'),
+          },
+          {
+            usuario: '12mo 1',
+            nombre: 'Grupo 12mo 1',
+            rol: 'estudiante',
+            passwordHash: hashPasswordScrypt('ipu121'),
+          },
+          {
+            usuario: '12mo 2',
+            nombre: 'Grupo 12mo 2',
+            rol: 'estudiante',
+            passwordHash: hashPasswordScrypt('ipu122'),
+          },
+          {
+            usuario: '12mo 3',
+            nombre: 'Grupo 12mo 3',
+            rol: 'estudiante',
+            passwordHash: hashPasswordScrypt('ipu123'),
+          },
+          {
+            usuario: '12mo 4',
+            nombre: 'Grupo 12mo 4',
+            rol: 'estudiante',
+            passwordHash: hashPasswordScrypt('ipu124'),
+          },
+        ];
+
+        await db.insert(classroomAccounts).values(initialAccounts).onConflictDoNothing();
+
+        const [{ total }] = await db.select({ total: count() }).from(courses);
+        if (Number(total) === 0) {
+          await db.insert(courses).values({
+            titulo: 'Ciberseguridad',
+            descripcion:
+              'Curso introductorio de Ciberseguridad (IPU Antonio López Fernández · Prof. Eduardo Sanamé Durán).',
+            profesorId: '1',
+          });
+        }
+      } catch (err) {
+        seedInitPromise = null;
+        throw err;
+      }
+    })();
+  }
+  return seedInitPromise;
+}
+
+export async function getServerStatusConfig(): Promise<{
+  serverVersion: string;
+  servidorActivo: boolean;
+  serverEpoch: string;
+  fechaLimite: string;
+  botonProfesorVisible: boolean;
+  uploadConfig: UploadControlConfig;
+}> {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db.select().from(appSettings);
+    const map = new Map<string, string>();
+    rows.forEach((r) => map.set(r.key, r.value));
+
+    let parsedCfg: UploadControlConfig = { ...DEFAULT_UPLOAD_CONFIG };
+    const rawCfg = map.get('upload_config');
+    if (rawCfg) {
+      try {
+        const obj = JSON.parse(rawCfg) as Partial<UploadControlConfig>;
+        parsedCfg = {
+          abierta: obj.abierta !== false,
+          fechaLimite: obj.fechaLimite ? String(obj.fechaLimite) : '',
+          maxPorGrupo:
+            obj.maxPorGrupo !== undefined ? Math.max(0, Number(obj.maxPorGrupo) || 0) : 8,
+          gruposCerrados: Array.isArray(obj.gruposCerrados)
+            ? obj.gruposCerrados.map((g) => String(g))
+            : [],
+        };
+      } catch {
+        parsedCfg = { ...DEFAULT_UPLOAD_CONFIG };
+      }
+    }
+
+    return {
+      serverVersion: DEFAULT_SERVER_VERSION,
+      servidorActivo: map.get('server_active') !== 'false',
+      serverEpoch: map.get('server_epoch') || `epoch-${Date.now()}`,
+      fechaLimite: parsedCfg.fechaLimite || DEFAULT_DEADLINE_LABEL,
+      botonProfesorVisible: map.get('teacher_btn_visible') === 'true',
+      uploadConfig: parsedCfg,
+    };
+  } catch (error) {
+    console.error('Database query failed in getServerStatusConfig:', error);
+    throw new Error('No se pudo consultar el estado del aula.', { cause: error });
+  }
+}
+
+export async function setServerActiveConfig(activo: boolean): Promise<{
+  servidorActivo: boolean;
+  serverEpoch: string;
+}> {
+  try {
+    await ensureClassroomInitialized();
+    const nextEpoch = `epoch-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    await db
+      .insert(appSettings)
+      .values({ key: 'server_active', value: activo ? 'true' : 'false' })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: activo ? 'true' : 'false', updatedAt: new Date() },
+      });
+
+    await db
+      .insert(appSettings)
+      .values({ key: 'server_epoch', value: nextEpoch })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: nextEpoch, updatedAt: new Date() },
+      });
+
+    return { servidorActivo: activo, serverEpoch: nextEpoch };
+  } catch (error) {
+    console.error('Database query failed in setServerActiveConfig:', error);
+    throw new Error('No se pudo actualizar el estado del aula.', { cause: error });
+  }
+}
+
+export async function setTeacherButtonVisibleConfig(visible: boolean): Promise<boolean> {
+  try {
+    await ensureClassroomInitialized();
+    await db
+      .insert(appSettings)
+      .values({ key: 'teacher_btn_visible', value: visible ? 'true' : 'false' })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: visible ? 'true' : 'false', updatedAt: new Date() },
+      });
+    return visible;
+  } catch (error) {
+    console.error('Database query failed in setTeacherButtonVisibleConfig:', error);
+    throw new Error('No se pudo guardar la preferencia de visibilidad.', { cause: error });
+  }
+}
+
+export async function saveUploadConfigRecord(
+  cfg: UploadControlConfig
+): Promise<UploadControlConfig> {
+  try {
+    await ensureClassroomInitialized();
+    const clean: UploadControlConfig = {
+      abierta: Boolean(cfg.abierta),
+      fechaLimite: String(cfg.fechaLimite || '').trim(),
+      maxPorGrupo: Math.max(0, Number(cfg.maxPorGrupo) || 0),
+      gruposCerrados: Array.isArray(cfg.gruposCerrados)
+        ? cfg.gruposCerrados.map((g) => String(g).trim()).filter(Boolean)
+        : [],
+    };
+    await db
+      .insert(appSettings)
+      .values({ key: 'upload_config', value: JSON.stringify(clean) })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: JSON.stringify(clean), updatedAt: new Date() },
+      });
+    return clean;
+  } catch (error) {
+    console.error('Database query failed in saveUploadConfigRecord:', error);
+    throw new Error('No se pudo guardar la configuración de entregas.', { cause: error });
+  }
+}
+
+export async function authenticateClassroomAccount(
+  usuarioInput: string,
+  claveInput: string
+): Promise<{
+  ok: boolean;
+  servidorCerrado?: boolean;
+  error?: string;
+  serverEpoch?: string;
+  fechaLimite?: string;
+  usuario?: {
+    id: number;
+    nombre: string;
+    usuario: string;
+    rol: UserRole;
+  };
+}> {
+  try {
+    await ensureClassroomInitialized();
+    const status = await getServerStatusConfig();
+    const allAccounts = await db.select().from(classroomAccounts).orderBy(asc(classroomAccounts.id));
+    const targetCompact = compactNorm(usuarioInput);
+
+    const matched = allAccounts.find(
+      (acc) =>
+        acc.usuario.trim().toLowerCase() === usuarioInput.trim().toLowerCase() ||
+        compactNorm(acc.usuario) === targetCompact
+    );
+
+    if (!matched) {
+      return { ok: false, error: 'Usuario o grupo no registrado en el aula.' };
+    }
+
+    const rol: UserRole = matched.rol === 'profesor' ? 'profesor' : 'estudiante';
+    if (rol === 'estudiante' && !status.servidorActivo) {
+      return {
+        ok: false,
+        servidorCerrado: true,
+        error:
+          'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.',
+      };
+    }
+
+    const valid = verifyPasswordScrypt(claveInput, matched.passwordHash);
+    if (!valid) {
+      return { ok: false, error: 'Contraseña incorrecta.' };
+    }
+
+    return {
+      ok: true,
+      serverEpoch: status.serverEpoch,
+      fechaLimite: status.fechaLimite,
+      usuario: {
+        id: matched.id,
+        nombre: matched.nombre,
+        usuario: matched.usuario,
+        rol,
+      },
+    };
+  } catch (error) {
+    console.error('Database query failed in authenticateClassroomAccount:', error);
+    throw new Error('No se pudo verificar el acceso en el aula.', { cause: error });
+  }
+}
+
+export async function listClassroomAccounts() {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db
+      .select({
+        id: classroomAccounts.id,
+        nombre: classroomAccounts.nombre,
+        usuario: classroomAccounts.usuario,
+        rol: classroomAccounts.rol,
+      })
+      .from(classroomAccounts)
+      .orderBy(asc(classroomAccounts.id));
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      nombre: r.nombre,
+      usuario: r.usuario,
+      rol: r.rol,
+    }));
+  } catch (error) {
+    console.error('Database query failed in listClassroomAccounts:', error);
+    throw new Error('No se pudieron cargar las cuentas del aula.', { cause: error });
+  }
+}
+
+export async function updateClassroomAccountPassword(
+  usuarioObjetivo: string,
+  nuevaClave: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await ensureClassroomInitialized();
+    const allAccounts = await db.select().from(classroomAccounts);
+    const targetCompact = compactNorm(usuarioObjetivo);
+    const matched = allAccounts.find(
+      (acc) =>
+        acc.usuario.trim().toLowerCase() === usuarioObjetivo.trim().toLowerCase() ||
+        compactNorm(acc.usuario) === targetCompact
+    );
+
+    if (!matched) {
+      return { ok: false, error: `No se encontró la cuenta "${usuarioObjetivo}".` };
+    }
+
+    const isProf = matched.rol === 'profesor';
+    const minLen = isProf ? 8 : 6;
+    if (nuevaClave.trim().length < minLen) {
+      return {
+        ok: false,
+        error: `La contraseña debe tener al menos ${minLen} caracteres.`,
+      };
+    }
+
+    const nextHash = hashPasswordScrypt(nuevaClave.trim());
+    await db
+      .update(classroomAccounts)
+      .set({ passwordHash: nextHash, updatedAt: new Date() })
+      .where(eq(classroomAccounts.id, matched.id));
+
+    return { ok: true };
+  } catch (error) {
+    console.error('Database query failed in updateClassroomAccountPassword:', error);
+    throw new Error('No se pudo actualizar la contraseña.', { cause: error });
+  }
+}
+
+export async function getCoursesList() {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db.select().from(courses).orderBy(asc(courses.id));
+    return rows.map((c) => ({
+      id: c.id,
+      titulo: c.titulo,
+      descripcion: c.descripcion,
+      profesor_id: c.profesorId,
+    }));
+  } catch (error) {
+    console.error('Database query failed in getCoursesList:', error);
+    throw new Error('No se pudieron cargar los cursos.', { cause: error });
+  }
+}
+
+export async function createCourseRecord(params: {
+  titulo: string;
+  descripcion: string;
+  profesorId: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const [created] = await db
+      .insert(courses)
+      .values({
+        titulo: params.titulo.trim(),
+        descripcion: params.descripcion.trim(),
+        profesorId: String(params.profesorId || '1'),
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    console.error('Database query failed in createCourseRecord:', error);
+    throw new Error('No se pudo crear el curso.', { cause: error });
+  }
+}
+
+export async function getCourseDetailsRecord(cursoId: string) {
+  try {
+    await ensureClassroomInitialized();
+    const allForo = await db.select().from(forumPosts).orderBy(asc(forumPosts.id));
+    const allMats = await db.select().from(materials).orderBy(asc(materials.id));
+    const allTasks = await db.select().from(tasks).orderBy(asc(tasks.id));
+
+    const target = String(cursoId || 'ciberseguridad-ipu');
+    const isCyber = target === 'ciberseguridad-ipu' || target === '1';
+
+    const matchCurso = (idVal: string) =>
+      String(idVal) === target || (isCyber && (idVal === 'ciberseguridad-ipu' || idVal === '1'));
+
+    return {
+      foro: allForo
+        .filter((f) => matchCurso(f.cursoId))
+        .map((f) => ({
+          id: f.id,
+          curso_id: f.cursoId,
+          autor: f.autor,
+          rol: (f.rol === 'profesor' ? 'profesor' : 'estudiante') as UserRole,
+          fecha: f.fecha,
+          mensaje: f.mensaje,
+        })),
+      materiales: allMats
+        .filter((m) => matchCurso(m.cursoId))
+        .map((m) => ({
+          id: m.id,
+          curso_id: m.cursoId,
+          titulo: m.titulo,
+          tipo: m.tipo,
+          contenido: m.contenido,
+        })),
+      tareas: allTasks
+        .filter((t) => matchCurso(t.cursoId))
+        .map((t) => ({
+          id: t.id,
+          curso_id: t.cursoId,
+          titulo: t.titulo,
+          instrucciones: t.instrucciones,
+          fecha_entrega: t.fechaEntrega,
+          puntos: t.puntos,
+        })),
+    };
+  } catch (error) {
+    console.error('Database query failed in getCourseDetailsRecord:', error);
+    throw new Error('No se pudo obtener el detalle del curso.', { cause: error });
+  }
+}
+
+export async function createMaterialRecord(params: {
+  cursoId: string;
+  titulo: string;
+  tipo: string;
+  contenido: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const [created] = await db
+      .insert(materials)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        titulo: params.titulo.trim(),
+        tipo: params.tipo.trim(),
+        contenido: params.contenido,
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    console.error('Database query failed in createMaterialRecord:', error);
+    throw new Error('No se pudo guardar el material.', { cause: error });
+  }
+}
+
+export async function createTaskRecord(params: {
+  cursoId: string;
+  titulo: string;
+  instrucciones: string;
+  fechaEntrega: string;
+  puntos: number;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const [created] = await db
+      .insert(tasks)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        titulo: params.titulo.trim(),
+        instrucciones: params.instrucciones.trim(),
+        fechaEntrega: params.fechaEntrega.trim() || 'Esta semana',
+        puntos: Math.max(1, Math.min(100, Number(params.puntos) || 100)),
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    console.error('Database query failed in createTaskRecord:', error);
+    throw new Error('No se pudo crear la tarea.', { cause: error });
+  }
+}
+
+export async function getSubmissionsList(params: {
+  cursoId: string;
+  estudianteNombre?: string;
+  isProfessor: boolean;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db.select().from(submissions).orderBy(asc(submissions.id));
+    const targetName = (params.estudianteNombre || '').trim().toLowerCase();
+
+    return rows
+      .filter((r) => {
+        if (params.isProfessor) return true;
+        if (!targetName) return false;
+        return r.estudianteNombre.trim().toLowerCase() === targetName;
+      })
+      .map((r) => ({
+        id: r.id,
+        tarea_id: r.tareaId,
+        estudiante_id: r.estudianteId,
+        estudiante_nombre: r.estudianteNombre,
+        texto: r.texto,
+        fecha: r.fecha,
+        estado: r.estado === 'Calificado' ? ('Calificado' as const) : ('Enviado para calificar' as const),
+        puntos: r.puntos,
+        retroalimentacion: r.retroalimentacion || '',
+      }));
+  } catch (error) {
+    console.error('Database query failed in getSubmissionsList:', error);
+    throw new Error('No se pudieron cargar las entregas.', { cause: error });
+  }
+}
+
+export async function upsertSubmissionRecord(params: {
+  cursoId: string;
+  tareaId: string;
+  estudianteId: string;
+  estudianteNombre: string;
+  grupo: string;
+  texto: string;
+  puntosAuto?: number;
+  retroAuto?: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const fecha = formatEsTimestamp();
+    const isQuiz = String(params.tareaId).startsWith('quiz-');
+    const cleanName = params.estudianteNombre.trim();
+
+    const existingRows = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.tareaId, String(params.tareaId)));
+
+    const match = existingRows.find(
+      (r) => r.estudianteNombre.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+
+    const hasAutoScore =
+      !isQuiz && typeof params.puntosAuto === 'number' && !Number.isNaN(params.puntosAuto);
+
+    if (match) {
+      const [updated] = await db
+        .update(submissions)
+        .set({
+          texto: params.texto,
+          fecha,
+          grupo: params.grupo.trim(),
+          ...(hasAutoScore && match.estado !== 'Calificado'
+            ? {
+                estado: 'Calificado',
+                puntos: Math.max(0, Math.min(100, Math.round(params.puntosAuto as number))),
+                retroalimentacion: params.retroAuto || match.retroalimentacion,
+                autoEvaluada: true,
+              }
+            : {}),
+        })
+        .where(eq(submissions.id, match.id))
+        .returning();
+      return updated;
+    }
+
+    const [inserted] = await db
+      .insert(submissions)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        tareaId: String(params.tareaId),
+        estudianteId: String(params.estudianteId || '1'),
+        estudianteNombre: cleanName,
+        grupo: params.grupo.trim(),
+        texto: params.texto,
+        fecha,
+        estado: hasAutoScore ? 'Calificado' : 'Enviado para calificar',
+        puntos: hasAutoScore
+          ? Math.max(0, Math.min(100, Math.round(params.puntosAuto as number)))
+          : null,
+        retroalimentacion: params.retroAuto || '',
+        autoEvaluada: hasAutoScore,
+      })
+      .returning();
+
+    return inserted;
+  } catch (error) {
+    console.error('Database query failed in upsertSubmissionRecord:', error);
+    throw new Error('No se pudo registrar la entrega.', { cause: error });
+  }
+}
+
+export async function gradeSubmissionRecord(params: {
+  id: number;
+  puntos: number;
+  retroalimentacion: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const [updated] = await db
+      .update(submissions)
+      .set({
+        estado: 'Calificado',
+        puntos: Math.max(0, Math.min(100, Math.round(params.puntos))),
+        retroalimentacion: params.retroalimentacion.trim(),
+        autoEvaluada: false,
+      })
+      .where(eq(submissions.id, params.id))
+      .returning();
+    return updated || null;
+  } catch (error) {
+    console.error('Database query failed in gradeSubmissionRecord:', error);
+    throw new Error('No se pudo guardar la calificación.', { cause: error });
+  }
+}
+
+export async function createForumPostRecord(params: {
+  cursoId: string;
+  autor: string;
+  rol: UserRole;
+  mensaje: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const [created] = await db
+      .insert(forumPosts)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        autor: params.autor.trim(),
+        rol: params.rol,
+        fecha: formatEsTimestamp(),
+        mensaje: params.mensaje.trim().slice(0, 1400),
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    console.error('Database query failed in createForumPostRecord:', error);
+    throw new Error('No se pudo publicar en el foro.', { cause: error });
+  }
+}
+
+export async function deleteForumPostRecord(id: number): Promise<boolean> {
+  try {
+    await ensureClassroomInitialized();
+    const deleted = await db.delete(forumPosts).where(eq(forumPosts.id, id)).returning();
+    return deleted.length > 0;
+  } catch (error) {
+    console.error('Database query failed in deleteForumPostRecord:', error);
+    throw new Error('No se pudo eliminar el mensaje del foro.', { cause: error });
+  }
+}
+
+export async function registerTeamSessionRecord(params: {
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+  integrantes: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const status = await getServerStatusConfig();
+    const grupo = params.grupo.trim();
+    const equipo = params.equipo.trim();
+    const jefe = params.jefeEquipo.trim().replace(/\s+/g, ' ');
+    const integrantes = params.integrantes.trim();
+    const members = extractMemberSetServer(jefe, integrantes);
+
+    if (members.length < 4 || members.length > 6) {
+      return {
+        ok: false,
+        error: `Cada equipo debe registrar entre 4 y 6 integrantes reales (detectados: ${members.length}).`,
+      };
+    }
+
+    const allRows = await db.select().from(teamRegistry).orderBy(asc(teamRegistry.id));
+    const gNorm = compactNorm(grupo);
+    const eNorm = compactNorm(equipo);
+
+    const existingTeamRow = allRows.find(
+      (r) => compactNorm(r.grupo) === gNorm && compactNorm(r.equipo) === eNorm
+    );
+
+    const deadlineLabel =
+      existingTeamRow?.fechaLimite || status.fechaLimite || DEFAULT_DEADLINE_LABEL;
+    const nowLabel = formatEsTimestamp();
+
+    if (existingTeamRow && existingTeamRow.jefeEquipo.trim()) {
+      const sameRoster = teamRostersMatchServer(
+        existingTeamRow.jefeEquipo,
+        existingTeamRow.integrantes,
+        jefe,
+        integrantes
+      );
+      if (!sameRoster) {
+        return {
+          ok: false,
+          registroBloqueado: true,
+          jefeRegistrado: existingTeamRow.jefeEquipo,
+          fechaLimite: deadlineLabel,
+          error: `Registro vigente bloqueado para ${grupo} · ${equipo} (Jefe registrado: ${existingTeamRow.jefeEquipo}). Continúa tu progreso con los mismos integrantes (Fecha límite: ${deadlineLabel}). Únicamente el profesor puede reiniciar un registro por nombre o integrante inválido.`,
+        };
+      }
+
+      const [updated] = await db
+        .update(teamRegistry)
+        .set({ ultimoAcceso: nowLabel })
+        .where(eq(teamRegistry.id, existingTeamRow.id))
+        .returning();
+
+      return {
+        ok: true,
+        id: String(updated.id),
+        actualizado: true,
+        continuandoProgreso: true,
+        registroVigente: true,
+        fechaLimite: updated.fechaLimite,
+        penalizacionPts: updated.penalizacionPts,
+      };
+    }
+
+    // Prevent the same Jefe from registering a different team number in the same group
+    const dupLeader = allRows.find(
+      (r) =>
+        compactNorm(r.grupo) === gNorm &&
+        compactNorm(r.equipo) !== eNorm &&
+        r.jefeEquipo.trim() &&
+        normalizeIdentityName(r.jefeEquipo) === normalizeIdentityName(jefe)
+    );
+    if (dupLeader) {
+      return {
+        ok: false,
+        registroBloqueado: true,
+        error: `${jefe} ya tiene un registro vigente en ${dupLeader.grupo} · ${dupLeader.equipo}. Solo el profesor puede reiniciar ese registro.`,
+      };
+    }
+
+    if (existingTeamRow) {
+      const [reclaimed] = await db
+        .update(teamRegistry)
+        .set({
+          jefeEquipo: jefe,
+          integrantes,
+          totalIntegrantes: members.length,
+          fechaRegistro: existingTeamRow.fechaRegistro || nowLabel,
+          fechaLimite: deadlineLabel,
+          ultimoAcceso: nowLabel,
+        })
+        .where(eq(teamRegistry.id, existingTeamRow.id))
+        .returning();
+
+      return {
+        ok: true,
+        id: String(reclaimed.id),
+        continuandoProgreso: false,
+        registroVigente: true,
+        fechaLimite: reclaimed.fechaLimite,
+        penalizacionPts: reclaimed.penalizacionPts,
+      };
+    }
+
+    const [created] = await db
+      .insert(teamRegistry)
+      .values({
+        grupo,
+        equipo,
+        jefeEquipo: jefe,
+        integrantes,
+        totalIntegrantes: members.length,
+        fechaRegistro: nowLabel,
+        fechaLimite: deadlineLabel,
+        ultimoAcceso: nowLabel,
+        reinicios: 0,
+        penalizacionPts: 0,
+        ultimoMotivoReinicio: '',
+      })
+      .returning();
+
+    return {
+      ok: true,
+      id: String(created.id),
+      continuandoProgreso: false,
+      registroVigente: true,
+      fechaLimite: created.fechaLimite,
+      penalizacionPts: 0,
+    };
+  } catch (error) {
+    console.error('Database query failed in registerTeamSessionRecord:', error);
+    throw new Error('No se pudo registrar la sesión del equipo.', { cause: error });
+  }
+}
+
+export async function getTeamRegistryList(): Promise<TeamSessionRecord[]> {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db.select().from(teamRegistry).orderBy(asc(teamRegistry.id));
+    return rows.map((r) => ({
+      id: String(r.id),
+      grupo: r.grupo,
+      equipo: r.equipo,
+      jefeEquipo: r.jefeEquipo,
+      integrantes: r.integrantes,
+      ultimoAcceso: r.ultimoAcceso,
+      fechaRegistro: r.fechaRegistro,
+      fechaLimite: r.fechaLimite,
+      totalIntegrantes: r.totalIntegrantes,
+      reinicios: r.reinicios,
+      penalizacionPts: r.penalizacionPts,
+      ultimoMotivoReinicio: r.ultimoMotivoReinicio,
+    }));
+  } catch (error) {
+    console.error('Database query failed in getTeamRegistryList:', error);
+    throw new Error('No se pudo obtener el registro de equipos.', { cause: error });
+  }
+}
+
+export async function resetTeamProgressRecord(params: {
+  grupo: string;
+  equipo: string;
+  modo: TeamResetMode;
+  recordIds?: TeamResetRecordIds;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const grupoCompact = compactNorm(params.grupo);
+    const equipoCompact = compactNorm(params.equipo);
+    const isSinEquipo = !equipoCompact || equipoCompact === 'sinequipo';
+
+    const toNumericSet = (ids?: string[]) =>
+      new Set(
+        (ids || [])
+          .map((x) => Number(String(x || '').replace(/^remote-/, '').trim()))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      );
+
+    const regIdSet = toNumericSet(params.recordIds?.registryIds);
+    const subIdSet = toNumericSet(params.recordIds?.submissionIds);
+    const forumIdSet = toNumericSet(params.recordIds?.forumIds);
+    const projIdSet = toNumericSet(params.recordIds?.projectIds);
+
+    // 1. Submissions to delete
+    const allSubs = await db.select().from(submissions);
+    const subDeleteIds = allSubs
+      .filter(
+        (s) =>
+          subIdSet.has(s.id) ||
+          matchesTeamLabelServer(s.estudianteNombre, grupoCompact, equipoCompact, isSinEquipo)
+      )
+      .map((s) => s.id);
+
+    if (subDeleteIds.length > 0) {
+      await db.delete(submissions).where(inArray(submissions.id, subDeleteIds));
+    }
+
+    // 2. Team registry rows
+    const allRegs = await db.select().from(teamRegistry);
+    const matchedRegs = allRegs.filter(
+      (r) =>
+        regIdSet.has(r.id) ||
+        matchesGroupTeamColsServer(r.grupo, r.equipo, grupoCompact, equipoCompact, isSinEquipo)
+    );
+
+    let resultPenalty = 0;
+
+    if (params.modo === 'probando') {
+      if (matchedRegs.length > 0) {
+        await db
+          .delete(teamRegistry)
+          .where(inArray(teamRegistry.id, matchedRegs.map((r) => r.id)));
+      }
+
+      const allForo = await db.select().from(forumPosts);
+      const foroDeleteIds = allForo
+        .filter(
+          (f) =>
+            forumIdSet.has(f.id) ||
+            matchesTeamLabelServer(f.autor, grupoCompact, equipoCompact, isSinEquipo)
+        )
+        .map((f) => f.id);
+      if (foroDeleteIds.length > 0) {
+        await db.delete(forumPosts).where(inArray(forumPosts.id, foroDeleteIds));
+      }
+
+      const allProjs = await db.select({ id: finalProjects.id, grupo: finalProjects.grupo, equipo: finalProjects.equipo }).from(finalProjects);
+      const projDeleteIds = allProjs
+        .filter(
+          (p) =>
+            projIdSet.has(p.id) ||
+            matchesGroupTeamColsServer(p.grupo, p.equipo, grupoCompact, equipoCompact, isSinEquipo)
+        )
+        .map((p) => p.id);
+      if (projDeleteIds.length > 0) {
+        await db.delete(finalProjects).where(inArray(finalProjects.id, projDeleteIds));
+      }
+    } else {
+      const delta = params.modo === 'injustificado' ? 2 : 0;
+      if (matchedRegs.length > 0) {
+        for (const reg of matchedRegs) {
+          const nextPenalty = (reg.penalizacionPts || 0) + delta;
+          resultPenalty = Math.max(resultPenalty, nextPenalty);
+          await db
+            .update(teamRegistry)
+            .set({
+              jefeEquipo: '',
+              integrantes: '',
+              totalIntegrantes: 0,
+              reinicios: (reg.reinicios || 0) + 1,
+              penalizacionPts: nextPenalty,
+              ultimoMotivoReinicio: params.modo,
+            })
+            .where(eq(teamRegistry.id, reg.id));
+        }
+      } else if (params.modo === 'injustificado') {
+        resultPenalty = 2;
+        const nowLabel = formatEsTimestamp();
+        await db.insert(teamRegistry).values({
+          grupo: params.grupo.trim(),
+          equipo: params.equipo.trim(),
+          jefeEquipo: '',
+          integrantes: '',
+          totalIntegrantes: 0,
+          fechaRegistro: nowLabel,
+          fechaLimite: DEFAULT_DEADLINE_LABEL,
+          ultimoAcceso: nowLabel,
+          reinicios: 1,
+          penalizacionPts: 2,
+          ultimoMotivoReinicio: 'injustificado',
+        });
+      }
+    }
+
+    return {
+      ok: true,
+      serverVersion: DEFAULT_SERVER_VERSION,
+      entregasEliminadas: subDeleteIds.length,
+      modo: params.modo,
+      justificado: params.modo !== 'injustificado',
+      penalizacionPts: resultPenalty,
+    };
+  } catch (error) {
+    console.error('Database query failed in resetTeamProgressRecord:', error);
+    throw new Error('No se pudo reiniciar el registro del equipo.', { cause: error });
+  }
+}
+
+export async function clearTeamPenaltyRecord(grupo: string, equipo: string): Promise<number> {
+  try {
+    await ensureClassroomInitialized();
+    const gNorm = compactNorm(grupo);
+    const eNorm = compactNorm(equipo);
+    const isSinEquipo = !eNorm || eNorm === 'sinequipo';
+
+    const allRegs = await db.select().from(teamRegistry);
+    const matched = allRegs.filter((r) =>
+      matchesGroupTeamColsServer(r.grupo, r.equipo, gNorm, eNorm, isSinEquipo)
+    );
+
+    if (matched.length > 0) {
+      await db
+        .update(teamRegistry)
+        .set({ penalizacionPts: 0 })
+        .where(inArray(teamRegistry.id, matched.map((r) => r.id)));
+    }
+    return 0;
+  } catch (error) {
+    console.error('Database query failed in clearTeamPenaltyRecord:', error);
+    throw new Error('No se pudo retirar la penalización.', { cause: error });
+  }
+}
+
+export async function clearAllRecordsData(): Promise<{
+  ok: boolean;
+  serverVersion: string;
+  serverEpoch: string;
+}> {
+  try {
+    await ensureClassroomInitialized();
+    await db.delete(teamRegistry);
+    await db.delete(submissions);
+    await db.delete(finalProjects);
+    await db.delete(forumPosts).where(ne(forumPosts.rol, 'profesor'));
+
+    const nextEpoch = `epoch-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    await db
+      .insert(appSettings)
+      .values({ key: 'server_epoch', value: nextEpoch })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: nextEpoch, updatedAt: new Date() },
+      });
+
+    return {
+      ok: true,
+      serverVersion: DEFAULT_SERVER_VERSION,
+      serverEpoch: nextEpoch,
+    };
+  } catch (error) {
+    console.error('Database query failed in clearAllRecordsData:', error);
+    throw new Error('No se pudieron borrar todos los registros.', { cause: error });
+  }
+}
+
+function validateBase64ProjectBytes(
+  fileName: string,
+  base64: string
+): { ok: true; mimeType: string } | { ok: false; error: string } {
+  const lower = fileName.trim().toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  const isOpenXml = lower.endsWith('.docx') || lower.endsWith('.pptx');
+  const isLegacy = lower.endsWith('.doc') || lower.endsWith('.ppt');
+
+  if (!isPdf && !isOpenXml && !isLegacy) {
+    return {
+      ok: false,
+      error: 'Formato no permitido. Sube un archivo Word (.doc/.docx), PDF (.pdf) o PowerPoint (.ppt/.pptx).',
+    };
+  }
+
+  const cleanBase64 = base64.replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanBase64 || cleanBase64.length > 7_500_000) {
+    return {
+      ok: false,
+      error: 'El archivo está vacío o supera el límite permitido de 5 MB.',
+    };
+  }
+
+  const buf = Buffer.from(cleanBase64, 'base64');
+  if (buf.length === 0 || buf.length > 5.5 * 1024 * 1024) {
+    return {
+      ok: false,
+      error: 'El archivo supera el tamaño máximo de 5 MB.',
+    };
+  }
+
+  if (isPdf && buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    return { ok: false, error: 'El archivo PDF no tiene una cabecera válida.' };
+  }
+  if (isOpenXml && !(buf[0] === 0x50 && buf[1] === 0x4b)) {
+    return { ok: false, error: 'El documento Office (.docx/.pptx) no es válido.' };
+  }
+  if (isLegacy && !(buf[0] === 0xd0 && buf[1] === 0xcf)) {
+    return { ok: false, error: 'El documento Office (.doc/.ppt) no es válido.' };
+  }
+
+  const mimeType = isPdf
+    ? 'application/pdf'
+    : lower.endsWith('.docx')
+    ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    : lower.endsWith('.pptx')
+    ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    : lower.endsWith('.doc')
+    ? 'application/msword'
+    : 'application/vnd.ms-powerpoint';
+
+  return { ok: true, mimeType };
+}
+
+export async function uploadFinalProjectRecord(params: {
+  cursoId: string;
+  grupo: string;
+  equipo: string;
+  integrantes: string;
+  subidoPor: string;
+  comentario: string;
+  archivoNombre: string;
+  archivoTipo: string;
+  archivoTamano: string;
+  archivoBase64: string;
+  evidenciaMoodle: string;
+  isProfessor: boolean;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const status = await getServerStatusConfig();
+    const cfg = status.uploadConfig;
+
+    if (!params.isProfessor) {
+      if (!status.servidorActivo) {
+        return { ok: false, error: 'El docente cerró la recepción del curso.' };
+      }
+      if (!cfg.abierta) {
+        return { ok: false, error: 'El profesor cerró la recepción de proyectos finales.' };
+      }
+      if (
+        cfg.gruposCerrados.some(
+          (g) => compactNorm(g) === compactNorm(params.grupo)
+        )
+      ) {
+        return {
+          ok: false,
+          error: `Las subidas están cerradas para el grupo ${params.grupo}.`,
+        };
+      }
+      if (cfg.fechaLimite) {
+        const deadlineMs = Date.parse(cfg.fechaLimite);
+        if (!Number.isNaN(deadlineMs) && Date.now() > deadlineMs) {
+          return { ok: false, error: 'El plazo límite de entrega ya venció.' };
+        }
+      }
+    }
+
+    const existing = await db
+      .select({
+        id: finalProjects.id,
+        grupo: finalProjects.grupo,
+        equipo: finalProjects.equipo,
+      })
+      .from(finalProjects);
+
+    const sameGroup = existing.filter(
+      (p) => compactNorm(p.grupo) === compactNorm(params.grupo)
+    );
+
+    if (cfg.maxPorGrupo > 0 && sameGroup.length >= cfg.maxPorGrupo) {
+      return {
+        ok: false,
+        error: `El grupo ${params.grupo} ya alcanzó el límite de ${cfg.maxPorGrupo} entregas.`,
+      };
+    }
+
+    if (sameGroup.some((p) => compactNorm(p.equipo) === compactNorm(params.equipo))) {
+      return {
+        ok: false,
+        error: `${params.equipo} de ${params.grupo} ya tiene un proyecto registrado.`,
+      };
+    }
+
+    const validatedFile = validateBase64ProjectBytes(
+      params.archivoNombre,
+      params.archivoBase64
+    );
+    if (!validatedFile.ok) {
+      return { ok: false, error: validatedFile.error };
+    }
+
+    const cleanBase64 = params.archivoBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    const fecha = formatEsTimestamp();
+
+    const [created] = await db
+      .insert(finalProjects)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        grupo: params.grupo.trim(),
+        equipo: params.equipo.trim(),
+        integrantes: params.integrantes.trim(),
+        subidoPor: params.subidoPor.trim(),
+        comentario: params.comentario.trim(),
+        archivoNombre: params.archivoNombre.trim(),
+        archivoTipo: params.archivoTipo || validatedFile.mimeType,
+        archivoTamano: params.archivoTamano.trim(),
+        archivoBase64: cleanBase64,
+        evidenciaMoodle: params.evidenciaMoodle || '{}',
+        fecha,
+        estado: 'Enviado para calificar',
+      })
+      .returning({
+        id: finalProjects.id,
+        fecha: finalProjects.fecha,
+      });
+
+    return {
+      ok: true,
+      id: String(created.id),
+      fecha: created.fecha,
+      archivo_url: `/api/projects/${created.id}/file`,
+    };
+  } catch (error) {
+    console.error('Database query failed in uploadFinalProjectRecord:', error);
+    throw new Error('No se pudo guardar el proyecto final.', { cause: error });
+  }
+}
+
+export async function getFinalProjectsList(params: {
+  isProfessor: boolean;
+  grupo?: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const status = await getServerStatusConfig();
+
+    const rows = await db
+      .select({
+        id: finalProjects.id,
+        cursoId: finalProjects.cursoId,
+        grupo: finalProjects.grupo,
+        equipo: finalProjects.equipo,
+        integrantes: finalProjects.integrantes,
+        subidoPor: finalProjects.subidoPor,
+        comentario: finalProjects.comentario,
+        archivoNombre: finalProjects.archivoNombre,
+        archivoTipo: finalProjects.archivoTipo,
+        archivoTamano: finalProjects.archivoTamano,
+        evidenciaMoodle: finalProjects.evidenciaMoodle,
+        fecha: finalProjects.fecha,
+        estado: finalProjects.estado,
+        notaTeoria: finalProjects.notaTeoria,
+        notaPractica: finalProjects.notaPractica,
+        notaTotal: finalProjects.notaTotal,
+        claveJson: finalProjects.claveJson,
+        retroalimentacion: finalProjects.retroalimentacion,
+      })
+      .from(finalProjects)
+      .orderBy(asc(finalProjects.id));
+
+    const targetGroup = params.grupo ? compactNorm(params.grupo) : '';
+
+    const proyectos = rows
+      .filter((r) => params.isProfessor || !targetGroup || compactNorm(r.grupo) === targetGroup)
+      .map((r) => {
+        const isPdf =
+          r.archivoTipo.toLowerCase().includes('pdf') ||
+          r.archivoNombre.toLowerCase().endsWith('.pdf');
+        return {
+          id: String(r.id),
+          curso_id: r.cursoId,
+          grupo: r.grupo,
+          equipo: r.equipo,
+          integrantes: r.integrantes,
+          subido_por: r.subidoPor,
+          comentario: r.comentario,
+          archivo_id: String(r.id),
+          archivo_nombre: r.archivoNombre,
+          archivo_url: params.isProfessor ? `/api/projects/${r.id}/file` : '',
+          archivo_preview_url:
+            params.isProfessor && isPdf ? `/api/projects/${r.id}/file?inline=1` : '',
+          archivo_download_url: params.isProfessor ? `/api/projects/${r.id}/file?download=1` : '',
+          archivo_tipo: r.archivoTipo,
+          archivo_tamano: r.archivoTamano,
+          evidencia_moodle: r.evidenciaMoodle,
+          fecha: r.fecha,
+          estado:
+            r.estado === 'Calificado' ? ('Calificado' as const) : ('Enviado para calificar' as const),
+          nota_teoria: r.notaTeoria,
+          nota_practica: r.notaPractica,
+          nota_total: r.notaTotal,
+          clave_json: r.claveJson,
+          retroalimentacion: r.retroalimentacion,
+        };
+      });
+
+    return {
+      proyectos,
+      configSubidas: status.uploadConfig,
+    };
+  } catch (error) {
+    console.error('Database query failed in getFinalProjectsList:', error);
+    throw new Error('No se pudieron cargar los proyectos finales.', { cause: error });
+  }
+}
+
+export async function getFinalProjectFileById(id: number) {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db
+      .select({
+        id: finalProjects.id,
+        archivoNombre: finalProjects.archivoNombre,
+        archivoTipo: finalProjects.archivoTipo,
+        archivoBase64: finalProjects.archivoBase64,
+      })
+      .from(finalProjects)
+      .where(eq(finalProjects.id, id))
+      .limit(1);
+
+    return rows[0] || null;
+  } catch (error) {
+    console.error('Database query failed in getFinalProjectFileById:', error);
+    throw new Error('No se pudo leer el archivo del proyecto.', { cause: error });
+  }
+}
+
+export async function gradeFinalProjectRecord(params: {
+  id: number;
+  notaTeoria: number;
+  notaPractica: number;
+  claveJson: string;
+  retroalimentacion: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const nt = Math.max(0, Math.min(40, Math.round(params.notaTeoria * 10) / 10));
+    const np = Math.max(0, Math.min(60, Math.round(params.notaPractica * 10) / 10));
+    const total = Math.round((nt + np) * 10) / 10;
+
+    const [updated] = await db
+      .update(finalProjects)
+      .set({
+        estado: 'Calificado',
+        notaTeoria: nt,
+        notaPractica: np,
+        notaTotal: total,
+        claveJson: params.claveJson || '[]',
+        retroalimentacion: params.retroalimentacion.trim(),
+      })
+      .where(eq(finalProjects.id, params.id))
+      .returning({ id: finalProjects.id });
+
+    return Boolean(updated);
+  } catch (error) {
+    console.error('Database query failed in gradeFinalProjectRecord:', error);
+    throw new Error('No se pudo guardar la calificación del proyecto.', { cause: error });
+  }
+}
+
+export async function deleteFinalProjectRecord(id: number): Promise<boolean> {
+  try {
+    await ensureClassroomInitialized();
+    const deleted = await db
+      .delete(finalProjects)
+      .where(eq(finalProjects.id, id))
+      .returning({ id: finalProjects.id });
+    return deleted.length > 0;
+  } catch (error) {
+    console.error('Database query failed in deleteFinalProjectRecord:', error);
+    throw new Error('No se pudo eliminar el proyecto.', { cause: error });
+  }
+}
+
+export async function clearAllFinalProjectsRecord(): Promise<void> {
+  try {
+    await ensureClassroomInitialized();
+    await db.delete(finalProjects);
+  } catch (error) {
+    console.error('Database query failed in clearAllFinalProjectsRecord:', error);
+    throw new Error('No se pudieron limpiar los proyectos finales.', { cause: error });
+  }
+}
+
+export { ALLOWED_GROUPS };

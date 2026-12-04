@@ -25,6 +25,7 @@ import {
 } from '../data/cybersecurityCourse';
 import {
   ServerClosedError,
+  authenticateProfessorWithGoogle,
   authenticateStudentGroupWithSheets,
   fetchServerStatus,
   getLocalServerClosedFlag,
@@ -35,6 +36,7 @@ import {
   verifyLocalProfessorPassword,
   verifyOrLockLocalTeamRoster,
 } from '../services/appsScriptApi';
+import { useAuth } from '../context/AuthContext';
 import type { GradeLevelId, UserSession } from '../types/moodle';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
@@ -82,7 +84,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [clave, setClave] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { signInWithGoogle } = useAuth();
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -210,6 +214,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
   };
 
+  const handleProfessorGoogleLogin = async () => {
+    if (cooldownSeconds > 0) return;
+    setError(null);
+    setGoogleLoading(true);
+    try {
+      const { token } = await signInWithGoogle();
+      const session = await authenticateProfessorWithGoogle(token);
+      setFailedAttempts(0);
+      onLoginSuccess(session);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo verificar tu cuenta de Google.';
+      registerFailure(msg);
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cooldownSeconds > 0) return;
@@ -227,18 +249,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         setFailedAttempts(0);
         onLoginSuccess(session);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'No se pudo conectar con Google Sheets.';
+        const msg = err instanceof Error ? err.message : 'No se pudo conectar con el servidor del aula.';
         const normalized = msg
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase();
-        const sheetUninitialized =
-          normalized.includes('no existe') ||
+        const serverUnreachable =
           normalized.includes('failed to fetch') ||
           normalized.includes('network') ||
-          normalized.includes('aborted');
+          normalized.includes('aborted') ||
+          normalized.includes('temporalmente');
 
-        if (sheetUninitialized && (await verifyLocalProfessorPassword(clave))) {
+        if (serverUnreachable && (await verifyLocalProfessorPassword(clave))) {
           setFailedAttempts(0);
           onLoginSuccess({
             id: 1,
@@ -250,13 +272,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           return;
         }
 
-        if (normalized.includes('no existe')) {
-          registerFailure(
-            'Tu hoja de Google aún no tiene la pestaña "usuarios". Usa tu contraseña actual.'
-          );
-        } else {
-          registerFailure(msg);
-        }
+        registerFailure(msg);
       } finally {
         setLoading(false);
       }
@@ -295,7 +311,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
     try {
       let serverReason =
-        'No se pudo contactar con el servidor de Google Sheets en este momento.';
+        'No se pudo contactar con el servidor del Aula Virtual en este momento.';
       let serverRejectedCredentials = false;
       try {
         const session = await authenticateStudentGroupWithSheets(
@@ -366,11 +382,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           .toLowerCase();
         if (normalized.includes('incorrect')) {
           serverRejectedCredentials = true;
-        } else if (normalized.includes('no existe')) {
-          serverReason =
-            'El servidor respondió, pero este grupo aún no coincide en Google Sheets (ejecuta configurarDefinitivoIPU en Apps Script y publica una nueva versión, o revisa la contraseña).';
         } else if (msg) {
-          serverReason = `Sin conexión verificada con Google Sheets (${msg}).`;
+          serverReason = `Sin conexión verificada con el servidor (${msg}).`;
         }
       }
 
@@ -620,7 +633,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 <p className="mt-1 text-xs text-[#6A737B]">
                   {mode === 'estudiante'
                     ? 'Identifica a tu grado, grupo y equipo de trabajo antes de iniciar'
-                    : 'Autenticación protegida con tu hoja de Google Sheets'}
+                    : 'Acceso protegido con cuenta Google del docente o credenciales del aula'}
                 </p>
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -847,6 +860,33 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   )
                 ) : (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => void handleProfessorGoogleLogin()}
+                      disabled={googleLoading || loading || cooldownSeconds > 0}
+                      className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#CED4DA] bg-white px-4 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#F8F9FA] disabled:opacity-60"
+                    >
+                      {googleLoading ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin text-[#0F6CBF]" aria-hidden="true" />
+                          <span>Verificando cuenta Google...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Shield className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                          <span>Entrar con Google (Docente)</span>
+                        </>
+                      )}
+                    </button>
+
+                    <div className="relative flex items-center py-1">
+                      <div className="flex-grow border-t border-[#DEE2E6]" />
+                      <span className="mx-3 shrink-0 text-[11px] font-medium text-[#6A737B]">
+                        o con tu usuario del aula
+                      </span>
+                      <div className="flex-grow border-t border-[#DEE2E6]" />
+                    </div>
+
                     <div>
                       <label
                         htmlFor="login-usuario"

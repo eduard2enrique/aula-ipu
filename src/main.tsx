@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { AppErrorBoundary } from './components/AppErrorBoundary.tsx';
+import { AuthProvider } from './context/AuthContext.tsx';
 import { repairCachesAndReload } from './utils/appUpdater.ts';
 import './index.css';
 
@@ -50,7 +51,9 @@ const updateSW = registerSW({
 
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
-    <App />
+    <AuthProvider>
+      <App />
+    </AuthProvider>
   </AppErrorBoundary>
 );
 window.__AULA_MOUNTED__ = true;

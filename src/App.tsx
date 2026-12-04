@@ -54,12 +54,15 @@ import {
   getLocalServerClosedFlag,
   getLocalTeamPenalty,
   isSafePdfReference,
+  logoutFromClassroom,
   registerTeamSessionInSheets,
   resetLocalTeamLock,
   resetTeamProgressInSheets,
+  restoreSessionFromServer,
   setLocalTeamPenalty,
   tryExtendedAction,
 } from './services/appsScriptApi';
+import { useAuth } from './context/AuthContext';
 import type {
   Assignment,
   Course,
@@ -132,12 +135,17 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function sanitizeSessionForStorage(session: UserSession): UserSession {
+  const { token: _omitToken, ...rest } = session;
+  return rest;
+}
+
 function readProfReturnSession(): UserSession | null {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEYS.profReturnSession);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UserSession;
-    return parsed && parsed.rol === 'profesor' ? parsed : null;
+    return parsed && parsed.rol === 'profesor' ? sanitizeSessionForStorage(parsed) : null;
   } catch {
     return null;
   }
@@ -170,6 +178,7 @@ function toEmbeddablePdfUrl(url: string): string {
 }
 
 export default function App() {
+  const { signOutFirebase } = useAuth();
   const [returnableProfSession, setReturnableProfSession] = useState<UserSession | null>(() =>
     readProfReturnSession()
   );
@@ -184,7 +193,7 @@ export default function App() {
       }
       return null;
     }
-    return saved;
+    return saved ? sanitizeSessionForStorage(saved) : null;
   });
   const [mainView, setMainView] = useState<MainView>('inicio');
   const [courseTab, setCourseTab] = useState<CourseTab>('contenido');
@@ -307,8 +316,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      if (user) localStorage.setItem(STORAGE_KEYS.session, JSON.stringify(user));
-      else localStorage.removeItem(STORAGE_KEYS.session);
+      if (user) {
+        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify(sanitizeSessionForStorage(user)));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.session);
+      }
     } catch {
       // Ignore storage error
     }
@@ -672,6 +684,31 @@ export default function App() {
       setSyncing(false);
     }
   }, [user, returnableProfSession, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue, destroyInvalidatedStudentSession]);
+
+  useEffect(() => {
+    if (!user || user.source !== 'sheets') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    let cancelled = false;
+    void restoreSessionFromServer().then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.usuario) {
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                serverEpoch: res.serverEpoch || prev.serverEpoch,
+                fechaLimite: res.fechaLimite || prev.fechaLimite,
+              }
+            : prev
+        );
+      } else if (user.rol === 'estudiante' && !returnableProfSession && getLocalServerClosedFlag()) {
+        destroyInvalidatedStudentSession();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.rol, user?.source, returnableProfSession, destroyInvalidatedStudentSession]);
 
   useEffect(() => {
     if (user) {
@@ -1171,7 +1208,7 @@ export default function App() {
       setForumNotice(
         ok
           ? 'Mensaje eliminado del foro compartido.'
-          : 'Eliminado en esta vista; si usas la versión anterior de Code.gs, actualiza tu script para borrarlo también en Sheets.'
+          : 'Eliminado en esta vista; se sincronizará con el servidor al reconectarse.'
       );
     } else {
       setForumNotice('Mensaje eliminado del foro.');
@@ -1545,12 +1582,13 @@ export default function App() {
 
   const handleEnterProfessorTestPreview = (grupo: string, equipo: string) => {
     if (user.rol !== 'profesor') return;
+    const sanitizedProf = sanitizeSessionForStorage(user);
     try {
-      sessionStorage.setItem(STORAGE_KEYS.profReturnSession, JSON.stringify(user));
+      sessionStorage.setItem(STORAGE_KEYS.profReturnSession, JSON.stringify(sanitizedProf));
     } catch {
       // Ignore storage error
     }
-    setReturnableProfSession(user);
+    setReturnableProfSession(sanitizedProf);
     setStudentTeam(equipo);
     setStudentMemberName('Prueba Docente');
     setUser({
@@ -1562,7 +1600,6 @@ export default function App() {
       equipo,
       jefeEquipo: 'Prueba Docente',
       integrantes: 'Prueba Docente (Sesión de verificación)',
-      token: user.token,
       source: user.source,
       serverEpoch: user.serverEpoch,
       penalizacionPts: getLocalTeamPenalty(grupo, equipo),
@@ -1596,6 +1633,8 @@ export default function App() {
     }
     setReturnableProfSession(null);
     setUser(null);
+    void logoutFromClassroom();
+    void signOutFirebase();
   };
 
   const getMySubmissionForTask = (tareaId: string | number) =>
@@ -1819,7 +1858,7 @@ export default function App() {
               <div>
                 <p className="text-xs font-medium text-slate-500">
                   {INSTITUTION_NAME} · {user.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'} ·{' '}
-                  {user.source === 'sheets' ? 'Conectado a Google Sheets' : 'Modo Práctica Local'}
+                  {user.source === 'sheets' ? 'Conectado al Aula Virtual' : 'Modo Práctica Local'}
                 </p>
                 <h1 className="mt-1 font-display text-2xl font-bold text-slate-900 sm:text-3xl">
                   Hola, {user.nombre}
