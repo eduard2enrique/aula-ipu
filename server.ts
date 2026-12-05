@@ -124,7 +124,8 @@ async function startServer(): Promise<void> {
     try {
       await ensureClassroomInitialized();
       res.status(200).json({ ok: true, status: 'ready' });
-    } catch {
+    } catch (err) {
+      console.error('Healthcheck error:', err);
       res.status(503).json({ ok: false, error: 'Servicio temporalmente no disponible.' });
     }
   });

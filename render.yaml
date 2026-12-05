@@ -4,13 +4,13 @@ services:
     runtime: node
     plan: free
     buildCommand: npm install --include=dev --legacy-peer-deps && npm run build
-    startCommand: npm start
+    startCommand: ./node_modules/.bin/tsx server.ts
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 22.14.0
+        value: 22.18.0
       - key: SESSION_SECRET
         generateValue: true
       - key: DATABASE_URL
