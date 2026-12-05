@@ -6,16 +6,41 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
-export const createPool = () => {
-  if (!global._postgresPool) {
-    global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
+function buildPoolConfig() {
+  const connectionString = process.env.DATABASE_URL?.trim();
+  if (connectionString && !process.env.SQL_HOST?.trim()) {
+    const isLocalOrInternal =
+      connectionString.includes('localhost') ||
+      connectionString.includes('127.0.0.1') ||
+      connectionString.includes('.internal') ||
+      connectionString.includes('sslmode=disable');
+    const forceDisableSsl = process.env.SQL_SSL === 'false';
+    const forceEnableSsl = process.env.SQL_SSL === 'true';
+    const useSsl = forceEnableSsl || (!forceDisableSsl && !isLocalOrInternal);
+
+    return {
+      connectionString,
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
       max: 10,
       connectionTimeoutMillis: 15000,
-    });
+    };
+  }
+
+  return {
+    host: process.env.SQL_HOST,
+    port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : undefined,
+    user: process.env.SQL_USER,
+    password: process.env.SQL_PASSWORD,
+    database: process.env.SQL_DB_NAME,
+    ...(process.env.SQL_SSL === 'true' ? { ssl: { rejectUnauthorized: false } } : {}),
+    max: 10,
+    connectionTimeoutMillis: 15000,
+  };
+}
+
+export const createPool = () => {
+  if (!global._postgresPool) {
+    global._postgresPool = new Pool(buildPoolConfig());
 
     global._postgresPool.on('error', (err) => {
       console.error('Unexpected error on idle SQL pool client:', err);
@@ -24,6 +49,6 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
+export const pool = createPool();
 
 export const db = drizzle(pool, { schema });

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { asc, count, eq, inArray, ne } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, pool } from './index.ts';
 import {
   appSettings,
   classroomAccounts,
@@ -162,10 +162,132 @@ function matchesGroupTeamColsServer(
   return false;
 }
 
+async function ensureSchemaTablesExist(): Promise<void> {
+  try {
+    await pool.query('SELECT 1 FROM app_settings LIMIT 1');
+    return;
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code && code !== '42P01') {
+      throw err;
+    }
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      uid TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL,
+      rol TEXT NOT NULL DEFAULT 'estudiante',
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS classroom_accounts (
+      id SERIAL PRIMARY KEY,
+      usuario TEXT NOT NULL UNIQUE,
+      nombre TEXT NOT NULL,
+      rol TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS courses (
+      id SERIAL PRIMARY KEY,
+      titulo TEXT NOT NULL,
+      descripcion TEXT NOT NULL DEFAULT '',
+      profesor_id TEXT NOT NULL DEFAULT '1',
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS materials (
+      id SERIAL PRIMARY KEY,
+      curso_id TEXT NOT NULL,
+      titulo TEXT NOT NULL,
+      tipo TEXT NOT NULL,
+      contenido TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS tasks (
+      id SERIAL PRIMARY KEY,
+      curso_id TEXT NOT NULL,
+      titulo TEXT NOT NULL,
+      instrucciones TEXT NOT NULL,
+      fecha_entrega TEXT NOT NULL DEFAULT 'Esta semana',
+      puntos INTEGER NOT NULL DEFAULT 100,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS team_registry (
+      id SERIAL PRIMARY KEY,
+      grupo TEXT NOT NULL,
+      equipo TEXT NOT NULL,
+      jefe_equipo TEXT NOT NULL DEFAULT '',
+      integrantes TEXT NOT NULL DEFAULT '',
+      total_integrantes INTEGER NOT NULL DEFAULT 0,
+      fecha_registro TEXT NOT NULL,
+      fecha_limite TEXT NOT NULL DEFAULT 'Fin del período académico',
+      ultimo_acceso TEXT NOT NULL,
+      reinicios INTEGER NOT NULL DEFAULT 0,
+      penalizacion_pts INTEGER NOT NULL DEFAULT 0,
+      ultimo_motivo_reinicio TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS submissions (
+      id SERIAL PRIMARY KEY,
+      curso_id TEXT NOT NULL DEFAULT 'ciberseguridad-ipu',
+      tarea_id TEXT NOT NULL,
+      estudiante_id TEXT NOT NULL DEFAULT '1',
+      estudiante_nombre TEXT NOT NULL,
+      grupo TEXT NOT NULL DEFAULT '',
+      texto TEXT NOT NULL,
+      fecha TEXT NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'Enviado para calificar',
+      puntos INTEGER,
+      retroalimentacion TEXT NOT NULL DEFAULT '',
+      auto_evaluada BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS forum_posts (
+      id SERIAL PRIMARY KEY,
+      curso_id TEXT NOT NULL DEFAULT 'ciberseguridad-ipu',
+      autor TEXT NOT NULL,
+      rol TEXT NOT NULL DEFAULT 'estudiante',
+      fecha TEXT NOT NULL,
+      mensaje TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS final_projects (
+      id SERIAL PRIMARY KEY,
+      curso_id TEXT NOT NULL DEFAULT 'ciberseguridad-ipu',
+      grupo TEXT NOT NULL,
+      equipo TEXT NOT NULL,
+      integrantes TEXT NOT NULL,
+      subido_por TEXT NOT NULL DEFAULT '',
+      comentario TEXT NOT NULL DEFAULT '',
+      archivo_nombre TEXT NOT NULL,
+      archivo_tipo TEXT NOT NULL,
+      archivo_tamano TEXT NOT NULL,
+      archivo_base64 TEXT NOT NULL,
+      evidencia_moodle TEXT NOT NULL DEFAULT '{}',
+      fecha TEXT NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'Enviado para calificar',
+      nota_teoria DOUBLE PRECISION,
+      nota_practica DOUBLE PRECISION,
+      nota_total DOUBLE PRECISION,
+      clave_json TEXT NOT NULL DEFAULT '[]',
+      retroalimentacion TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+  `);
+}
+
 export async function ensureClassroomInitialized(): Promise<void> {
   if (!seedInitPromise) {
     seedInitPromise = (async () => {
       try {
+        await ensureSchemaTablesExist();
         const defaultEpoch = `epoch-${Date.now()}`;
         await db
           .insert(appSettings)

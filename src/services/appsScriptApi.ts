@@ -448,6 +448,11 @@ async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<
     try {
       parsed = JSON.parse(text) as T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
     } catch {
+      if (res.status === 405) {
+        throw new Error(
+          'Esta dirección solo sirve archivos estáticos (como GitHub Pages) y no tiene conectado el servidor del aula (HTTP 405). Abre la aplicación desde su enlace activo de Cloud Run / AI Studio.'
+        );
+      }
       throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
     }
 

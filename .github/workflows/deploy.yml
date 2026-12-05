@@ -1,8 +1,9 @@
-name: Deploy PWA to GitHub Pages
+name: Deploy Static Preview (Deprecated - Use Node.js + PostgreSQL Host)
 
+# Nota: La plataforma usa backend Node.js (server.ts) + PostgreSQL.
+# GitHub Pages solo sirve archivos estáticos y devuelve HTTP 405 al iniciar sesión.
+# Usa Render (render.yaml), Railway, Koyeb o Cloud Run conectado a este repositorio.
 on:
-  push:
-    branches: ['main', 'master']
   workflow_dispatch:
 
 permissions:
