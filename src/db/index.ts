@@ -9,14 +9,26 @@ declare global {
 function buildPoolConfig() {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (connectionString && !process.env.SQL_HOST?.trim()) {
+    let parsedHost = '';
+    try {
+      parsedHost = new URL(connectionString).hostname.toLowerCase();
+    } catch {
+      parsedHost = '';
+    }
+    const requiresSslParam =
+      connectionString.includes('sslmode=require') ||
+      connectionString.includes('sslmode=verify-full');
     const isLocalOrInternal =
-      connectionString.includes('localhost') ||
-      connectionString.includes('127.0.0.1') ||
-      connectionString.includes('.internal') ||
-      connectionString.includes('sslmode=disable');
+      connectionString.includes('sslmode=disable') ||
+      parsedHost === 'localhost' ||
+      parsedHost === '127.0.0.1' ||
+      parsedHost.endsWith('.internal') ||
+      (Boolean(parsedHost) && !parsedHost.includes('.'));
     const forceDisableSsl = process.env.SQL_SSL === 'false';
     const forceEnableSsl = process.env.SQL_SSL === 'true';
-    const useSsl = forceEnableSsl || (!forceDisableSsl && !isLocalOrInternal);
+    const useSsl =
+      forceEnableSsl ||
+      (!forceDisableSsl && (requiresSslParam || !isLocalOrInternal));
 
     return {
       connectionString,
