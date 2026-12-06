@@ -2305,7 +2305,21 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                         <strong>Lista:</strong> {team.integrantes || '—'}
                                       </p>
                                       <p className="text-[11px] text-slate-500">
-                                        <strong>Límite:</strong> {team.fechaLimite || 'Fin del período'}
+                                        <strong>Límite:</strong>{' '}
+                                        {(() => {
+                                          const raw = team.fechaLimite || '';
+                                          if (!raw) return 'Fin del período';
+                                          const ms = Date.parse(raw);
+                                          return Number.isNaN(ms)
+                                            ? raw
+                                            : new Date(ms).toLocaleString('es-ES', {
+                                                day: '2-digit',
+                                                month: 'short',
+                                                year: 'numeric',
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                              });
+                                        })()}
                                         {team.reinicios
                                           ? ` · Reiniciado ${team.reinicios}x (${team.ultimoMotivoReinicio || 'sin motivo'})`
                                           : ''}

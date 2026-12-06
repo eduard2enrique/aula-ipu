@@ -190,6 +190,77 @@ function toEmbeddablePdfUrl(url: string): string {
   return url;
 }
 
+function formatDeadlineInfo(
+  uploadConfig: UploadControlConfig,
+  userDeadline?: string,
+  studentGroup?: string
+): { label: string; statusText: string; urgent: boolean; closed: boolean } {
+  const candidate = uploadConfig.fechaLimite || userDeadline || '';
+  const ms = candidate ? Date.parse(candidate) : NaN;
+  const formatted = !candidate
+    ? 'Fin del período académico'
+    : Number.isNaN(ms)
+    ? candidate
+    : new Date(ms).toLocaleString('es-ES', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+  const groupNorm = (studentGroup || '').trim().toLowerCase().replace(/\s+/g, '');
+  const isGroupClosed = Boolean(
+    groupNorm &&
+      (uploadConfig.gruposCerrados || []).some(
+        (g) => g.trim().toLowerCase().replace(/\s+/g, '') === groupNorm
+      )
+  );
+  if (!uploadConfig.abierta || isGroupClosed) {
+    return {
+      label: formatted,
+      statusText: isGroupClosed
+        ? `Subidas cerradas para ${studentGroup}`
+        : 'Recepción cerrada por el docente',
+      urgent: true,
+      closed: true,
+    };
+  }
+  if (!Number.isNaN(ms)) {
+    const diffMs = ms - Date.now();
+    if (diffMs <= 0) {
+      return {
+        label: formatted,
+        statusText: 'Plazo vencido · Subidas bloqueadas',
+        urgent: true,
+        closed: true,
+      };
+    }
+    const diffHours = Math.ceil(diffMs / (1000 * 60 * 60));
+    if (diffHours <= 48) {
+      return {
+        label: formatted,
+        statusText: `Quedan ${diffHours} h · Entrega próxima`,
+        urgent: true,
+        closed: false,
+      };
+    }
+    const diffDays = Math.ceil(diffHours / 24);
+    return {
+      label: formatted,
+      statusText: `Recepción abierta · Quedan ${diffDays} días`,
+      urgent: false,
+      closed: false,
+    };
+  }
+  return {
+    label: formatted,
+    statusText: 'Recepción abierta para tu grupo',
+    urgent: false,
+    closed: false,
+  };
+}
+
 export default function App() {
   const { signOutFirebase } = useAuth();
   const [returnableProfSession, setReturnableProfSession] = useState<UserSession | null>(() =>
@@ -809,6 +880,17 @@ export default function App() {
             (user.serverEpoch && srv.serverEpoch && srv.serverEpoch !== user.serverEpoch))
         ) {
           destroyInvalidatedStudentSession();
+          return;
+        }
+        if (srv.ok && srv.uploadConfig) {
+          setUploadConfig(srv.uploadConfig);
+        }
+        if (srv.ok && srv.fechaLimite) {
+          setUser((prev) =>
+            prev && prev.fechaLimite !== srv.fechaLimite
+              ? { ...prev, fechaLimite: srv.fechaLimite }
+              : prev
+          );
         }
       } catch {
         // Ignore transient network failures
@@ -2218,15 +2300,53 @@ export default function App() {
                       ). Solo el profesor puede reiniciar un registro.
                     </p>
                   </div>
-                  <div className="shrink-0 rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-left sm:text-right">
-                    <p className="text-[11px] font-medium text-slate-500">Fecha límite vigente</p>
-                    <p className="font-mono text-xs font-bold text-[#0F6CBF]">
-                      {user.fechaLimite ||
-                        (uploadConfig.fechaLimite
-                          ? new Date(uploadConfig.fechaLimite).toLocaleDateString('es-ES')
-                          : 'Fin del período académico')}
-                    </p>
-                  </div>
+                  {(() => {
+                    const deadlineInfo = formatDeadlineInfo(
+                      uploadConfig,
+                      user.fechaLimite,
+                      user.grupo
+                    );
+                    return (
+                      <div
+                        className={`shrink-0 rounded-xl border bg-white px-3.5 py-2.5 text-left sm:text-right ${
+                          deadlineInfo.closed
+                            ? 'border-red-200'
+                            : deadlineInfo.urgent
+                            ? 'border-amber-300'
+                            : 'border-blue-200'
+                        }`}
+                      >
+                        <p className="text-[11px] font-medium text-slate-500">
+                          Entrega del Proyecto Final
+                        </p>
+                        <p
+                          className={`font-mono text-xs font-bold ${
+                            deadlineInfo.closed
+                              ? 'text-red-700'
+                              : deadlineInfo.urgent
+                              ? 'text-amber-800'
+                              : 'text-[#0F6CBF]'
+                          }`}
+                        >
+                          {deadlineInfo.label}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                          {deadlineInfo.statusText} ·{' '}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCourseId(CYBERSECURITY_COURSE.id);
+                              setCourseTab('proyecto');
+                              setMainView('curso');
+                            }}
+                            className="font-semibold text-[#0F6CBF] hover:underline"
+                          >
+                            Ver entrega
+                          </button>
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               </section>
             )}

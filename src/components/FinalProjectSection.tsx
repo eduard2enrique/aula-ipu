@@ -487,6 +487,59 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           </a>
         </div>
 
+        {/* Always-visible Deadline & Reception Status Strip across all sub-tabs */}
+        <div
+          className={`flex flex-col gap-2 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+            isClosedByTeacher || isGroupClosed || isPastDeadline
+              ? 'border-red-200 bg-red-50/70 text-red-900'
+              : isGroupFull
+              ? 'border-amber-200 bg-amber-50/70 text-amber-900'
+              : 'border-blue-200 bg-blue-50/60 text-slate-800'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            <CalendarClock
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                isClosedByTeacher || isGroupClosed || isPastDeadline
+                  ? 'text-red-600'
+                  : 'text-[#0F6CBF]'
+              }`}
+              aria-hidden="true"
+            />
+            <div>
+              <span className="font-bold">
+                Fecha límite de entrega:{' '}
+                {uploadConfig.fechaLimite
+                  ? formatDeadlineDisplay(uploadConfig.fechaLimite)
+                  : 'Fin del período académico (sin cierre horario fijo)'}
+              </span>
+              <span className="mx-1.5 text-slate-400">·</span>
+              <span>
+                {isClosedByTeacher
+                  ? 'Recepción cerrada por el profesor'
+                  : isGroupClosed
+                  ? `Subidas cerradas para ${activeGroup}`
+                  : isPastDeadline
+                  ? 'Plazo vencido'
+                  : isGroupFull
+                  ? `Cupo completo en ${activeGroup} (${groupProjects.length}/${maxPorGrupo})`
+                  : maxPorGrupo > 0
+                  ? `Recepción abierta (${groupProjects.length}/${maxPorGrupo} entregas en ${activeGroup})`
+                  : `Recepción abierta para ${activeGroup}`}
+              </span>
+            </div>
+          </div>
+          {subTab !== 'entrega' && (
+            <button
+              type="button"
+              onClick={() => setSubTab('entrega')}
+              className="self-start sm:self-center font-semibold text-[#0F6CBF] hover:underline whitespace-nowrap shrink-0"
+            >
+              Ir a subir entrega →
+            </button>
+          )}
+        </div>
+
         {/* Sub-navigation */}
         <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
           <button

@@ -1345,8 +1345,10 @@ export async function registerTeamSessionRecord(params: {
       (r) => compactNorm(r.grupo) === gNorm && compactNorm(r.equipo) === eNorm
     );
 
-    const deadlineLabel =
-      existingTeamRow?.fechaLimite || status.fechaLimite || DEFAULT_DEADLINE_LABEL;
+    const hasConfiguredDeadline = Boolean(status.uploadConfig.fechaLimite);
+    const deadlineLabel = hasConfiguredDeadline
+      ? status.uploadConfig.fechaLimite
+      : existingTeamRow?.fechaLimite || DEFAULT_DEADLINE_LABEL;
     const nowLabel = formatEsTimestamp();
 
     if (existingTeamRow && existingTeamRow.jefeEquipo.trim()) {
@@ -1368,7 +1370,12 @@ export async function registerTeamSessionRecord(params: {
 
       const [updated] = await db
         .update(teamRegistry)
-        .set({ ultimoAcceso: nowLabel })
+        .set({
+          ultimoAcceso: nowLabel,
+          ...(hasConfiguredDeadline && existingTeamRow.fechaLimite !== deadlineLabel
+            ? { fechaLimite: deadlineLabel }
+            : {}),
+        })
         .where(eq(teamRegistry.id, existingTeamRow.id))
         .returning();
 

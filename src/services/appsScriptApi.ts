@@ -1443,6 +1443,7 @@ export async function fetchServerStatus(): Promise<{
   serverEpoch?: string;
   fechaLimite?: string;
   botonProfesorVisible?: boolean;
+  uploadConfig?: UploadControlConfig;
   unsupportedAction?: boolean;
 }> {
   const res = await tryExtendedAction({ accion: 'getServidorEstado' });
@@ -1453,6 +1454,18 @@ export async function fetchServerStatus(): Promise<{
   const epoch = res.data.serverEpoch ? String(res.data.serverEpoch) : undefined;
   const fechaLimite = res.data.fechaLimite ? String(res.data.fechaLimite) : undefined;
   const serverVersion = res.data.serverVersion ? String(res.data.serverVersion) : undefined;
+  const rawCfg = res.data.uploadConfig as Partial<UploadControlConfig> | undefined;
+  const uploadConfig: UploadControlConfig | undefined = rawCfg
+    ? {
+        abierta: rawCfg.abierta !== false,
+        fechaLimite: rawCfg.fechaLimite ? String(rawCfg.fechaLimite) : '',
+        maxPorGrupo:
+          rawCfg.maxPorGrupo !== undefined ? Math.max(0, Number(rawCfg.maxPorGrupo) || 0) : 8,
+        gruposCerrados: Array.isArray(rawCfg.gruposCerrados)
+          ? rawCfg.gruposCerrados.map((g) => String(g))
+          : [],
+      }
+    : undefined;
 
   setLocalServerClosedFlag(!activo);
   if (epoch) {
@@ -1478,6 +1491,7 @@ export async function fetchServerStatus(): Promise<{
     serverEpoch: epoch,
     fechaLimite,
     botonProfesorVisible: btnVisible,
+    uploadConfig,
   };
 }
 
