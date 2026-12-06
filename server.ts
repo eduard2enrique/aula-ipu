@@ -35,16 +35,25 @@ import {
   gradeSubmissionRecord,
   isProfessorUsingDefaultPassword,
   listClassroomAccounts,
+  moderateForumThreadRecord,
   registerTeamSessionRecord,
   resetTeamProgressRecord,
   saveUploadConfigRecord,
   setServerActiveConfig,
   setTeacherButtonVisibleConfig,
+  toggleForumReactionRecord,
   updateClassroomAccountPassword,
   uploadFinalProjectRecord,
   upsertSubmissionRecord,
+  validateForumOriginality,
 } from './src/db/classroom.ts';
-import type { TeamResetMode, TeamResetRecordIds, UploadControlConfig } from './src/types/moodle.ts';
+import type {
+  ForumPostEstado,
+  ForumReactionKey,
+  TeamResetMode,
+  TeamResetRecordIds,
+  UploadControlConfig,
+} from './src/types/moodle.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -613,12 +622,27 @@ async function startServer(): Promise<void> {
         .trim()
         .slice(0, 140);
       const mensaje = String(req.body?.mensaje || '').trim();
+      const titulo = String(req.body?.titulo || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      const estado = String(req.body?.estado || 'debate').trim() as ForumPostEstado;
       if (!rawAutor || !mensaje) {
         res.status(400).json({ ok: false, error: 'El comentario del foro no puede estar vacío.' });
         return;
       }
 
       const rol = req.authUser?.rol === 'profesor' ? 'profesor' : 'estudiante';
+      const originality = await validateForumOriginality({
+        cursoId,
+        mensaje,
+        rol,
+      });
+      if (!originality.ok) {
+        res.status(400).json({ ok: false, error: originality.error });
+        return;
+      }
+
       let safeAutor = rawAutor;
       if (rol !== 'profesor') {
         const authGroup = (req.authUser?.usuario || '').trim();
@@ -638,6 +662,8 @@ async function startServer(): Promise<void> {
         autor: safeAutor,
         rol,
         mensaje,
+        titulo,
+        estado,
       });
 
       res.status(201).json({
@@ -645,13 +671,77 @@ async function startServer(): Promise<void> {
         id: String(created.id),
         autor: created.autor,
         fecha: created.fecha,
+        titulo: created.titulo,
+        estado: created.estado,
+        fijado: created.fijado,
       });
     } catch {
       res.status(500).json({ ok: false, error: 'No se pudo publicar el mensaje en el foro.' });
     }
   });
 
+  app.post('/api/forum/:id/react', requireClassroomAuth, async (req: Request, res: Response) => {
+    try {
+      const cleanRaw = String(req.params.id || '').replace(/^remote-/, '');
+      const id = parsePositiveId(cleanRaw);
+      const reaction = String(req.body?.reaction || '').trim() as ForumReactionKey;
+      if (!id || !['duda', 'suspenso', 'entendi', 'util'].includes(reaction)) {
+        res.status(400).json({ ok: false, error: 'Reacción o identificador inválido.' });
+        return;
+      }
+      const actorBase = String(req.authUser?.usuario || req.authUser?.nombre || 'usuario').trim();
+      const teamLabel = String(req.body?.actor || '').trim();
+      const actorKey =
+        req.authUser?.rol === 'profesor'
+          ? `prof:${actorBase}`
+          : `${actorBase}${teamLabel ? `:${teamLabel}` : ''}`.slice(0, 80);
+
+      const updated = await toggleForumReactionRecord({
+        id,
+        reaction,
+        actorKey,
+      });
+      if (!updated.ok) {
+        res.status(404).json({ ok: false, error: 'Publicación no encontrada.' });
+        return;
+      }
+      res.json({ ok: true, reacciones: updated.reacciones });
+    } catch {
+      res.status(500).json({ ok: false, error: 'No se pudo registrar tu reacción.' });
+    }
+  });
+
   if (appMode !== 'student') {
+    app.patch(
+      '/api/forum/:id/moderate',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const cleanRaw = String(req.params.id || '').replace(/^remote-/, '');
+          const id = parsePositiveId(cleanRaw);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador de mensaje inválido.' });
+            return;
+          }
+          const fijado =
+            req.body?.fijado !== undefined ? Boolean(req.body.fijado) : undefined;
+          const estado =
+            req.body?.estado !== undefined
+              ? (String(req.body.estado).trim() as ForumPostEstado)
+              : undefined;
+          const updated = await moderateForumThreadRecord({ id, fijado, estado });
+          if (!updated.ok) {
+            res.status(404).json({ ok: false, error: 'Publicación no encontrada.' });
+            return;
+          }
+          res.json({ ok: true, fijado: updated.fijado, estado: updated.estado });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo moderar el hilo.' });
+        }
+      }
+    );
+
     app.delete(
       '/api/forum/:id',
       requireClassroomAuth,

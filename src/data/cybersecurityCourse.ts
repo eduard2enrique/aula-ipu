@@ -26,7 +26,7 @@ export {
   evaluateTaskAutoScore,
 } from '../lib/taskScoring';
 
-export const APP_VERSION = 'v2.3';
+export const APP_VERSION = 'v2.4';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 
@@ -378,14 +378,23 @@ export const PROJECT_REFERENCE_PATTERN: ReferencePatternSection[] = [
 
 export const CYBERSECURITY_COURSE: Course = {
   id: 'ciberseguridad-ipu',
-  titulo: 'Ciberseguridad',
+  titulo: 'Ciberseguridad y Teleformación Segura',
   descripcion:
-    'Curso teórico-práctico de seguridad informática, privacidad en redes sociales y teleformación para 12mo grado del IPU Antonio López Fernández. Incluye 6 clases ampliadas, esquemas interactivos, laboratorio de contraseñas y preparación para el Proyecto Final Moodle.',
+    'Programa formativo teórico-práctico sobre seguridad de la información, defensa frente a ingeniería social, protocolos cifrados de red, resiliencia de respaldos, protección de la identidad digital y arquitectura segura de entornos virtuales Moodle para 12mo grado.',
   profesor: PROFESSOR_NAME,
   profesor_id: 1,
   codigo: 'CIB-101',
-  categoria: 'Informática y Tecnología · 12mo Grado',
+  categoria: 'Informática y Ciberseguridad · 12mo Grado',
   origen: 'local',
+  modalidad: 'Virtual asincrónica con laboratorio práctico y debate colaborativo',
+  cargaHoraria: '16 horas académicas (6 módulos)',
+  nivel: 'Preuniversitario Avanzado (12mo Grado)',
+  objetivosGenerales: [
+    'Aplicar los principios de Confidencialidad, Integridad y Disponibilidad (Tríada CIA) al diagnóstico de riesgos cotidianos en dispositivos móviles y cuentas educativas.',
+    'Detectar fraudes de ingeniería social, suplantación de identidad y enlaces maliciosos aplicando autenticación robusta en dos pasos.',
+    'Diferenciar protocolos seguros con cifrado TLS/SSH de protocolos heredados en texto claro dentro de redes compartidas.',
+    'Ejecutar estrategias de respaldo 3-2-1, respuesta temprana ante incidentes y auditoría de privacidad en redes sociales.',
+  ],
   recursosPdf: [
     {
       id: 'pdf-proyecto-final-12mo',
@@ -407,6 +416,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Domina la Tríada CIA, evalúa la superficie de ataque del teléfono móvil, distingue malware cotidiano y aplica el principio de mínimo privilegio en casos reales.',
       duracion: '45 min',
+      objetivos: [
+        'Identificar qué propiedad de la Tríada CIA protege o compromete cada incidente informático.',
+        'Evaluar permisos excesivos en aplicaciones móviles aplicando el principio de mínimo privilegio.',
+      ],
+      competencias: ['Diagnóstico mediante Tríada CIA', 'Control de superficie de ataque', 'Higiene preventiva móvil'],
       contenido: [
         {
           subtitulo: '1. La Tríada CIA: cómo se sostiene cualquier sistema seguro',
@@ -583,6 +597,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 0,
           explicacion:
             'Validar la nota en el servidor protege la integridad evaluativa frente a manipulaciones en el cliente.',
+          nivel: 'analisis',
+        },
+        {
+          id: 'q1-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Un estudiante descarga fuera de tienda oficial una supuesta app educativa gratuita que solicita permisos de SMS, Accesibilidad y Almacenamiento. Días después, no falla la pantalla ni cae la red, pero sus compañeros reciben mensajes fraudulentos desde su cuenta y sus archivos escolares quedan cifrados exigiendo pago. ¿Qué secuencia técnica explica el incidente completo?',
+          opciones: [
+            'Un corte eléctrico normal afectó únicamente la disponibilidad del cargador sin comprometer confidencialidad ni integridad',
+            'Al violar el principio de mínimo privilegio instalando un paquete no verificado, un troyano comprometió confidencialidad (lectura de SMS/sesiones) e integridad/disponibilidad (cifrado ransomware de archivos)',
+            'El sistema operativo comprimió los documentos automáticamente para ahorrar memoria interna por exceso de brillo',
+            'El navegador bloqueó el certificado TLS impidiendo que se instalara cualquier aplicación de calculadora',
+          ],
+          correcta: 1,
+          explicacion:
+            'Un único error de entrada (instalar APK dudoso con permisos excesivos) desencadena fallos simultáneos en los tres pilares de la Tríada CIA: robo de códigos, suplantación y secuestro de archivos.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -593,6 +624,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Comprende la entropía real de las contraseñas, frena ataques Credential Stuffing y MitM, detecta suplantación por SMS/WhatsApp y entrena en el Laboratorio interactivo.',
       duracion: '50 min',
+      objetivos: [
+        'Construir frases clave con alta entropía y administrar credenciales únicas mediante gestores seguros.',
+        'Reconocer ataques de typosquatting, smishing y secuestro de códigos OTP en redes y mensajería.',
+      ],
+      competencias: ['Gestión de identidad digital', 'Detección de phishing y typosquatting', 'Implementación de 2FA TOTP'],
       tieneLaboratorio: true,
       contenido: [
         {
@@ -779,6 +815,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 1,
           explicacion:
             'Las apps autenticadoras (TOTP) generan los códigos localmente sin viajar por la red SMS vulnerable.',
+          nivel: 'analisis',
+        },
+        {
+          id: 'q2-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Un alumno utiliza la misma contraseña fuerte de 14 caracteres en un foro de videojuegos y en su correo escolar, y activa 2FA solo por SMS con vista previa visible en pantalla bloqueada. Tras filtrarse el foro de juegos, recibe una alerta de inicio de sesión mientras está en una red Wi-Fi abierta y un conocido le pide por chat "un código de 6 dígitos que llegó por error". ¿Qué combinación de defensas habría cerrado todas las brechas a la vez?',
+          opciones: [
+            'Usar contraseñas de 6 dígitos iguales en todos los sitios y activar el modo oscuro del teléfono',
+            'Aplicar frases clave únicas por servicio mediante un gestor (frenando Credential Stuffing), migrar el 2FA a app autenticadora TOTP y jamás reenviar códigos OTP',
+            'Confiar en cualquier enlace que muestre el candado HTTPS aunque cambie letras del dominio oficial',
+            'Compartir el código recibido solo si el mensaje proviene de un contacto guardado previamente en la agenda',
+          ],
+          correcta: 1,
+          explicacion:
+            'Ni una clave larga basta si se reutiliza entre servicios, y ni el 2FA protege si se entrega el código por ingeniería social o se deja expuesto en SMS.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -789,6 +842,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Comprende TCP/IP, HTTP vs. HTTPS/TLS, DNS Spoofing, SSH, SFTP y correo seguro, y analiza qué sucede técnicamente desde que envías una tarea hasta que se guarda en el servidor.',
       duracion: '45 min',
+      objetivos: [
+        'Contrastar protocolos heredados en texto plano (HTTP, Telnet, FTP) frente a sus equivalentes cifrados (HTTPS, SSH, SFTP).',
+        'Explicar el papel del DNS, los certificados TLS y las cookies HttpOnly en sesiones web autenticadas.',
+      ],
+      competencias: ['Lectura crítica de protocolos', 'Validación de certificados TLS', 'Protección de sesión web'],
       contenido: [
         {
           subtitulo: '1. Qué es un protocolo y por qué el texto plano es peligroso',
@@ -969,6 +1027,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 1,
           explicacion:
             'HTTPS opera de forma estándar en el puerto 443 y tanto SSH como SFTP utilizan el puerto 22.',
+          nivel: 'basico',
+        },
+        {
+          id: 'q3-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Un administrador escolar configura el servidor del aula cerrando el puerto 23 (Telnet) y el puerto 21 (FTP) en el firewall, habilita únicamente el puerto 443 (HTTPS) y el puerto 22 (SSH/SFTP), y emite tokens de sesión en cookies HttpOnly. Días más tarde un estudiante intenta conectarse desde una cafetería y recibe "ERR_CERT_AUTHORITY_INVALID". ¿Cuál análisis técnico es completamente correcto?',
+          opciones: [
+            'El firewall bloqueó el idioma español del navegador; basta con pulsar "Continuar de todos modos" para cifrar la sesión',
+            'El servidor protege tránsito y administración mediante TLS (443), SSH/SFTP (22) y cookies invisibles a scripts; la alerta indica posible interceptación o certificado ilegítimo en esa red y no debe omitirse',
+            'Las cookies HttpOnly obligan a usar HTTP puerto 80 cada vez que cambia el nombre DNS del servidor',
+            'Cerrar Telnet y FTP impide que el correo electrónico utilice SMTP y STARTTLS en el servidor',
+          ],
+          correcta: 1,
+          explicacion:
+            'Cada capa cumple su función: puertos cifrados en el servidor, cookies HttpOnly contra robo por scripts y verificación estricta del certificado TLS antes de enviar credenciales.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -979,6 +1054,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Aplica correctamente la estrategia 3-2-1 para salvar tu Proyecto Final, prueba la restauración real de copias y ejecuta el protocolo de los primeros 10 minutos ante incidentes.',
       duracion: '45 min',
+      objetivos: [
+        'Diseñar un esquema de respaldo 3-2-1 verificable en soportes independientes y fuera del dispositivo principal.',
+        'Aplicar en secuencia correcta el protocolo de contención y recuperación durante los primeros 10 minutos tras un incidente.',
+      ],
+      competencias: ['Planificación de continuidad 3-2-1', 'Respuesta temprana ante incidentes', 'Seguridad física en laboratorios'],
       contenido: [
         {
           subtitulo: '1. La regla 3-2-1: mucho más que duplicar carpetas',
@@ -1169,6 +1249,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 1,
           explicacion:
             'Un respaldo no probado puede estar vacío o dañado; comprobar su apertura garantiza recuperación real.',
+          nivel: 'basico',
+        },
+        {
+          id: 'q4-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Tres horas antes de defender su Proyecto Final, una estudiante nota en el laboratorio escolar que abrió un enlace phishing en su teléfono, dejó su sesión del correo abierta en la PC compartida y solo tiene su informe en una memoria USB que aún no ha probado. ¿Cuál secuencia de respuesta protege simultáneamente sus cuentas y su proyecto?',
+          opciones: [
+            'Borrar el historial del navegador, enviar la contraseña vieja por SMS a un amigo y formatear la USB sin revisar',
+            'Cerrar sesión en la PC del laboratorio, desde un equipo limpio cambiar claves y activar 2FA revocando sesiones abiertas, y comprobar cuanto antes la apertura del informe en otro equipo creando copia adicional en nube/teléfono (3-2-1)',
+            'Apagar el monitor de la PC sin cerrar sesión y copiar el mismo archivo en tres carpetas dentro de la misma USB',
+            'Esperar a terminar la defensa oral de la tarde antes de cambiar contraseñas o revocar sesiones activas',
+          ],
+          correcta: 1,
+          explicacion:
+            'La respuesta correcta combina cierre físico en equipo compartido, rotación inmediata de credenciales desde dispositivo limpio y verificación/duplicación inmediata del archivo en soportes independientes.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -1179,6 +1276,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Domina la base teórica y práctica del Proyecto Final: qué es un LMS, arquitectura de Moodle, métodos interactivos, roles, resiliencia offline y brecha digital en Cuba.',
       duracion: '50 min',
+      objetivos: [
+        'Explicar el fundamento del constructivismo social en Moodle y la función pedagógica de sus métodos interactivos.',
+        'Evaluar cómo los diseños web ligeros con soporte offline contribuyen a reducir la brecha digital en el contexto cubano.',
+      ],
+      competencias: ['Conceptualización de LMS/EVEA', 'Uso formativo de Moodle', 'Análisis de brecha digital'],
       contenido: [
         {
           subtitulo: '1. Qué es una plataforma de teleformación (LMS) y por qué destaca Moodle',
@@ -1196,7 +1298,7 @@ export const CYBERSECURITY_COURSE: Course = {
           texto:
             'Una plataforma educativa fracasa si se limita a colgar archivos PDF planos. Lo que convierte a Moodle en un aula virtual auténtica es la combinación de sus métodos interactivos, cada uno con un objetivo formativo diferente:',
           puntosClave: [
-            'Foro de debate: Permite argumentación asincrónica donde cada equipo reflexiona sobre casos reales, responde a compañeros y construye criterio propio (2 pts por aporte en este simulador, máx. 4 pts).',
+            'Foro de debate: Permite argumentación asincrónica en hilos donde cada equipo reflexiona sobre casos reales, formula dudas, responde a compañeros y construye criterio propio.',
             'Cuestionarios (Quizzes): Miden comprensión con tiempo limitado por pregunta, barajado por equipo, pérdida real ante fallos o tiempo vencido y reintento parcial, evitando copias mecánicas.',
             'Tareas autoevaluables y recalificables: Exigen redacción propia analizada por criterios pedagógicos y sujeta a revisión directa del profesor.',
             'Laboratorios, glosarios y chats educativos: Practican habilidades concretas (como analizar la seguridad de contraseñas) y consolidan vocabulario técnico.',
@@ -1380,6 +1482,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 0,
           explicacion:
             'Los anexos aportan evidencia visual verificable de quizzes, foro y tareas junto a la bibliografía consultada.',
+          nivel: 'basico',
+        },
+        {
+          id: 'q5-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Un departamento docente evalúa dos estrategias para su aula virtual de 12mo grado: la Estrategia X distribuye únicamente archivos PDF por un canal de mensajería sin separación de roles ni control de copias; la Estrategia Y implementa un entorno modular tipo Moodle con acceso ligero offline, aislamiento entre consola docente y aula estudiantil, foro en hilos con anti-copia y cuestionarios cronometrados. ¿Qué diagnóstico académico-técnico es rigurosamente cierto?',
+          opciones: [
+            'La Estrategia X cumple íntegramente con el constructivismo social porque los chats ordenan mejor las notas oficiales',
+            'La Estrategia Y consolida trazabilidad, integridad evaluativa y aprendizaje activo reduciendo la brecha de acceso y competencias, mientras la Estrategia X queda en simple repositorio pasivo vulnerable',
+            'Ambas estrategias ofrecen exactamente la misma seguridad sobre calificaciones y autoría de entregas',
+            'La Estrategia Y amplía la brecha digital al utilizar materiales ligeros accesibles sin conexión constante',
+          ],
+          correcta: 1,
+          explicacion:
+            'Un EVEA genuino une arquitectura didáctica interactiva, control estricto de roles e integridad evaluativa con optimización ligera para contextos de datos limitados.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -1390,6 +1509,11 @@ export const CYBERSECURITY_COURSE: Course = {
       resumen:
         'Protege tu identidad en WhatsApp, Telegram, Instagram y TikTok: controla metadatos EXIF y huella digital, evita oversharing y doxing, y aplica el protocolo frente al ciberacoso.',
       duracion: '50 min',
+      objetivos: [
+        'Auditar los ajustes críticos de privacidad, metadatos y dispositivos vinculados en mensajería y redes sociales.',
+        'Aplicar el protocolo ético y seguro de preservación de evidencia, bloqueo y denuncia frente a doxing, suplantación o ciberacoso.',
+      ],
+      competencias: ['Auditoría de privacidad en redes', 'Gestión de huella digital y EXIF', 'Protocolo ante ciberacoso y sextorsión'],
       contenido: [
         {
           subtitulo: '1. Huella digital activa, pasiva y metadatos ocultos',
@@ -1585,6 +1709,23 @@ export const CYBERSECURITY_COURSE: Course = {
           correcta: 1,
           explicacion:
             'Ceder a la extorsión nunca detiene al atacante; guardar evidencia y apoyarse en adultos/autoridades permite actuar y protegerse.',
+          nivel: 'analisis',
+        },
+        {
+          id: 'q6-11',
+          pregunta:
+            'DESAFÍO INTEGRADOR: Un estudiante envía por chat como "Documento" sin comprimir una fotografía con uniforme escolar tomada frente a su edificio; además tiene la foto de perfil abierta a "Todos" y no activó el PIN interno de 2FA en WhatsApp. Semanas después un desconocido crea un perfil clonado con su foto, deduce su horario y exige dinero amenazando con difundir datos familiares (doxing). ¿Qué cadena de fallos y respuesta correcta explica el caso?',
+          opciones: [
+            'El problema ocurrió únicamente por usar modo oscuro; la solución es borrar de inmediato todos los mensajes recibidos y pagar una pequeña suma',
+            'Los metadatos EXIF del archivo sin comprimir, el oversharing del uniforme y el perfil abierto facilitaron el doxing y la suplantación; debe preservar capturas sin ceder ni pagar, bloquear, activar PIN 2FA y denunciar con respaldo adulto',
+            'Enviar imágenes como "Documento" elimina automáticamente las coordenadas GPS y oculta el modelo de dispositivo',
+            'Basta con borrar la foto original del teléfono para que desaparezcan todas las copias guardadas por terceros',
+          ],
+          correcta: 1,
+          explicacion:
+            'La prevención exige controlar EXIF, visibilidad de perfil y 2FA interno; ante agresión ya iniciada, la regla absoluta es no ceder, conservar pruebas y buscar apoyo adulto/institucional.',
+          nivel: 'integrador',
+          tiempoSegundos: 90,
         },
       ],
     },
@@ -1654,8 +1795,17 @@ export const INITIAL_FORUM_POSTS: ForumPost[] = [
     autor: PROFESSOR_NAME,
     rol: 'profesor',
     fecha: 'Inicio del curso',
+    titulo: 'Debate inaugural: Amenazas digitales cotidianas y valor pedagógico de Moodle',
+    estado: 'debate',
+    fijado: true,
+    reacciones: {
+      duda: [],
+      suspenso: [],
+      entendi: [],
+      util: [],
+    },
     mensaje:
-      '¡Bienvenidos al curso de Ciberseguridad del IPU Antonio López Fernández! Completen las Clases 1 a la 6 y respondan aquí: ¿cuál ha sido el mensaje sospechoso o riesgo en redes sociales más común que han visto en su teléfono, y cómo ayuda Moodle en nuestra escuela?',
+      '¡Bienvenidos al foro académico del IPU Antonio López Fernández! Tras completar las lecciones, participen con criterio propio en este hilo o abran nuevas consultas: ¿qué caso real de ingeniería social o exposición en redes han identificado recientemente y qué ventajas concretas aporta una plataforma EVEA como Moodle frente a los chats informales?',
   },
   {
     id: 'foro-2',
@@ -1663,8 +1813,16 @@ export const INITIAL_FORUM_POSTS: ForumPost[] = [
     autor: 'Estudiante Ejemplo (12mo 1)',
     rol: 'estudiante',
     fecha: 'Hace 2 días',
+    parentId: 'foro-1',
+    estado: 'entendi',
+    reacciones: {
+      duda: [],
+      suspenso: [],
+      entendi: [],
+      util: [],
+    },
     mensaje:
-      'Profesor, la semana pasada me enviaron un enlace por WhatsApp diciendo que había ganado un bono de datos si reenviaba el mensaje a 5 grupos. No lo abrí porque parecía phishing.',
+      'Profesor, la semana pasada recibí por WhatsApp un enlace acortado prometiendo un bono de datos si lo reenviaba a cinco grupos. Lo descarté sin abrirlo porque usaba urgencia artificial y un dominio extraño (phishing). En comparación con un chat común, Moodle ordena clases, dudas y calificaciones en un solo lugar.',
   },
 ];
 

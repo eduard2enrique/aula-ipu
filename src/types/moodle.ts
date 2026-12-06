@@ -43,12 +43,16 @@ export interface TeamResetRecordIds {
   projectIds?: string[];
 }
 
+export type QuizQuestionLevel = 'basico' | 'analisis' | 'integrador';
+
 export interface QuizQuestion {
   id: string;
   pregunta: string;
   opciones: string[];
   correcta: number;
   explicacion: string;
+  nivel?: QuizQuestionLevel;
+  tiempoSegundos?: number;
 }
 
 export type LessonDiagramType =
@@ -83,6 +87,9 @@ export interface Lesson {
   titulo: string;
   resumen: string;
   duracion: string;
+  objetivos?: string[];
+  competencias?: string[];
+  lecturaComplementaria?: string;
   contenido: LessonSection[];
   autoevaluacion?: string[];
   tieneLaboratorio?: boolean;
@@ -123,6 +130,10 @@ export interface Submission {
   autoEvaluada?: boolean;
 }
 
+export type ForumPostEstado = 'debate' | 'duda' | 'suspenso' | 'entendi' | 'resuelta';
+export type ForumReactionKey = 'duda' | 'suspenso' | 'entendi' | 'util';
+export type ForumReactionsMap = Record<ForumReactionKey, string[]>;
+
 export interface ForumPost {
   id: string;
   curso_id: string | number;
@@ -131,6 +142,12 @@ export interface ForumPost {
   fecha: string;
   mensaje: string;
   parentId?: string;
+  titulo?: string;
+  estado?: ForumPostEstado;
+  fijado?: boolean;
+  reacciones?: ForumReactionsMap;
+  replyToAuthor?: string;
+  createdAtMs?: number;
 }
 
 export interface Participant {
@@ -150,6 +167,10 @@ export interface Course {
   codigo: string;
   categoria: string;
   origen: 'sheets' | 'local';
+  modalidad?: string;
+  cargaHoraria?: string;
+  nivel?: string;
+  objetivosGenerales?: string[];
   clases: Lesson[];
   tareas: Assignment[];
   recursosPdf?: PdfResource[];

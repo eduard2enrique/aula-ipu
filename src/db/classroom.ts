@@ -17,6 +17,9 @@ import {
   evaluateTaskAutoScore,
 } from '../lib/taskScoring.ts';
 import type {
+  ForumPostEstado,
+  ForumReactionKey,
+  ForumReactionsMap,
   TeamResetMode,
   TeamResetRecordIds,
   TeamSessionRecord,
@@ -24,7 +27,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.3';
+const DEFAULT_SERVER_VERSION = 'pg-v2.4';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -256,8 +259,16 @@ async function ensureSchemaTablesExist(): Promise<void> {
       rol TEXT NOT NULL DEFAULT 'estudiante',
       fecha TEXT NOT NULL,
       mensaje TEXT NOT NULL,
+      titulo TEXT NOT NULL DEFAULT '',
+      estado TEXT NOT NULL DEFAULT 'debate',
+      fijado BOOLEAN NOT NULL DEFAULT FALSE,
+      reacciones_json TEXT NOT NULL DEFAULT '{}',
       created_at TIMESTAMP DEFAULT NOW()
     );
+    ALTER TABLE forum_posts ADD COLUMN IF NOT EXISTS titulo TEXT NOT NULL DEFAULT '';
+    ALTER TABLE forum_posts ADD COLUMN IF NOT EXISTS estado TEXT NOT NULL DEFAULT 'debate';
+    ALTER TABLE forum_posts ADD COLUMN IF NOT EXISTS fijado BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE forum_posts ADD COLUMN IF NOT EXISTS reacciones_json TEXT NOT NULL DEFAULT '{}';
     CREATE TABLE IF NOT EXISTS final_projects (
       id SERIAL PRIMARY KEY,
       curso_id TEXT NOT NULL DEFAULT 'ciberseguridad-ipu',
@@ -738,6 +749,11 @@ export async function getCourseDetailsRecord(cursoId: string) {
           rol: (f.rol === 'profesor' ? 'profesor' : 'estudiante') as UserRole,
           fecha: f.fecha,
           mensaje: f.mensaje,
+          titulo: f.titulo || '',
+          estado: normalizeForumEstado(f.estado),
+          fijado: Boolean(f.fijado),
+          reacciones: parseForumReactionsJson(f.reaccionesJson),
+          createdAtMs: f.createdAt ? new Date(f.createdAt).getTime() : undefined,
         })),
       materiales: allMats
         .filter((m) => matchCurso(m.cursoId))
@@ -1050,14 +1066,154 @@ export async function gradeSubmissionRecord(params: {
   }
 }
 
+const VALID_FORUM_ESTADOS = new Set<ForumPostEstado>([
+  'debate',
+  'duda',
+  'suspenso',
+  'entendi',
+  'resuelta',
+]);
+
+function normalizeForumEstado(raw: unknown): ForumPostEstado {
+  const val = String(raw || 'debate').trim().toLowerCase() as ForumPostEstado;
+  return VALID_FORUM_ESTADOS.has(val) ? val : 'debate';
+}
+
+function emptyForumReactions(): ForumReactionsMap {
+  return { duda: [], suspenso: [], entendi: [], util: [] };
+}
+
+function parseForumReactionsJson(raw: unknown): ForumReactionsMap {
+  const base = emptyForumReactions();
+  if (!raw || typeof raw !== 'string') return base;
+  try {
+    const parsed = JSON.parse(raw) as Partial<Record<ForumReactionKey, unknown>>;
+    (['duda', 'suspenso', 'entendi', 'util'] as const).forEach((key) => {
+      const list = parsed[key];
+      if (Array.isArray(list)) {
+        base[key] = Array.from(new Set(list.map((v) => String(v).trim()).filter(Boolean)));
+      }
+    });
+  } catch {
+    // Ignore malformed JSON
+  }
+  return base;
+}
+
+function stripForumEnvelope(raw: string): string {
+  return String(raw || '')
+    .replace(/^\[\[reply:[^\]]+\]\]\s*/i, '')
+    .replace(/^@[^:\n]{1,60}:\s*/i, '')
+    .trim();
+}
+
+function tokenizeForumText(raw: string): string[] {
+  return stripForumEnvelope(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+}
+
+const FORUM_INITIAL_PROMPT_TEXTS = [
+  'Bienvenidos al curso de Ciberseguridad del IPU Antonio Lopez Fernandez Completen las Clases y respondan cual ha sido el mensaje sospechoso o riesgo en redes sociales mas comun que han visto en su telefono y como ayuda Moodle en nuestra escuela',
+  'Profesor la semana pasada me enviaron un enlace por WhatsApp diciendo que habia ganado un bono de datos si reenviaba el mensaje a 5 grupos No lo abri porque parecia phishing',
+];
+
+export async function validateForumOriginality(params: {
+  cursoId: string;
+  mensaje: string;
+  rol: UserRole;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (params.rol === 'profesor') {
+    return { ok: true };
+  }
+  const cleanBody = stripForumEnvelope(params.mensaje);
+  const words = cleanBody.split(/\s+/).filter(Boolean);
+  if (cleanBody.length < 25 || words.length < 6) {
+    return {
+      ok: false,
+      error:
+        'Tu aporte es demasiado breve: redacta al menos 6 palabras explicando tu idea, duda o ejemplo.',
+    };
+  }
+
+  const candidateTokens = tokenizeForumText(cleanBody);
+  const candidateSet = new Set(candidateTokens);
+  if (candidateSet.size < 5) {
+    return {
+      ok: false,
+      error: 'Evita repetir palabras de relleno; desarrolla una idea original con tus propias palabras.',
+    };
+  }
+
+  await ensureClassroomInitialized();
+  const existingPosts = await db
+    .select({ mensaje: forumPosts.mensaje, cursoId: forumPosts.cursoId })
+    .from(forumPosts);
+
+  const normCandidate = cleanBody
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+  const comparisonTexts = [
+    ...FORUM_INITIAL_PROMPT_TEXTS,
+    ...existingPosts
+      .filter((p) => String(p.cursoId) === String(params.cursoId))
+      .map((p) => stripForumEnvelope(p.mensaje)),
+  ];
+
+  for (const refText of comparisonTexts) {
+    const normRef = refText
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    if (!normRef) continue;
+    if (normRef === normCandidate) {
+      return {
+        ok: false,
+        error:
+          'Este mensaje es idéntico a un aporte o consigna ya existente en el foro. Redacta tu propia respuesta.',
+      };
+    }
+
+    const refSet = new Set(tokenizeForumText(refText));
+    if (refSet.size < 6) continue;
+    let shared = 0;
+    candidateSet.forEach((tok) => {
+      if (refSet.has(tok)) shared += 1;
+    });
+    const jaccard = shared / Math.max(1, candidateSet.size + refSet.size - shared);
+    const containment = shared / Math.max(1, candidateSet.size);
+    if (jaccard >= 0.65 || (containment >= 0.8 && candidateSet.size >= 8)) {
+      return {
+        ok: false,
+        error:
+          'Moderación anti-copia: tu mensaje repite casi textualmente un comentario previo del foro o la consigna. Escríbelo con tus palabras.',
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 export async function createForumPostRecord(params: {
   cursoId: string;
   autor: string;
   rol: UserRole;
   mensaje: string;
+  titulo?: string;
+  estado?: ForumPostEstado;
 }) {
   try {
     await ensureClassroomInitialized();
+    const estado = normalizeForumEstado(params.estado);
+    const safeEstado: ForumPostEstado =
+      params.rol !== 'profesor' && estado === 'resuelta' ? 'debate' : estado;
     const [created] = await db
       .insert(forumPosts)
       .values({
@@ -1066,12 +1222,85 @@ export async function createForumPostRecord(params: {
         rol: params.rol,
         fecha: formatEsTimestamp(),
         mensaje: params.mensaje.trim().slice(0, 1400),
+        titulo: String(params.titulo || '').trim().slice(0, 140),
+        estado: safeEstado,
+        fijado: false,
+        reaccionesJson: JSON.stringify(emptyForumReactions()),
       })
       .returning();
     return created;
   } catch (error) {
     console.error('Database query failed in createForumPostRecord:', error);
     throw new Error('No se pudo publicar en el foro.', { cause: error });
+  }
+}
+
+export async function toggleForumReactionRecord(params: {
+  id: number;
+  reaction: ForumReactionKey;
+  actorKey: string;
+}): Promise<{ ok: boolean; reacciones?: ForumReactionsMap }> {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db
+      .select()
+      .from(forumPosts)
+      .where(eq(forumPosts.id, params.id))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return { ok: false };
+
+    const reacciones = parseForumReactionsJson(row.reaccionesJson);
+    const cleanActor = params.actorKey.trim().slice(0, 80);
+    if (!cleanActor) return { ok: false };
+
+    const list = reacciones[params.reaction] || [];
+    if (list.includes(cleanActor)) {
+      reacciones[params.reaction] = list.filter((a) => a !== cleanActor);
+    } else {
+      reacciones[params.reaction] = [...list, cleanActor];
+    }
+
+    await db
+      .update(forumPosts)
+      .set({ reaccionesJson: JSON.stringify(reacciones) })
+      .where(eq(forumPosts.id, params.id));
+
+    return { ok: true, reacciones };
+  } catch (error) {
+    console.error('Database query failed in toggleForumReactionRecord:', error);
+    throw new Error('No se pudo actualizar la reacción.', { cause: error });
+  }
+}
+
+export async function moderateForumThreadRecord(params: {
+  id: number;
+  fijado?: boolean;
+  estado?: ForumPostEstado;
+}): Promise<{ ok: boolean; fijado?: boolean; estado?: ForumPostEstado }> {
+  try {
+    await ensureClassroomInitialized();
+    const rows = await db
+      .select()
+      .from(forumPosts)
+      .where(eq(forumPosts.id, params.id))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return { ok: false };
+
+    const nextFijado = params.fijado !== undefined ? Boolean(params.fijado) : Boolean(row.fijado);
+    const nextEstado =
+      params.estado !== undefined ? normalizeForumEstado(params.estado) : normalizeForumEstado(row.estado);
+
+    await db
+      .update(forumPosts)
+      .set({ fijado: nextFijado, estado: nextEstado })
+      .where(eq(forumPosts.id, params.id));
+
+    return { ok: true, fijado: nextFijado, estado: nextEstado };
+  } catch (error) {
+    console.error('Database query failed in moderateForumThreadRecord:', error);
+    throw new Error('No se pudo moderar el hilo del foro.', { cause: error });
   }
 }
 

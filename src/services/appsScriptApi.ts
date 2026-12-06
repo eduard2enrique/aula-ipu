@@ -7,6 +7,9 @@ import type {
   Assignment,
   Course,
   FinalProjectSubmission,
+  ForumPostEstado,
+  ForumReactionKey,
+  ForumReactionsMap,
   Lesson,
   MoodleEvidenceSnapshot,
   PdfResource,
@@ -755,6 +758,8 @@ export async function tryExtendedAction(
           cursoId: params.cursoId || 'ciberseguridad-ipu',
           autor: params.autor,
           mensaje: params.mensaje,
+          titulo: params.titulo || '',
+          estado: params.estado || 'debate',
         },
       });
       return { synced: Boolean(data.ok), data };
@@ -878,6 +883,40 @@ export async function fetchSubmissionsFromSheets(
   return res.data.entregas as RemoteSubmissionRow[];
 }
 
+export async function reactForumPost(params: {
+  postId: string;
+  reaction: ForumReactionKey;
+  actor?: string;
+  token?: string;
+}): Promise<{ ok: boolean; reacciones?: ForumReactionsMap; error?: string }> {
+  const cleanId = params.postId.startsWith('remote-') ? params.postId.slice(7) : params.postId;
+  return apiFetch(`/api/forum/${encodeURIComponent(cleanId)}/react`, {
+    method: 'POST',
+    tokenOverride: params.token,
+    body: {
+      reaction: params.reaction,
+      actor: params.actor,
+    },
+  });
+}
+
+export async function moderateForumPost(params: {
+  postId: string;
+  fijado?: boolean;
+  estado?: ForumPostEstado;
+  token?: string;
+}): Promise<{ ok: boolean; fijado?: boolean; estado?: ForumPostEstado; error?: string }> {
+  const cleanId = params.postId.startsWith('remote-') ? params.postId.slice(7) : params.postId;
+  return apiFetch(`/api/forum/${encodeURIComponent(cleanId)}/moderate`, {
+    method: 'PATCH',
+    tokenOverride: params.token,
+    body: {
+      ...(params.fijado !== undefined ? { fijado: params.fijado } : {}),
+      ...(params.estado !== undefined ? { estado: params.estado } : {}),
+    },
+  });
+}
+
 export async function deleteForumPostFromSheets(
   postId: string,
   token?: string
@@ -898,6 +937,11 @@ export interface RemoteForumRow {
   rol: UserRole;
   fecha: string;
   mensaje: string;
+  titulo?: string;
+  estado?: ForumPostEstado;
+  fijado?: boolean;
+  reacciones?: ForumReactionsMap;
+  createdAtMs?: number;
 }
 
 export interface RemoteMaterialRow {

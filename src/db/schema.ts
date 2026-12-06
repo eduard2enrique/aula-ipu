@@ -98,6 +98,10 @@ export const forumPosts = pgTable('forum_posts', {
   rol: text('rol').notNull().default('estudiante'),
   fecha: text('fecha').notNull(),
   mensaje: text('mensaje').notNull(),
+  titulo: text('titulo').notNull().default(''),
+  estado: text('estado').notNull().default('debate'),
+  fijado: boolean('fijado').notNull().default(false),
+  reaccionesJson: text('reacciones_json').notNull().default('{}'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 

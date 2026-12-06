@@ -8,7 +8,6 @@ import {
   LogOut,
   MessageSquare,
   RefreshCw,
-  Send,
   Shield,
   Users,
   Award,
@@ -20,8 +19,6 @@ import {
   ExternalLink,
   Eye,
   X,
-  Trash2,
-  CornerDownRight,
   Undo2,
 } from 'lucide-react';
 import {
@@ -40,6 +37,7 @@ import {
   PREGUNTA4_TASK_TOTAL,
   PROFESSOR_NAME,
 } from './data/cybersecurityCourse';
+import { TELEFORMACION_COURSE } from './data/teleformacionCourse';
 import {
   addLocalTeamPenalty,
   clearAllLocalTeamLocks,
@@ -56,6 +54,8 @@ import {
   getLocalTeamPenalty,
   isSafePdfReference,
   logoutFromClassroom,
+  moderateForumPost,
+  reactForumPost,
   registerTeamSessionInSheets,
   resetLocalTeamLock,
   resetTeamProgressInSheets,
@@ -69,6 +69,8 @@ import type {
   Course,
   FinalProjectSubmission,
   ForumPost,
+  ForumPostEstado,
+  ForumReactionKey,
   Lesson,
   MoodleEvidenceSnapshot,
   PdfResource,
@@ -85,6 +87,7 @@ import type {
 } from './types/moodle';
 import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY, STORAGE_NS } from './config/appMode';
 import { FinalProjectSection } from './components/FinalProjectSection';
+import { ForumSection, type ForumSubmitPayload, type ForumSubmitResult } from './components/ForumSection';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -122,6 +125,7 @@ const STORAGE_KEYS = {
   labDone: `${STORAGE_NS}lab_done_v1`,
   submissions: `${STORAGE_NS}submissions_v1`,
   forum: `${STORAGE_NS}forum_v1`,
+  seenForumIds: `${STORAGE_NS}forum_seen_v1`,
   deletedForum: `${STORAGE_NS}deleted_forum_v1`,
   extraCourses: `${STORAGE_NS}extra_courses_v1`,
   customPdfs: `${STORAGE_NS}custom_pdfs_v1`,
@@ -267,6 +271,12 @@ export default function App() {
   const [forumPosts, setForumPosts] = useState<ForumPost[]>(() =>
     readStorage<ForumPost[]>(STORAGE_KEYS.forum, INITIAL_FORUM_POSTS)
   );
+  const [seenForumIds, setSeenForumIds] = useState<string[]>(() =>
+    readStorage<string[]>(
+      STORAGE_KEYS.seenForumIds,
+      INITIAL_FORUM_POSTS.map((p) => p.id)
+    )
+  );
   const [deletedForumIds, setDeletedForumIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.deletedForum, [])
   );
@@ -297,7 +307,8 @@ export default function App() {
   const [taskPasteAlerts, setTaskPasteAlerts] = useState<Record<string, string>>({});
   const [forumDraft, setForumDraft] = useState('');
   const [forumNotice, setForumNotice] = useState<string | null>(null);
-  const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad'>('todos');
+  const [forumError, setForumError] = useState<string | null>(null);
+  const [courseFilter, setCourseFilter] = useState<'todos' | 'ciberseguridad' | 'teleformacion'>('todos');
   const [pendingSyncQueue, setPendingSyncQueue] = useState<PendingSyncItem[]>(() =>
     readStorage<PendingSyncItem[]>(STORAGE_KEYS.pendingSyncQueue, [])
   );
@@ -362,6 +373,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.labDone, JSON.stringify(labCompleted));
       localStorage.setItem(STORAGE_KEYS.submissions, JSON.stringify(submissions));
       localStorage.setItem(STORAGE_KEYS.forum, JSON.stringify(forumPosts));
+      localStorage.setItem(STORAGE_KEYS.seenForumIds, JSON.stringify(seenForumIds));
       localStorage.setItem(STORAGE_KEYS.deletedForum, JSON.stringify(deletedForumIds));
       localStorage.setItem(STORAGE_KEYS.extraCourses, JSON.stringify(extraCourses));
       localStorage.setItem(STORAGE_KEYS.customPdfs, JSON.stringify(customPdfs));
@@ -381,6 +393,7 @@ export default function App() {
     labCompleted,
     submissions,
     forumPosts,
+    seenForumIds,
     deletedForumIds,
     extraCourses,
     customPdfs,
@@ -671,10 +684,16 @@ export default function App() {
               fecha: f.fecha,
               mensaje: decoded.mensaje,
               ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
+              ...(f.titulo ? { titulo: f.titulo } : {}),
+              ...(f.estado ? { estado: f.estado } : {}),
+              ...(typeof f.fijado === 'boolean' ? { fijado: f.fijado } : {}),
+              ...(f.reacciones ? { reacciones: f.reacciones } : {}),
+              ...(f.createdAtMs ? { createdAtMs: f.createdAtMs } : {}),
             };
           })
           .filter((rp) => !deletedSet.has(rp.id));
         setForumPosts((prevLocal) => {
+          const prevById = new Map(prevLocal.map((lp) => [lp.id, lp]));
           const pendingForumMsgs = new Set(
             pendingSyncRef.current
               .filter(
@@ -689,7 +708,12 @@ export default function App() {
               pendingForumMsgs.has(lp.mensaje) &&
               !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
           );
-          const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id));
+          const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id)).map(
+            (ip) => {
+              const prevMatch = prevById.get(ip.id);
+              return prevMatch?.reacciones ? { ...ip, reacciones: prevMatch.reacciones } : ip;
+            }
+          );
           return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
         });
         setRemotePdfs(details.pdfs);
@@ -891,15 +915,20 @@ export default function App() {
       };
     };
 
-    const merged: Course[] = [CYBERSECURITY_COURSE];
-    const seenTitles = new Set<string>([CYBERSECURITY_COURSE.titulo.toLowerCase()]);
+    const merged: Course[] = [CYBERSECURITY_COURSE, TELEFORMACION_COURSE];
+    const seenTitles = new Set<string>([
+      CYBERSECURITY_COURSE.titulo.toLowerCase(),
+      TELEFORMACION_COURSE.titulo.toLowerCase(),
+    ]);
 
     extraCourses.forEach((ec) => {
-      if (!seenTitles.has(ec.titulo.toLowerCase())) {
+      if (ec.id === CYBERSECURITY_COURSE.id) {
+        merged[0] = ec;
+      } else if (ec.id === TELEFORMACION_COURSE.id) {
+        merged[1] = ec;
+      } else if (!seenTitles.has(ec.titulo.toLowerCase())) {
         merged.push(ec);
         seenTitles.add(ec.titulo.toLowerCase());
-      } else if (ec.id === CYBERSECURITY_COURSE.id) {
-        merged[0] = ec;
       }
     });
 
@@ -910,6 +939,11 @@ export default function App() {
           ...merged[0],
           origen: 'sheets',
           codigo: sc.codigo,
+        };
+      } else if (key.includes('teleformación') || key.includes('teleformacion')) {
+        merged[1] = {
+          ...merged[1],
+          origen: 'sheets',
         };
       } else if (!seenTitles.has(key)) {
         merged.push(sc);
@@ -944,27 +978,33 @@ export default function App() {
 
   const cyberCourse = allCourses[0];
 
-  const cyberProgress = useMemo(() => {
-    const lessonsTotal = cyberCourse.clases.length;
-    const doneLessons = cyberCourse.clases.filter((c) =>
-      completedLessons.includes(c.id)
-    ).length;
-    const quizLessons = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0);
-    const quizzesDone = quizLessons.filter((c) => getQuizAttempt(c.id)).length;
-    const tasksTotal = cyberCourse.tareas.length;
-    const tasksDone = cyberCourse.tareas.filter((t) =>
-      submissions.some(
-        (s) =>
-          user &&
-          String(s.tarea_id) === String(t.id) &&
-          s.estudiante_nombre.trim().toLowerCase() === studentSubmitterName.trim().toLowerCase()
-      )
-    ).length;
+  const getCourseProgress = useCallback(
+    (course: Course): number => {
+      const lessonsTotal = course.clases.length;
+      const doneLessons = course.clases.filter((c) => completedLessons.includes(c.id)).length;
+      const quizLessons = course.clases.filter((c) => c.quiz && c.quiz.length > 0);
+      const quizzesDone = quizLessons.filter((c) => getQuizAttempt(c.id)).length;
+      const tasksTotal = course.tareas.length;
+      const tasksDone = course.tareas.filter((t) =>
+        submissions.some(
+          (s) =>
+            user &&
+            String(s.tarea_id) === String(t.id) &&
+            s.estudiante_nombre.trim().toLowerCase() === studentSubmitterName.trim().toLowerCase()
+        )
+      ).length;
 
-    const totalSteps = Math.max(1, lessonsTotal + quizLessons.length + tasksTotal);
-    const completedSteps = doneLessons + quizzesDone + tasksDone;
-    return Math.round((completedSteps / totalSteps) * 100);
-  }, [cyberCourse, completedLessons, getQuizAttempt, submissions, user, studentSubmitterName]);
+      const totalSteps = Math.max(1, lessonsTotal + quizLessons.length + tasksTotal);
+      const completedSteps = doneLessons + quizzesDone + tasksDone;
+      return Math.round((completedSteps / totalSteps) * 100);
+    },
+    [completedLessons, getQuizAttempt, submissions, user, studentSubmitterName]
+  );
+
+  const cyberProgress = useMemo(
+    () => getCourseProgress(cyberCourse),
+    [getCourseProgress, cyberCourse]
+  );
 
   const visibleForumPosts = useMemo(() => {
     const deletedSet = new Set(deletedForumIds);
@@ -978,6 +1018,20 @@ export default function App() {
           : p;
       });
   }, [forumPosts, deletedForumIds]);
+
+  const unreadForumIds = useMemo(() => {
+    const seen = new Set(seenForumIds);
+    return new Set(visibleForumPosts.filter((p) => !seen.has(p.id)).map((p) => p.id));
+  }, [visibleForumPosts, seenForumIds]);
+
+  const unreadForumCount = unreadForumIds.size;
+
+  const currentActorKey = useMemo(() => {
+    if (!user) return '';
+    return user.rol === 'profesor'
+      ? `prof:${user.usuario}`
+      : `${user.usuario}:${studentTeam}`;
+  }, [user, studentTeam]);
 
   if (!user) {
     return (
@@ -1195,15 +1249,38 @@ export default function App() {
     }, 3500);
   };
 
+  const handleMarkAllForumRead = () => {
+    setSeenForumIds((prev) => {
+      const merged = new Set(prev);
+      visibleForumPosts.forEach((p) => merged.add(p.id));
+      return Array.from(merged);
+    });
+  };
+
+  const handleMarkForumPostsRead = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setSeenForumIds((prev) => {
+      const merged = new Set(prev);
+      let changed = false;
+      ids.forEach((id) => {
+        if (!merged.has(id)) {
+          merged.add(id);
+          changed = true;
+        }
+      });
+      return changed ? Array.from(merged) : prev;
+    });
+  };
+
   const handlePostForum = async (
-    e: React.FormEvent,
-    parentId?: string,
-    overrideText?: string
-  ) => {
-    e.preventDefault();
-    const text = (overrideText !== undefined ? overrideText : forumDraft).trim();
-    if (!text) return;
+    payload: ForumSubmitPayload
+  ): Promise<ForumSubmitResult> => {
+    const text = payload.mensaje.trim();
+    if (!text) {
+      return { ok: false, error: 'El mensaje del foro no puede estar vacío.' };
+    }
     setForumNotice(null);
+    setForumError(null);
 
     const forumAuthor =
       user.rol === 'profesor'
@@ -1212,31 +1289,53 @@ export default function App() {
         ? `${studentMemberName.trim()} (${studentSubmitterName})`
         : studentSubmitterName;
 
-    const post: ForumPost = {
-      id: `foro-${Date.now()}`,
-      curso_id: activeCourse.id,
-      autor: forumAuthor,
-      rol: user.rol,
-      fecha: 'Ahora mismo',
-      mensaje: text,
-      ...(parentId ? { parentId } : {}),
-    };
-
-    setForumPosts((prev) => [...prev, post]);
-    if (overrideText === undefined) {
-      setForumDraft('');
-    }
-
     const foroPayload = {
       accion: 'publicarForo',
-      cursoId: activeCourse.id,
+      cursoId: CYBERSECURITY_COURSE.id,
       autor: forumAuthor,
       rol: user.rol,
       token: user.token,
-      mensaje: encodeForumReplyMessage(post.mensaje, parentId),
+      titulo: payload.titulo || '',
+      estado: payload.estado || 'debate',
+      mensaje: encodeForumReplyMessage(text, payload.parentId),
     };
 
     const syncRes = await tryExtendedAction(foroPayload);
+    if (!syncRes.synced && syncRes.data && typeof syncRes.data.error === 'string') {
+      setForumError(syncRes.data.error);
+      return { ok: false, error: syncRes.data.error };
+    }
+
+    const resolvedId =
+      syncRes.synced && syncRes.data?.id ? `remote-${String(syncRes.data.id)}` : `foro-${Date.now()}`;
+
+    const post: ForumPost = {
+      id: resolvedId,
+      curso_id: CYBERSECURITY_COURSE.id,
+      autor:
+        syncRes.synced && typeof syncRes.data?.autor === 'string'
+          ? syncRes.data.autor
+          : forumAuthor,
+      rol: user.rol,
+      fecha:
+        syncRes.synced && typeof syncRes.data?.fecha === 'string'
+          ? syncRes.data.fecha
+          : 'Ahora mismo',
+      mensaje: text,
+      ...(payload.parentId ? { parentId: payload.parentId } : {}),
+      ...(payload.titulo ? { titulo: payload.titulo } : {}),
+      estado: payload.estado || 'debate',
+      fijado: false,
+      reacciones: { duda: [], suspenso: [], entendi: [], util: [] },
+      createdAtMs: Date.now(),
+    };
+
+    setForumPosts((prev) => [...prev, post]);
+    setSeenForumIds((prev) => (prev.includes(resolvedId) ? prev : [...prev, resolvedId]));
+    if (!payload.parentId) {
+      setForumDraft('');
+    }
+
     if (!syncRes.synced && !syncRes.unsupportedAction) {
       enqueuePendingSync({
         id: `foro:${post.id}`,
@@ -1247,9 +1346,90 @@ export default function App() {
     }
     setForumNotice(
       syncRes.synced
-        ? 'Tu comentario ya es visible para todos y suma en la Pregunta 4.'
+        ? 'Tu intervención ya es visible en los hilos compartidos y suma en la Pregunta 4.'
         : 'Guardado localmente sin conexión; se publicará automáticamente al reconectarse.'
     );
+    return { ok: true };
+  };
+
+  const handleReactForumPost = async (postId: string, reaction: ForumReactionKey) => {
+    if (!currentActorKey) return;
+    setForumPosts((prev) =>
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const base = p.reacciones || { duda: [], suspenso: [], entendi: [], util: [] };
+        const current = Array.isArray(base[reaction]) ? base[reaction] : [];
+        const exists = current.includes(currentActorKey);
+        return {
+          ...p,
+          reacciones: {
+            ...base,
+            [reaction]: exists
+              ? current.filter((k) => k !== currentActorKey)
+              : [...current, currentActorKey],
+          },
+        };
+      })
+    );
+
+    if (postId.startsWith('remote-')) {
+      try {
+        const res = await reactForumPost({
+          postId,
+          reaction,
+          actor: user.rol === 'profesor' ? undefined : studentTeam,
+          token: user.token,
+        });
+        if (res.ok && res.reacciones) {
+          setForumPosts((prev) =>
+            prev.map((p) => (p.id === postId ? { ...p, reacciones: res.reacciones } : p))
+          );
+        }
+      } catch {
+        // Keep optimistic state if temporarily offline
+      }
+    }
+  };
+
+  const handleModerateForumPost = async (
+    postId: string,
+    patch: { fijado?: boolean; estado?: ForumPostEstado }
+  ) => {
+    if (user.rol !== 'profesor') return;
+    setForumPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              ...(patch.fijado !== undefined ? { fijado: patch.fijado } : {}),
+              ...(patch.estado !== undefined ? { estado: patch.estado } : {}),
+            }
+          : p
+      )
+    );
+    if (postId.startsWith('remote-')) {
+      try {
+        const res = await moderateForumPost({
+          postId,
+          fijado: patch.fijado,
+          estado: patch.estado,
+          token: user.token,
+        });
+        if (res.ok) {
+          setForumNotice(
+            patch.fijado !== undefined
+              ? patch.fijado
+                ? 'Hilo fijado en la parte superior del foro.'
+                : 'Hilo desfijado.'
+              : patch.estado === 'resuelta'
+              ? 'Duda marcada como resuelta.'
+              : 'Duda reabierta para seguimiento.'
+          );
+        }
+      } catch {
+        // Keep local optimistic update
+      }
+    }
   };
 
   const handleDeleteForumPost = async (postId: string) => {
@@ -1714,6 +1894,12 @@ export default function App() {
   const visibleCourses =
     courseFilter === 'ciberseguridad'
       ? allCourses.filter((c) => c.titulo.toLowerCase().includes('ciberseguridad'))
+      : courseFilter === 'teleformacion'
+      ? allCourses.filter(
+          (c) =>
+            c.titulo.toLowerCase().includes('teleformación') ||
+            c.titulo.toLowerCase().includes('teleformacion')
+        )
       : allCourses;
 
   const myQuizzesCompleted = cyberCourse.clases.filter(
@@ -1841,7 +2027,7 @@ export default function App() {
                 mainView === 'foro' ? 'text-[#0F6CBF] font-semibold' : ''
               }`}
             >
-              Foro
+              {unreadForumCount > 0 ? `Foro (${unreadForumCount})` : 'Foro'}
             </button>
             {(!IS_ADMIN_ONLY || user.rol !== 'profesor') && (
               <button
@@ -2051,7 +2237,7 @@ export default function App() {
                 <h2 className="font-display text-lg font-bold text-slate-900">
                   Vista general de cursos
                 </h2>
-                <div className="inline-flex rounded-lg bg-slate-100 p-1 self-start">
+                <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 self-start">
                   <button
                     type="button"
                     onClick={() => setCourseFilter('todos')}
@@ -2074,13 +2260,23 @@ export default function App() {
                   >
                     Ciberseguridad
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setCourseFilter('teleformacion')}
+                    className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-semibold transition ${
+                      courseFilter === 'teleformacion'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Teleformación
+                  </button>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                 {visibleCourses.map((course) => {
-                  const isCyber = course.titulo.toLowerCase().includes('ciberseguridad');
-                  const progress = isCyber ? cyberProgress : 0;
+                  const progress = getCourseProgress(course);
                   const pdfCount = course.recursosPdf?.length || 0;
 
                   return (
@@ -2091,6 +2287,7 @@ export default function App() {
                       <div>
                         <p className="text-xs font-medium text-slate-500">
                           {course.codigo} · {course.profesor} · {course.clases.length} clases
+                          {course.cargaHoraria ? ` · ${course.cargaHoraria}` : ''}
                           {pdfCount > 0 ? ` · ${pdfCount} PDF` : ''}
                         </p>
                         <h3 className="mt-2 font-display text-xl font-bold text-slate-900">
@@ -2165,17 +2362,22 @@ export default function App() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
               <p className="text-xs font-medium text-slate-500">
                 {INSTITUTION_NAME} · {activeCourse.codigo} · {activeCourse.profesor}
+                {activeCourse.cargaHoraria ? ` · ${activeCourse.cargaHoraria}` : ''}
+                {activeCourse.nivel ? ` · ${activeCourse.nivel}` : ''}
               </p>
               <div className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h1 className="font-display text-2xl font-bold text-slate-900">
                   {activeCourse.titulo}
                 </h1>
-                {activeCourse.id === CYBERSECURITY_COURSE.id && (
-                  <span className="font-mono text-xs font-semibold text-[#0F6CBF] tabular-nums">
-                    Avance general: {cyberProgress}%
-                  </span>
-                )}
+                <span className="font-mono text-xs font-semibold text-[#0F6CBF] tabular-nums">
+                  Avance general: {getCourseProgress(activeCourse)}%
+                </span>
               </div>
+              {activeCourse.modalidad && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Modalidad: {activeCourse.modalidad}
+                </p>
+              )}
 
               {user.rol === 'estudiante' && (
                 <div className="mt-4 flex flex-col gap-2.5 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -2231,7 +2433,13 @@ export default function App() {
                     { id: 'contenido', label: 'Curso' },
                     { id: 'tareas', label: `Tareas (${activeCourse.tareas.length})` },
                     { id: 'proyecto', label: 'Proyecto Final (100 pts)' },
-                    { id: 'foro', label: `Foro (${visibleForumPosts.length})` },
+                    {
+                      id: 'foro',
+                      label:
+                        unreadForumCount > 0
+                          ? `Foro (${visibleForumPosts.length} · ${unreadForumCount} nuevos)`
+                          : `Foro (${visibleForumPosts.length})`,
+                    },
                     { id: 'calificaciones', label: 'Calificaciones' },
                     { id: 'participantes', label: 'Participantes' },
                   ] as const
@@ -2485,11 +2693,51 @@ export default function App() {
                     {/* Active Lesson Content */}
                     {activeLesson && (
                       <div className="space-y-6 lg:col-span-8">
+                        {activeCourse.objetivosGenerales &&
+                          activeCourse.objetivosGenerales.length > 0 && (
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCollapsedTopics((prev) => ({
+                                    ...prev,
+                                    syllabus: !prev.syllabus,
+                                  }))
+                                }
+                                className="flex w-full items-center justify-between gap-3 bg-slate-50 px-5 py-3 text-left"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <ChevronDown
+                                    className={`h-4 w-4 text-slate-500 transition-transform ${
+                                      collapsedTopics.syllabus ? '-rotate-90' : ''
+                                    }`}
+                                  />
+                                  <span className="font-display text-xs font-bold uppercase tracking-wide text-slate-700">
+                                    Programa y objetivos generales del curso
+                                  </span>
+                                </div>
+                                <span className="text-[11px] text-slate-500">
+                                  {activeCourse.objetivosGenerales.length} objetivos
+                                </span>
+                              </button>
+                              {!collapsedTopics.syllabus && (
+                                <ul className="space-y-1.5 px-5 py-4 text-xs leading-relaxed text-slate-700 list-disc pl-9">
+                                  {activeCourse.objetivosGenerales.map((obj, idx) => (
+                                    <li key={idx}>{obj}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </section>
+                          )}
+
                         <article className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 space-y-6">
                           <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
                             <div>
                               <p className="text-xs font-medium text-slate-500">
                                 {PROFESSOR_NAME} · Duración estimada: {activeLesson.duracion}
+                                {activeLesson.competencias && activeLesson.competencias.length > 0
+                                  ? ` · ${activeLesson.competencias.join(' · ')}`
+                                  : ''}
                               </p>
                               <h2 className="mt-1 font-display text-xl font-bold text-slate-900 sm:text-2xl">
                                 {activeLesson.titulo}
@@ -2497,6 +2745,19 @@ export default function App() {
                               <p className="mt-2 text-sm text-slate-600">{activeLesson.resumen}</p>
                             </div>
                           </div>
+
+                          {activeLesson.objetivos && activeLesson.objetivos.length > 0 && (
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-1.5">
+                              <p className="text-xs font-bold text-slate-800">
+                                Objetivos de aprendizaje de esta unidad
+                              </p>
+                              <ul className="space-y-1 text-xs leading-relaxed text-slate-700 list-disc pl-5">
+                                {activeLesson.objetivos.map((obj, oIdx) => (
+                                  <li key={oIdx}>{obj}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
 
                           <div className="space-y-6">
                             {activeLesson.contenido.map((sec, i) => (
@@ -2840,12 +3101,22 @@ export default function App() {
                 posts={visibleForumPosts}
                 draft={forumDraft}
                 notice={forumNotice}
+                errorNotice={forumError}
                 syncing={syncing}
                 isProfessor={user.rol === 'profesor'}
                 myForumCount={myForumCount}
-                onDraftChange={setForumDraft}
+                currentActorKey={currentActorKey}
+                unreadIds={unreadForumIds}
+                onDraftChange={(val) => {
+                  setForumError(null);
+                  setForumDraft(val);
+                }}
                 onRefresh={() => void syncFromSheets()}
+                onMarkAllRead={handleMarkAllForumRead}
+                onMarkPostsRead={handleMarkForumPostsRead}
                 onSubmit={handlePostForum}
+                onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
+                onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
                 onDeletePost={handleDeleteForumPost}
               />
             )}
@@ -2911,22 +3182,32 @@ export default function App() {
           <div className="space-y-5">
             <div>
               <h1 className="font-display text-2xl font-bold text-slate-900">
-                Foro de Novedades y Debate
+                Foro Académico de Debate y Dudas
               </h1>
               <p className="text-xs text-slate-500">
-                Curso Ciberseguridad · {PROFESSOR_NAME}
+                Espacio compartido de teleformación · {PROFESSOR_NAME}
               </p>
             </div>
             <ForumSection
               posts={visibleForumPosts}
               draft={forumDraft}
               notice={forumNotice}
+              errorNotice={forumError}
               syncing={syncing}
               isProfessor={user.rol === 'profesor'}
               myForumCount={myForumCount}
-              onDraftChange={setForumDraft}
+              currentActorKey={currentActorKey}
+              unreadIds={unreadForumIds}
+              onDraftChange={(val) => {
+                setForumError(null);
+                setForumDraft(val);
+              }}
               onRefresh={() => void syncFromSheets()}
+              onMarkAllRead={handleMarkAllForumRead}
+              onMarkPostsRead={handleMarkForumPostsRead}
               onSubmit={handlePostForum}
+              onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
+              onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
               onDeletePost={handleDeleteForumPost}
             />
           </div>
@@ -3057,7 +3338,9 @@ export default function App() {
             }`}
           >
             <MessageSquare className="h-5 w-5" aria-hidden="true" />
-            <span className="text-[11px]">Foro</span>
+            <span className="text-[11px]">
+              {unreadForumCount > 0 ? `Foro (${unreadForumCount})` : 'Foro'}
+            </span>
           </button>
 
           {ALLOW_ADMIN_UI && user.rol === 'profesor' ? (
@@ -3090,304 +3373,6 @@ export default function App() {
     </div>
   );
 }
-
-interface ForumSectionProps {
-  posts: ForumPost[];
-  draft: string;
-  notice?: string | null;
-  syncing?: boolean;
-  isProfessor?: boolean;
-  myForumCount: number;
-  onDraftChange: (v: string) => void;
-  onRefresh: () => void;
-  onSubmit: (e: React.FormEvent, parentId?: string, overrideText?: string) => void;
-  onDeletePost?: (postId: string) => void;
-}
-
-const ForumSection: React.FC<ForumSectionProps> = ({
-  posts,
-  draft,
-  notice,
-  syncing,
-  isProfessor,
-  myForumCount,
-  onDraftChange,
-  onRefresh,
-  onSubmit,
-  onDeletePost,
-}) => {
-  const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-  const myForumPts = Math.min(
-    PREGUNTA4_FORUM_MAX_PTS,
-    Math.max(0, myForumCount) * PREGUNTA4_FORUM_UNIT_PTS
-  );
-
-  const postIds = new Set(posts.map((p) => p.id));
-  const rootPosts = posts.filter((p) => !p.parentId || !postIds.has(p.parentId));
-  const repliesByParent = new Map<string, ForumPost[]>();
-  posts.forEach((p) => {
-    if (p.parentId && postIds.has(p.parentId)) {
-      const list = repliesByParent.get(p.parentId) || [];
-      list.push(p);
-      repliesByParent.set(p.parentId, list);
-    }
-  });
-
-  const handleOpenThreadReply = (targetRootId: string, authorName: string) => {
-    setReplyingToId(targetRootId);
-    setReplyDraft(`@${authorName.split('(')[0].trim()}: `);
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-[#0F6CBF] sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <p>
-            <strong>Debate compartido (12mo 1 – 12mo 4):</strong> Todos los equipos leen y debaten en
-            hilos. Actualización automática cada 15 s mientras permaneces aquí.
-          </p>
-          {!isProfessor && (
-            <p className="font-semibold text-slate-800">
-              Puntos de tu equipo en Pregunta 4 (Foro):{' '}
-              <span className="font-mono text-[#0F6CBF] tabular-nums">
-                {myForumPts} / {PREGUNTA4_FORUM_MAX_PTS} pts
-              </span>{' '}
-              <span className="font-normal text-slate-600">
-                ({myForumCount} aporte(s) · 2 pts por aporte · máx. 2 aportes = 4 pts)
-              </span>
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={syncing}
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50 self-start sm:self-center"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-          <span>Actualizar debate</span>
-        </button>
-      </div>
-
-      <div className="space-y-3.5">
-        {rootPosts.map((post) => {
-          const replies = repliesByParent.get(post.id) || [];
-          const isInitialPrompt = post.id === 'foro-1' || post.id === 'foro-2';
-          return (
-            <div key={post.id} className="space-y-2.5">
-              <article
-                className={`rounded-xl border p-4 sm:p-5 ${
-                  post.rol === 'profesor'
-                    ? 'border-blue-200 bg-white'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-bold text-slate-900">
-                    {post.autor} · {post.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span>{post.fecha}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenThreadReply(post.id, post.autor)}
-                      className="font-semibold text-[#0F6CBF] hover:underline"
-                    >
-                      Responder en hilo
-                    </button>
-                    {isProfessor && onDeletePost && !isInitialPrompt && (
-                      confirmDeleteId === post.id ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onDeletePost(post.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700"
-                          >
-                            Eliminar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600"
-                          >
-                            No
-                          </button>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(post.id)}
-                          className="inline-flex items-center gap-1 text-red-600 hover:underline font-medium"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Moderar</span>
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-                <p className="mt-2.5 text-sm leading-relaxed text-slate-700">{post.mensaje}</p>
-              </article>
-
-              {/* Nested replies under this debate thread */}
-              {replies.length > 0 && (
-                <div className="ml-4 sm:ml-8 border-l-2 border-[#0F6CBF]/25 pl-3.5 sm:pl-4 space-y-2">
-                  {replies.map((reply) => (
-                    <article
-                      key={reply.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 sm:p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
-                          <CornerDownRight
-                            className="h-3.5 w-3.5 text-[#0F6CBF]"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {reply.autor} ·{' '}
-                            {reply.rol === 'profesor' ? 'Docente Titular' : 'Estudiante'}
-                          </span>
-                        </span>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <span>{reply.fecha}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenThreadReply(post.id, reply.autor)}
-                            className="font-semibold text-[#0F6CBF] hover:underline"
-                          >
-                            Responder
-                          </button>
-                          {isProfessor && onDeletePost && (
-                            confirmDeleteId === reply.id ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onDeletePost(reply.id);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700"
-                                >
-                                  Eliminar
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600"
-                                >
-                                  No
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(reply.id)}
-                                className="inline-flex items-center gap-1 text-red-600 hover:underline font-medium"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Moderar</span>
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-                      <p className="mt-2 text-sm leading-relaxed text-slate-700">{reply.mensaje}</p>
-                    </article>
-                  ))}
-                </div>
-              )}
-
-              {/* Inline threaded reply form */}
-              {replyingToId === post.id && (
-                <form
-                  onSubmit={(e) => {
-                    onSubmit(e, post.id, replyDraft);
-                    setReplyDraft('');
-                    setReplyingToId(null);
-                  }}
-                  className="ml-4 sm:ml-8 rounded-xl border border-[#0F6CBF]/30 bg-white p-3.5 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#0F6CBF]">
-                      Respondiendo en este hilo ({replyDraft.length}/1000)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyingToId(null);
-                        setReplyDraft('');
-                      }}
-                      className="text-slate-500 hover:text-slate-800 font-medium"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    autoFocus
-                    value={replyDraft}
-                    onChange={(e) => setReplyDraft(e.target.value)}
-                    placeholder="Escribe tu respuesta directa en este hilo..."
-                    className="w-full rounded-lg border border-slate-300 p-2.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={!replyDraft.trim()}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
-                    >
-                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Enviar respuesta</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <form
-        onSubmit={(e) => onSubmit(e)}
-        className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="forum-reply" className="block text-xs font-semibold text-slate-700">
-            Iniciar nuevo aporte en el foro ({posts.length} mensajes totales)
-          </label>
-          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-            {draft.length}/1000
-          </span>
-        </div>
-        <textarea
-          id="forum-reply"
-          rows={3}
-          maxLength={1000}
-          value={draft}
-          onChange={(e) => onDraftChange(e.target.value)}
-          placeholder="Comparte tu experiencia, debate con tus compañeros o plantea una duda al profesor..."
-          className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
-        />
-        {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
-        <button
-          type="submit"
-          disabled={!draft.trim()}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
-        >
-          <Send className="h-4 w-4" aria-hidden="true" />
-          <span>Publicar en el foro</span>
-        </button>
-      </form>
-    </div>
-  );
-};
 
 interface GradesSectionProps {
   user: UserSession;

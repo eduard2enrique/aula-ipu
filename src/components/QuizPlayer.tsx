@@ -35,6 +35,14 @@ interface ShuffledQuestion extends QuizQuestion {
 
 const SECONDS_PER_QUESTION = 60;
 
+function getQuestionTimeLimit(q?: Pick<QuizQuestion, 'nivel' | 'tiempoSegundos'>): number {
+  if (!q) return SECONDS_PER_QUESTION;
+  if (typeof q.tiempoSegundos === 'number' && q.tiempoSegundos >= 30) {
+    return q.tiempoSegundos;
+  }
+  return q.nivel === 'integrador' ? 90 : SECONDS_PER_QUESTION;
+}
+
 function hashSeed(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -141,6 +149,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   }, [shuffledQuestions, isRetryMode, firstAttemptWrongIds]);
 
   useEffect(() => {
+    const firstLimit = getQuestionTimeLimit(runQuestions[0]);
     if (previousAttempt) {
       setQuizStarted(true);
       setSelected(previousAttempt.answers || {});
@@ -153,7 +162,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       setIsRetryMode(false);
       setActiveIndex(0);
       setConfirmedIds({});
-      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+      setQuestionTimeLeft(firstLimit);
       setTimeoutNotice(null);
       autoSubmittedRef.current = false;
     } else {
@@ -164,11 +173,11 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       setIsRetryMode(false);
       setActiveIndex(0);
       setConfirmedIds({});
-      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+      setQuestionTimeLeft(firstLimit);
       setTimeoutNotice(null);
       autoSubmittedRef.current = false;
     }
-  }, [previousAttempt, lessonId, questions.length]);
+  }, [previousAttempt, lessonId, questions.length, runQuestions]);
 
   const finalizeAttempt = useCallback(
     (answersSnapshot: Record<string, number>, timedOutSnapshot: Record<string, boolean>) => {
@@ -273,15 +282,16 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   );
 
   const activeQ = runQuestions[activeIndex];
+  const activeTimeLimit = getQuestionTimeLimit(activeQ);
   const isLastStep = activeIndex >= runQuestions.length - 1;
   const activeChosen = activeQ ? selected[activeQ.id] !== undefined : false;
 
-  // Reinicia el reloj individual cada vez que cambia la pregunta activa
+  // Reinicia el reloj individual según el nivel/tiempo de la pregunta activa (60s estándar, 90s desafío integrador)
   useEffect(() => {
     if (quizStarted && !submitted && !isLocked && activeQ) {
-      setQuestionTimeLeft(SECONDS_PER_QUESTION);
+      setQuestionTimeLeft(getQuestionTimeLimit(activeQ));
     }
-  }, [activeIndex, quizStarted, submitted, isLocked, activeQ?.id]);
+  }, [activeIndex, quizStarted, submitted, isLocked, activeQ]);
 
   // Temporizador estricto por pregunta (60s): si llega a 0, tumba 1 punto y avanza automáticamente
   useEffect(() => {
@@ -302,10 +312,12 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           finalizeAttempt(nextAnswers, nextTimedOut);
         }
       } else {
+        const nextIndex = Math.min(runQuestions.length - 1, activeIndex + 1);
         setTimeoutNotice(
           `Tiempo agotado en la pregunta ${activeIndex + 1} (-1 punto). Pasando a la siguiente...`
         );
-        setActiveIndex((prev) => Math.min(runQuestions.length - 1, prev + 1));
+        setActiveIndex(nextIndex);
+        setQuestionTimeLeft(getQuestionTimeLimit(runQuestions[nextIndex]));
       }
       return;
     }
@@ -322,7 +334,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     questionTimeLeft,
     isLastStep,
     activeIndex,
-    runQuestions.length,
+    runQuestions,
     finalizeAttempt,
   ]);
 
@@ -332,7 +344,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
     setConfirmedIds({});
     setTimedOutIds({});
     setTimeoutNotice(null);
-    setQuestionTimeLeft(SECONDS_PER_QUESTION);
+    setQuestionTimeLeft(getQuestionTimeLimit(runQuestions[0]));
     setQuizStarted(true);
   };
 
@@ -344,13 +356,14 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
         nextSelected[q.id] = previousAttempt.answers[q.id];
       }
     }
+    const retryFirst = shuffledQuestions.find((q) => firstAttemptWrongIds.includes(q.id));
     autoSubmittedRef.current = false;
     setSelected(nextSelected);
     setConfirmedIds({});
     setTimedOutIds({});
     setTimeoutNotice(null);
     setActiveIndex(0);
-    setQuestionTimeLeft(SECONDS_PER_QUESTION);
+    setQuestionTimeLeft(getQuestionTimeLimit(retryFirst));
     setIsRetryMode(true);
     setSubmitted(false);
   };
@@ -363,7 +376,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       autoSubmittedRef.current = true;
       finalizeAttempt(selected, timedOutIds);
     } else {
-      setActiveIndex((prev) => Math.min(runQuestions.length - 1, prev + 1));
+      const nextIndex = Math.min(runQuestions.length - 1, activeIndex + 1);
+      setActiveIndex(nextIndex);
+      setQuestionTimeLeft(getQuestionTimeLimit(runQuestions[nextIndex]));
     }
   };
 
@@ -400,7 +415,11 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             • <strong>{questions.length} preguntas prácticas</strong> (<strong>1 punto</strong> cada acierto al primer intento; orden y opciones barajadas para tu equipo).
           </li>
           <li>
-            • <strong>Límite de {SECONDS_PER_QUESTION} segundos por pregunta:</strong> cada pregunta tiene su propio reloj. Si el tiempo llega a 00:00, <strong>pierdes 1 punto completo</strong> en esa pregunta y avanza automáticamente a la siguiente.
+            • <strong>Límite de {SECONDS_PER_QUESTION} s por pregunta</strong>{' '}
+            {questions.some((q) => getQuestionTimeLimit(q) > SECONDS_PER_QUESTION)
+              ? '(y 90 s en el desafío integrador complejo):'
+              : ':'}{' '}
+            si el reloj de la pregunta llega a 00:00, <strong>pierdes 1 punto completo</strong> en ella y pasa automáticamente a la siguiente.
           </li>
           <li>
             • <strong>Error y único reintento (+0.5 pts máx.):</strong> cada respuesta incorrecta pierde <strong>1 punto</strong> sin revelar la solución. Solo tienes <strong>1 reintento</strong> en las preguntas falladas o sin tiempo para recuperar <strong>0.5 pts</strong> por pregunta.
@@ -412,7 +431,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] font-medium text-amber-900">
-            Debatan en equipo antes de iniciar: al comenzar corre el reloj de 60s para la pregunta 1.
+            Debatan en equipo antes de iniciar: al comenzar corre el reloj individual de la pregunta 1.
           </span>
           <button
             type="button"
@@ -443,7 +462,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                 }`
               : isRetryMode
               ? `Reintento único (2/2) · ${runQuestions.length} pregunta(s) · máx. +0.5 pts c/u`
-              : `Intento 1 · 1 punto por acierto · 60s por pregunta`}
+              : `Intento 1 · 1 punto por acierto · ${activeTimeLimit}s para esta pregunta`}
           </p>
         </div>
 
@@ -528,6 +547,16 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
           </div>
 
           <fieldset className="space-y-3">
+            {activeQ.nivel === 'integrador' && (
+              <p className="text-xs font-semibold text-amber-800">
+                Desafío integrador · Nivel avanzado · {activeTimeLimit}s de análisis
+              </p>
+            )}
+            {activeQ.nivel === 'analisis' && (
+              <p className="text-xs font-semibold text-[#0F6CBF]">
+                Análisis crítico · Razonamiento aplicado
+              </p>
+            )}
             <legend className="text-sm font-semibold leading-snug text-slate-900 sm:text-base">
               {activeIndex + 1}. {activeQ.pregunta}
             </legend>

@@ -83,6 +83,14 @@ export const DEFAULT_TASK_INSTRUCTIONS: Record<string, string> = {
     'Diseña un plan breve para proteger tu Proyecto Final aplicando la regla 3-2-1 (dónde guardarías tus 3 copias) y enumera 3 acciones inmediatas si detectas un acceso sospechoso en tu cuenta.',
   'tarea-cib-6':
     'Revisa una red social o app de mensajería que uses (WhatsApp, Telegram, Instagram o TikTok): enumera 3 ajustes concretos de privacidad que revisarías (ej. foto de perfil, grupos, PIN 2FA, sesiones vinculadas) y explica cómo previenen el oversharing, el doxing o la suplantación.',
+  'tarea-lms-1':
+    'Explica con rigor académico qué distingue a una plataforma de teleformación (LMS/EVEA) de un simple repositorio de archivos en la nube o chat escolar, y detalla tres ventajas institucionales de adoptar Moodle en la enseñanza preuniversitaria.',
+  'tarea-lms-2':
+    'Analiza cómo se articulan el constructivismo social y al menos tres recursos interactivos de Moodle (foro de debate, cuestionario cronometrado y tarea con rúbrica) para transformar al estudiante de lector pasivo en protagonista activo.',
+  'tarea-lms-3':
+    'Identifica las tres dimensiones de la brecha digital (infraestructura, acceso económico y competencias) en el contexto educativo cubano y propón dos medidas técnicas concretas para garantizar inclusión desde dispositivos con conectividad limitada.',
+  'tarea-lms-4':
+    'Redacta una pauta metodológica breve para estructurar un informe científico-técnico y su defensa oral (portada institucional, rigor argumentativo, evidencias verificables en anexos y bibliografía), señalando qué errores formales restan calidad académica.',
 };
 
 const TASK_SPECIFIC_KEYWORDS: Record<string, string[]> = {
@@ -92,6 +100,10 @@ const TASK_SPECIFIC_KEYWORDS: Record<string, string[]> = {
   'tarea-cib-4': ['2fa', 'doble', 'codigo', 'frase', 'gestor', 'caracter', 'cuenta', 'clave'],
   'tarea-cib-5': ['3-2-1', 'copia', 'respaldo', 'nube', 'desconect', 'incidente', 'sesion', 'cambiar'],
   'tarea-cib-6': ['privacidad', 'huella', 'perfil', 'doxing', 'ciberacoso', 'geolocaliz', 'redes', 'oversharing', 'sharenting', '2fa'],
+  'tarea-lms-1': ['lms', 'evea', 'moodle', 'teleformacion', 'repositorio', 'trazabilidad', 'roles', 'evaluacion'],
+  'tarea-lms-2': ['constructivismo', 'foro', 'cuestionario', 'rubrica', 'retroalimentacion', 'interactivo', 'debate', 'activo'],
+  'tarea-lms-3': ['brecha digital', 'conectividad', 'offline', 'datos', 'habilidades', 'inclusion', 'ligero', 'equipo'],
+  'tarea-lms-4': ['portada', 'introduccion', 'conclusiones', 'anexos', 'bibliografia', 'evidencia', 'defensa', 'oral'],
 };
 
 const GENERAL_TECH_KEYWORDS = [
@@ -275,6 +287,62 @@ export const TASK_REFERENCE_PATTERNS: Record<string, ReferenceAnswerPattern[]> =
       ],
       respuestaModelo:
         'Evito compartir fotos con datos escolares, direcciones o rutinas familiares que faciliten ingeniería social o suplantación. Restrinjo quién puede ver mis listas de amigos y enviarme mensajes, reviso sesiones abiertas periódicamente y uso contraseñas únicas con doble verificación.',
+    },
+  ],
+  'tarea-lms-1': [
+    {
+      id: 'pat-lms-1a',
+      enfoque: 'Diferenciación entre repositorio estático y sistema EVEA/LMS integral',
+      conceptosClave: [
+        ['lms', 'teleformacion', 'evea', 'gestion', 'aprendizaje'],
+        ['repositorio', 'trazabilidad', 'calificacion', 'seguimiento', 'chat'],
+        ['moodle', 'codigo abierto', 'licencia', 'modular'],
+        ['roles', 'docente', 'estudiante', 'evaluacion'],
+      ],
+      respuestaModelo:
+        'A diferencia de un repositorio de archivos o chat donde solo se acumulan documentos dispersos, un LMS como Moodle integra trazabilidad académica, libro de calificaciones, control de roles y actividades evaluativas. Su carácter de código abierto permite adaptarlo al preuniversitario sin costos de licencia comercial.',
+    },
+  ],
+  'tarea-lms-2': [
+    {
+      id: 'pat-lms-2a',
+      enfoque: 'Constructivismo social e interacción evaluativa en Moodle',
+      conceptosClave: [
+        ['constructivismo', 'colabor', 'criterio', 'conocimiento'],
+        ['foro', 'debate', 'hilo', 'argument'],
+        ['cuestionario', 'quiz', 'tiempo', 'autoevaluacion'],
+        ['tarea', 'rubrica', 'retroalimentacion', 'docente'],
+      ],
+      respuestaModelo:
+        'El constructivismo social sostiene que el aprendizaje se consolida al debatir y producir soluciones en comunidad. En Moodle el foro fomenta argumentación asincrónica en hilos, los cuestionarios cronometrados comprueban dominio conceptual y las tareas evaluadas por rúbrica permiten retroalimentación docente precisa.',
+    },
+  ],
+  'tarea-lms-3': [
+    {
+      id: 'pat-lms-3a',
+      enfoque: 'Dimensiones de la brecha digital y estrategias ligeras offline',
+      conceptosClave: [
+        ['infraestructura', 'acceso', 'conectividad', 'dispositivo'],
+        ['costo', 'datos', 'asequible', 'competencia', 'habilidad'],
+        ['offline', 'ligero', 'pdf', 'cache', 'sincroniz'],
+        ['equipo', 'inclusion', 'colaborativo', 'cuba'],
+      ],
+      respuestaModelo:
+        'La brecha digital abarca acceso a equipos y redes, asequibilidad de datos y competencias digitales reales. En nuestro contexto conviene combinar materiales textuales ligeros con lectura offline, sincronización diferida y organización en equipos para asegurar inclusión tecnológica sin excluir a nadie.',
+    },
+  ],
+  'tarea-lms-4': [
+    {
+      id: 'pat-lms-4a',
+      enfoque: 'Rigor estructural del informe escrito y defensa oral',
+      conceptosClave: [
+        ['portada', 'introduccion', 'desarrollo', 'conclusiones'],
+        ['anexos', 'captura', 'evidencia', 'bibliografia'],
+        ['defensa', 'oral', 'argument', 'equipo'],
+        ['plagio', 'copia', 'coherencia', 'formato'],
+      ],
+      respuestaModelo:
+        'Un informe técnico sólido exige portada institucional completa, introducción contextualizada, desarrollo argumentado sin copiar definiciones aisladas, conclusiones coherentes, anexos con evidencias verificables y bibliografía citada. En la exposición oral cada integrante debe dominar el tema sin depender de lectura textual.',
     },
   ],
 };
