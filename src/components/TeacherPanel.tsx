@@ -95,6 +95,7 @@ import type {
   UploadControlConfig,
   UserSession,
 } from '../types/moodle';
+import { IS_ADMIN_ONLY } from '../config/appMode';
 import { ModernSelect } from './ModernSelect';
 
 interface TeacherPanelProps {
@@ -5512,70 +5513,94 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             </div>
           </div>
 
-          {/* Camouflaged Admin Access Info Card */}
+          {/* Admin Access Info Card */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-2.5">
-                {teacherBtnVisible ? (
+                {IS_ADMIN_ONLY ? (
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#0F6CBF] mt-0.5" aria-hidden="true" />
+                ) : teacherBtnVisible ? (
                   <Eye className="h-5 w-5 shrink-0 text-[#0F6CBF] mt-0.5" aria-hidden="true" />
                 ) : (
                   <EyeOff className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" aria-hidden="true" />
                 )}
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Acceso administrativo camuflajeado (4 toques)
+                    {IS_ADMIN_ONLY
+                      ? 'Consola Administrativa independiente'
+                      : 'Acceso administrativo camuflajeado (4 toques)'}
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
-                    En la pantalla inicial ya se ocultó la pestaña visible «Soy Profesor» y no se muestra usuario por defecto. Para entrar como administrador en cualquier teléfono, toca{' '}
-                    <strong>4 veces seguidas el ícono discreto en la esquina superior derecha</strong> o abre tu enlace privado (<code>?docente=1</code>).
+                    {IS_ADMIN_ONLY ? (
+                      <>
+                        Esta aplicación es exclusiva para la gestión docente y está separada del enlace
+                        público de los estudiantes. Guarda o copia esta dirección privada para entrar
+                        directamente desde tu teléfono o computadora.
+                      </>
+                    ) : (
+                      <>
+                        En la pantalla inicial ya se ocultó la pestaña visible «Soy Profesor» y no se
+                        muestra usuario por defecto. Para entrar como administrador en cualquier
+                        teléfono, toca{' '}
+                        <strong>4 veces seguidas el ícono discreto en la esquina superior derecha</strong>{' '}
+                        o abre tu enlace privado (<code>?docente=1</code>).
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
 
               <span className="inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap bg-orange-50 text-[#C85A00] border border-orange-200">
-                Camuflado (4 toques)
+                {IS_ADMIN_ONLY ? 'Solo Docente' : 'Camuflado (4 toques)'}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={togglingTeacherBtn}
-                onClick={async () => {
-                  clearFeedback();
-                  const nextVisible = !teacherBtnVisible;
-                  setTogglingTeacherBtn(true);
-                  const res = await setTeacherButtonVisibleState({
-                    rol: user.rol,
-                    token: user.token,
-                    visible: nextVisible,
-                  });
-                  setTogglingTeacherBtn(false);
-                  if (res.ok) {
-                    setTeacherBtnVisible(nextVisible);
-                    setStatusMsg(
-                      'Preferencia guardada en el servidor. El acceso administrativo permanece camuflado en la esquina superior derecha (4 toques).'
-                    );
-                  } else {
-                    setErrorMsg(res.error || 'No se pudo guardar la preferencia en el servidor.');
-                  }
-                }}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
-              >
-                {togglingTeacherBtn ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>Sincronizar preferencia en servidor</span>
-              </button>
+              {!IS_ADMIN_ONLY && (
+                <button
+                  type="button"
+                  disabled={togglingTeacherBtn}
+                  onClick={async () => {
+                    clearFeedback();
+                    const nextVisible = !teacherBtnVisible;
+                    setTogglingTeacherBtn(true);
+                    const res = await setTeacherButtonVisibleState({
+                      rol: user.rol,
+                      token: user.token,
+                      visible: nextVisible,
+                    });
+                    setTogglingTeacherBtn(false);
+                    if (res.ok) {
+                      setTeacherBtnVisible(nextVisible);
+                      setStatusMsg(
+                        'Preferencia guardada en el servidor. El acceso administrativo permanece camuflado en la esquina superior derecha (4 toques).'
+                      );
+                    } else {
+                      setErrorMsg(res.error || 'No se pudo guardar la preferencia en el servidor.');
+                    }
+                  }}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+                >
+                  {togglingTeacherBtn ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>Sincronizar preferencia en servidor</span>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={async () => {
                   try {
                     const url = new URL(window.location.href);
-                    url.searchParams.set('docente', '1');
+                    if (!IS_ADMIN_ONLY) {
+                      url.searchParams.set('docente', '1');
+                    } else {
+                      url.search = '';
+                      url.hash = '';
+                    }
                     await navigator.clipboard.writeText(url.toString());
                     setCopiedPrivateUrl(true);
                     window.setTimeout(() => setCopiedPrivateUrl(false), 2500);
@@ -5593,7 +5618,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    <span>Copiar mi enlace privado (?docente=1)</span>
+                    <span>
+                      {IS_ADMIN_ONLY
+                        ? 'Copiar enlace de Consola Administrativa'
+                        : 'Copiar mi enlace privado (?docente=1)'}
+                    </span>
                   </>
                 )}
               </button>

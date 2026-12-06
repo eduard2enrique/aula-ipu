@@ -5,34 +5,72 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+type AppMode = 'student' | 'admin' | 'full';
+
+function resolveAppMode(): AppMode {
+  const raw = String(process.env.VITE_APP_MODE || process.env.APP_MODE || 'full')
+    .trim()
+    .toLowerCase();
+  if (raw === 'student' || raw === 'estudiante') return 'student';
+  if (raw === 'admin' || raw === 'docente' || raw === 'teacher') return 'admin';
+  return 'full';
+}
+
 function readAppVersion(): string {
   try {
     const courseFile = fs.readFileSync(
       path.resolve(__dirname, 'src/data/cybersecurityCourse.ts'),
       'utf-8'
     );
-    return courseFile.match(/export const APP_VERSION = '([^']+)'/)?.[1] || 'v1.14';
+    return courseFile.match(/export const APP_VERSION = '([^']+)'/)?.[1] || 'v2.3';
   } catch {
-    return 'v1.14';
+    return 'v2.3';
   }
 }
 
 export default defineConfig(() => {
+  const appMode = resolveAppMode();
   const appVersion = readAppVersion();
   const buildTimestamp = Date.now();
-  const buildId = `${appVersion}-${buildTimestamp}`;
+  const buildId = `${appVersion}-${appMode}-${buildTimestamp}`;
+  const isAdminBuild = appMode === 'admin';
 
   return {
     // Relative base so the app works seamlessly both at root and on GitHub Pages subpaths
     base: './',
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_MODE__: JSON.stringify(appMode),
     },
     plugins: [
       react(),
       tailwindcss(),
       {
         name: 'aula-version-json-plugin',
+        transformIndexHtml(html) {
+          if (!isAdminBuild) return html;
+          return html
+            .replace(
+              /<title>.*?<\/title>/,
+              '<title>Consola Administrativa · Aula Virtual IPU</title>'
+            )
+            .replace(
+              'content="Aula Virtual · IPU Antonio López Fernández"',
+              'content="Consola Administrativa · Aula Virtual IPU"'
+            )
+            .replace(
+              'content="Aula IPU"',
+              'content="Admin IPU"'
+            )
+            .replace(
+              'content="#0F6CBF"',
+              'content="#0F172A"'
+            )
+            .replace(
+              /content="Simulador educativo tipo Moodle[^"]*"/g,
+              'content="Consola privada de administración docente del Aula Virtual IPU Antonio López Fernández."'
+            );
+        },
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
             const urlPath = (req.url || '').split('?')[0];
@@ -47,6 +85,7 @@ export default defineConfig(() => {
               res.end(
                 JSON.stringify({
                   version: liveVersion,
+                  mode: appMode,
                   buildId,
                   timestamp: buildTimestamp,
                 })
@@ -65,6 +104,7 @@ export default defineConfig(() => {
               JSON.stringify(
                 {
                   version: readAppVersion(),
+                  mode: appMode,
                   buildId,
                   timestamp: buildTimestamp,
                 },
@@ -87,11 +127,14 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: './',
-          name: 'Aula Virtual · IPU Antonio López Fernández',
-          short_name: 'Aula IPU',
-          description:
-            'Simulador educativo tipo Moodle del IPU Antonio López Fernández. Curso de Ciberseguridad del Prof. Eduardo Sanamé Durán.',
-          theme_color: '#1E3A8A',
+          name: isAdminBuild
+            ? 'Consola Administrativa · Aula Virtual IPU'
+            : 'Aula Virtual · IPU Antonio López Fernández',
+          short_name: isAdminBuild ? 'Admin IPU' : 'Aula IPU',
+          description: isAdminBuild
+            ? 'Consola privada de administración docente del Aula Virtual IPU Antonio López Fernández.'
+            : 'Simulador educativo tipo Moodle del IPU Antonio López Fernández. Curso de Ciberseguridad del Prof. Eduardo Sanamé Durán.',
+          theme_color: isAdminBuild ? '#0F172A' : '#1E3A8A',
           background_color: '#F8FAFC',
           display: 'standalone',
           orientation: 'portrait-primary',

@@ -202,7 +202,31 @@ async function readServerEpochAndActive(): Promise<{ activo: boolean; epoch: str
   }
 }
 
+function getAuthMiddlewareAppMode(): 'student' | 'admin' | 'full' {
+  const raw = String(process.env.APP_MODE || process.env.VITE_APP_MODE || 'full')
+    .trim()
+    .toLowerCase();
+  if (raw === 'student') return 'student';
+  if (raw === 'admin') return 'admin';
+  return 'full';
+}
+
+function isRoleAllowedInMode(rol: 'profesor' | 'estudiante'): boolean {
+  const mode = getAuthMiddlewareAppMode();
+  if (mode === 'student') return rol === 'estudiante';
+  if (mode === 'admin') return rol === 'profesor';
+  return true;
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (getAuthMiddlewareAppMode() === 'student') {
+    res.status(403).json({
+      ok: false,
+      error: 'El acceso administrativo no está habilitado en el Aula Estudiantil.',
+    });
+    return;
+  }
+
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
@@ -219,6 +243,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     const decoded = await adminAuth.verifyIdToken(token);
     const userRow = await getOrCreateUser(decoded.uid, decoded.email || '');
     const resolvedRole = userRow.rol === 'profesor' ? 'profesor' : 'estudiante';
+    if (!isRoleAllowedInMode(resolvedRole)) {
+      res.status(403).json({
+        ok: false,
+        error: 'Cuenta no autorizada en este portal.',
+      });
+      return;
+    }
 
     req.authUser = {
       id: String(userRow.id),
@@ -266,6 +297,17 @@ export async function requireClassroomAuth(
   // Branch 1: Classroom HMAC token
   const classroomPayload = verifyClassroomToken(token);
   if (classroomPayload) {
+    if (!isRoleAllowedInMode(classroomPayload.rol)) {
+      res.status(403).json({
+        ok: false,
+        error:
+          getAuthMiddlewareAppMode() === 'student'
+            ? 'Las sesiones administrativas no están permitidas en el Aula Estudiantil.'
+            : 'Esta consola acepta únicamente sesiones administrativas del docente.',
+      });
+      return;
+    }
+
     const srv = await readServerEpochAndActive();
     if (classroomPayload.rol === 'estudiante') {
       if (!srv.activo) {
@@ -304,6 +346,17 @@ export async function requireClassroomAuth(
     const decoded = await adminAuth.verifyIdToken(token);
     const userRow = await getOrCreateUser(decoded.uid, decoded.email || '');
     const resolvedRole = userRow.rol === 'profesor' ? 'profesor' : 'estudiante';
+
+    if (!isRoleAllowedInMode(resolvedRole)) {
+      res.status(403).json({
+        ok: false,
+        error:
+          getAuthMiddlewareAppMode() === 'student'
+            ? 'Las sesiones administrativas no están permitidas en el Aula Estudiantil.'
+            : 'Esta consola acepta únicamente sesiones administrativas del docente.',
+      });
+      return;
+    }
 
     if (resolvedRole === 'estudiante') {
       const srv = await readServerEpochAndActive();

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -83,6 +83,7 @@ import type {
   UploadControlConfig,
   UserSession,
 } from './types/moodle';
+import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY, STORAGE_NS } from './config/appMode';
 import { FinalProjectSection } from './components/FinalProjectSection';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -91,13 +92,19 @@ import { PasswordLab } from './components/PasswordLab';
 import { ProfessorLogo } from './components/ProfessorLogo';
 import { LessonDiagram } from './components/LessonDiagram';
 import { QuizPlayer } from './components/QuizPlayer';
-import { TeacherPanel } from './components/TeacherPanel';
 import { ModernSelect } from './components/ModernSelect';
 import {
   checkUpdateSilently,
   consumeJustUpdatedBanner,
   performSafeUpdateCheck,
 } from './utils/appUpdater';
+
+declare const __APP_MODE__: 'student' | 'admin' | 'full' | undefined;
+
+const TeacherPanel =
+  typeof __APP_MODE__ !== 'undefined' && __APP_MODE__ === 'student'
+    ? null
+    : React.lazy(() => import('./components/TeacherPanel').then((m) => ({ default: m.TeacherPanel })));
 
 type MainView = 'inicio' | 'curso' | 'foro' | 'notas' | 'docente';
 type CourseTab =
@@ -109,23 +116,23 @@ type CourseTab =
   | 'participantes';
 
 const STORAGE_KEYS = {
-  session: 'aula_ipu_session_v1',
-  completedLessons: 'aula_ipu_completed_lessons_v1',
-  quizAttempts: 'aula_ipu_quiz_attempts_v1',
-  labDone: 'aula_ipu_lab_done_v1',
-  submissions: 'aula_ipu_submissions_v1',
-  forum: 'aula_ipu_forum_v1',
-  deletedForum: 'aula_ipu_deleted_forum_v1',
-  extraCourses: 'aula_ipu_extra_courses_v1',
-  customPdfs: 'aula_ipu_custom_pdfs_v1',
-  customTasks: 'aula_ipu_custom_tasks_v1',
-  customQuizzes: 'aula_ipu_custom_quizzes_v1',
-  finalProjects: 'aula_ipu_final_projects_v1',
-  uploadConfig: 'aula_ipu_upload_config_v1',
-  studentTeam: 'aula_ipu_student_team_v1',
-  studentMember: 'aula_ipu_student_member_v1',
-  pendingSyncQueue: 'aula_ipu_pending_sync_v1',
-  profReturnSession: 'aula_ipu_prof_return_session_v1',
+  session: `${STORAGE_NS}session_v1`,
+  completedLessons: `${STORAGE_NS}completed_lessons_v1`,
+  quizAttempts: `${STORAGE_NS}quiz_attempts_v1`,
+  labDone: `${STORAGE_NS}lab_done_v1`,
+  submissions: `${STORAGE_NS}submissions_v1`,
+  forum: `${STORAGE_NS}forum_v1`,
+  deletedForum: `${STORAGE_NS}deleted_forum_v1`,
+  extraCourses: `${STORAGE_NS}extra_courses_v1`,
+  customPdfs: `${STORAGE_NS}custom_pdfs_v1`,
+  customTasks: `${STORAGE_NS}custom_tasks_v1`,
+  customQuizzes: `${STORAGE_NS}custom_quizzes_v1`,
+  finalProjects: `${STORAGE_NS}final_projects_v1`,
+  uploadConfig: `${STORAGE_NS}upload_config_v1`,
+  studentTeam: `${STORAGE_NS}student_team_v1`,
+  studentMember: `${STORAGE_NS}student_member_v1`,
+  pendingSyncQueue: `${STORAGE_NS}pending_sync_v1`,
+  profReturnSession: `${STORAGE_NS}prof_return_session_v1`,
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -186,6 +193,22 @@ export default function App() {
   );
   const [user, setUser] = useState<UserSession | null>(() => {
     const saved = readStorage<UserSession | null>(STORAGE_KEYS.session, null);
+    if (saved && IS_STUDENT_ONLY && saved.rol === 'profesor') {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.session);
+      } catch {
+        // Ignore storage error
+      }
+      return null;
+    }
+    if (saved && IS_ADMIN_ONLY && saved.rol !== 'profesor' && !readProfReturnSession()) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.session);
+      } catch {
+        // Ignore storage error
+      }
+      return null;
+    }
     if (saved && saved.rol === 'estudiante' && getLocalServerClosedFlag() && !readProfReturnSession()) {
       try {
         localStorage.removeItem(STORAGE_KEYS.session);
@@ -197,7 +220,9 @@ export default function App() {
     }
     return saved ? sanitizeSessionForStorage(saved) : null;
   });
-  const [mainView, setMainView] = useState<MainView>('inicio');
+  const [mainView, setMainView] = useState<MainView>(() =>
+    IS_ADMIN_ONLY ? 'docente' : 'inicio'
+  );
   const [courseTab, setCourseTab] = useState<CourseTab>('contenido');
   const [sheetsCourses, setSheetsCourses] = useState<Course[]>([]);
   const [extraCourses, setExtraCourses] = useState<Course[]>(() =>
@@ -699,6 +724,14 @@ export default function App() {
     void restoreSessionFromServer().then((res) => {
       if (cancelled) return;
       if (res.ok && res.usuario) {
+        if (IS_STUDENT_ONLY && res.usuario.rol === 'profesor') {
+          destroyInvalidatedStudentSession();
+          return;
+        }
+        if (IS_ADMIN_ONLY && res.usuario.rol !== 'profesor' && !returnableProfSession) {
+          setUser(null);
+          return;
+        }
         setUser((prev) =>
           prev
             ? {
@@ -951,10 +984,12 @@ export default function App() {
       <>
         <LoginView
           onLoginSuccess={(loggedUser) => {
+            if (IS_STUDENT_ONLY && loggedUser.rol === 'profesor') return;
+            if (IS_ADMIN_ONLY && loggedUser.rol !== 'profesor') return;
             setUser(loggedUser);
             if (loggedUser.equipo) setStudentTeam(loggedUser.equipo);
             if (loggedUser.jefeEquipo) setStudentMemberName(loggedUser.jefeEquipo);
-            setMainView('inicio');
+            setMainView(IS_ADMIN_ONLY && loggedUser.rol === 'profesor' ? 'docente' : 'inicio');
             if (
               loggedUser.rol === 'estudiante' &&
               loggedUser.source === 'sheets' &&
@@ -1758,7 +1793,7 @@ export default function App() {
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 md:gap-8">
           <button
             type="button"
-            onClick={() => setMainView('inicio')}
+            onClick={() => setMainView(IS_ADMIN_ONLY && user.rol === 'profesor' ? 'docente' : 'inicio')}
             className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-[#1D2125] whitespace-nowrap shrink-0"
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F98012] text-white">
@@ -1768,15 +1803,28 @@ export default function App() {
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <button
-              type="button"
-              onClick={() => setMainView('inicio')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : ''
-              }`}
-            >
-              Área personal
-            </button>
+            {(!IS_ADMIN_ONLY || user.rol !== 'profesor') && (
+              <button
+                type="button"
+                onClick={() => setMainView('inicio')}
+                className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
+                  mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : ''
+                }`}
+              >
+                Área personal
+              </button>
+            )}
+            {ALLOW_ADMIN_UI && user.rol === 'profesor' && (
+              <button
+                type="button"
+                onClick={() => setMainView('docente')}
+                className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
+                  mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : ''
+                }`}
+              >
+                Panel Docente
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMainView('curso')}
@@ -1795,40 +1843,32 @@ export default function App() {
             >
               Foro
             </button>
-            <button
-              type="button"
-              onClick={() => setMainView('notas')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : ''
-              }`}
-            >
-              Calificaciones
-            </button>
-            {user.rol === 'profesor' && (
+            {(!IS_ADMIN_ONLY || user.rol !== 'profesor') && (
               <button
                 type="button"
-                onClick={() => setMainView('docente')}
+                onClick={() => setMainView('notas')}
                 className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                  mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : ''
+                  mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : ''
                 }`}
               >
-                Panel Docente
+                Calificaciones
               </button>
             )}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {(returnableProfSession || (user.rol === 'profesor' && mainView !== 'docente')) && (
-              <button
-                type="button"
-                onClick={handleReturnProfessorWithoutLoss}
-                title="Retornar sin pérdidas al Panel Docente"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap shrink-0"
-              >
-                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Retornar</span>
-              </button>
-            )}
+            {ALLOW_ADMIN_UI &&
+              (returnableProfSession || (user.rol === 'profesor' && mainView !== 'docente')) && (
+                <button
+                  type="button"
+                  onClick={handleReturnProfessorWithoutLoss}
+                  title="Retornar sin pérdidas al Panel Docente"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap shrink-0"
+                >
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Retornar</span>
+                </button>
+              )}
             <PWAInstallButton variant="header" />
             <button
               type="button"
@@ -1921,7 +1961,7 @@ export default function App() {
                     <span>Sincronizar aula</span>
                   </button>
                 )}
-                {user.rol === 'profesor' && (
+                {ALLOW_ADMIN_UI && user.rol === 'profesor' && (
                   <button
                     type="button"
                     onClick={() => setMainView('docente')}
@@ -2283,9 +2323,11 @@ export default function App() {
                         {!activeCourse.recursosPdf || activeCourse.recursosPdf.length === 0 ? (
                           <div className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs text-slate-500">
                             <span>
-                              Aún no has subido guías PDF a este curso.
+                              {ALLOW_ADMIN_UI && user.rol === 'profesor'
+                                ? 'Aún no has subido guías PDF a este curso.'
+                                : 'El profesor aún no ha publicado guías PDF adicionales aquí.'}
                             </span>
-                            {user.rol === 'profesor' && (
+                            {ALLOW_ADMIN_UI && user.rol === 'profesor' && (
                               <button
                                 type="button"
                                 onClick={() => setMainView('docente')}
@@ -2356,7 +2398,7 @@ export default function App() {
                       Este curso aún no tiene clases escritas publicadas
                     </h3>
                     <p className="mt-1 text-sm text-slate-600">
-                      {user.rol === 'profesor'
+                      {ALLOW_ADMIN_UI && user.rol === 'profesor'
                         ? 'Puedes agregar clases o PDFs desde el Panel Docente.'
                         : 'El profesor publicará las clases próximamente, o entra al curso de Ciberseguridad.'}
                     </p>
@@ -2929,34 +2971,42 @@ export default function App() {
         )}
 
         {/* VIEW: PANEL DOCENTE */}
-        {mainView === 'docente' && user.rol === 'profesor' && (
-          <TeacherPanel
-            user={user}
-            courses={allCourses}
-            submissions={submissions}
-            quizAttempts={activeTeamQuizAttempts}
-            forumPosts={visibleForumPosts}
-            finalProjects={finalProjects}
-            teamRegistry={teamRegistry}
-            uploadConfig={uploadConfig}
-            onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}
-            onDeleteFinalProject={(proyectoId) =>
-              setFinalProjects((prev) => prev.filter((p) => p.id !== proyectoId))
+        {ALLOW_ADMIN_UI && TeacherPanel && mainView === 'docente' && user.rol === 'profesor' && (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                Cargando consola administrativa...
+              </div>
             }
-            onClearAllFinalProjects={() => setFinalProjects([])}
-            onAddCourse={(course) => setExtraCourses((prev) => [...prev, course])}
-            onAddLesson={handleAddLesson}
-            onAddPdfResource={handleAddPdfResource}
-            onAddAssignment={handleAddAssignment}
-            onAddQuizQuestion={handleAddQuizQuestion}
-            onGradeSubmission={handleGradeSubmission}
-            onModerateQuizAttempt={handleModerateQuizAttempt}
-            onResetTeamProgress={handleResetTeamProgress}
-            onClearAllRecords={handleClearAllRecords}
-            onEnterTestPreview={handleEnterProfessorTestPreview}
-            onGradeFinalProject={handleGradeFinalProject}
-            onSyncFromSheets={syncFromSheets}
-          />
+          >
+            <TeacherPanel
+              user={user}
+              courses={allCourses}
+              submissions={submissions}
+              quizAttempts={activeTeamQuizAttempts}
+              forumPosts={visibleForumPosts}
+              finalProjects={finalProjects}
+              teamRegistry={teamRegistry}
+              uploadConfig={uploadConfig}
+              onSaveUploadConfig={(cfg) => setUploadConfig(cfg)}
+              onDeleteFinalProject={(proyectoId) =>
+                setFinalProjects((prev) => prev.filter((p) => p.id !== proyectoId))
+              }
+              onClearAllFinalProjects={() => setFinalProjects([])}
+              onAddCourse={(course) => setExtraCourses((prev) => [...prev, course])}
+              onAddLesson={handleAddLesson}
+              onAddPdfResource={handleAddPdfResource}
+              onAddAssignment={handleAddAssignment}
+              onAddQuizQuestion={handleAddQuizQuestion}
+              onGradeSubmission={handleGradeSubmission}
+              onModerateQuizAttempt={handleModerateQuizAttempt}
+              onResetTeamProgress={handleResetTeamProgress}
+              onClearAllRecords={handleClearAllRecords}
+              onEnterTestPreview={handleEnterProfessorTestPreview}
+              onGradeFinalProject={handleGradeFinalProject}
+              onSyncFromSheets={syncFromSheets}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -3010,7 +3060,7 @@ export default function App() {
             <span className="text-[11px]">Foro</span>
           </button>
 
-          {user.rol === 'profesor' ? (
+          {ALLOW_ADMIN_UI && user.rol === 'profesor' ? (
             <button
               type="button"
               onClick={() => setMainView('docente')}

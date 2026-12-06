@@ -20,14 +20,16 @@ import type {
   UserSession,
 } from '../types/moodle';
 
-const LEGACY_PROF_PASS_KEY = 'aula_ipu_prof_password_v1';
-const PROF_PASS_HASH_KEY = 'aula_ipu_prof_pass_hash_v2';
-const GROUP_PASS_HASHES_KEY = 'aula_ipu_group_pass_hashes_v1';
-const TEACHER_BTN_VISIBLE_KEY = 'aula_ipu_teacher_btn_visible_v1';
-const SERVER_CLOSED_KEY = 'aula_ipu_server_closed_v1';
-const SERVER_EPOCH_KEY = 'aula_ipu_server_epoch_v1';
-const TEAM_LOCKS_KEY = 'aula_ipu_team_locks_v1';
-const TEAM_PENALTIES_KEY = 'aula_ipu_team_penalties_v1';
+import { STORAGE_NS } from '../config/appMode';
+
+const LEGACY_PROF_PASS_KEY = `${STORAGE_NS}prof_password_v1`;
+const PROF_PASS_HASH_KEY = `${STORAGE_NS}prof_pass_hash_v2`;
+const GROUP_PASS_HASHES_KEY = `${STORAGE_NS}group_pass_hashes_v1`;
+const TEACHER_BTN_VISIBLE_KEY = `${STORAGE_NS}teacher_btn_visible_v1`;
+const SERVER_CLOSED_KEY = `${STORAGE_NS}server_closed_v1`;
+const SERVER_EPOCH_KEY = `${STORAGE_NS}server_epoch_v1`;
+const TEAM_LOCKS_KEY = `${STORAGE_NS}team_locks_v1`;
+const TEAM_PENALTIES_KEY = `${STORAGE_NS}team_penalties_v1`;
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
 
 // Token kept strictly in memory (never written to localStorage). Reloads rely on HttpOnly aula_session cookie.

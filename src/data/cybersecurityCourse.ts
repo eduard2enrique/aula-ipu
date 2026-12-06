@@ -26,7 +26,7 @@ export {
   evaluateTaskAutoScore,
 } from '../lib/taskScoring';
 
-export const APP_VERSION = 'v2.2';
+export const APP_VERSION = 'v2.3';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 

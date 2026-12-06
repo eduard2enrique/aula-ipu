@@ -1,4 +1,5 @@
 import { APP_VERSION } from '../data/cybersecurityCourse';
+import { STORAGE_NS } from '../config/appMode';
 
 declare const __APP_BUILD_ID__: string;
 
@@ -14,6 +15,7 @@ export interface RemoteVersionInfo {
   version: string;
   buildId: string;
   timestamp?: number;
+  mode?: string;
 }
 
 export interface UpdateCheckResult {
@@ -22,7 +24,7 @@ export interface UpdateCheckResult {
   message: string;
 }
 
-const JUST_UPDATED_KEY = 'aula_ipu_just_updated_v1';
+const JUST_UPDATED_KEY = `${STORAGE_NS}just_updated_v1`;
 
 export function getCurrentBuildId(): string {
   return typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : APP_VERSION;
@@ -64,6 +66,7 @@ export async function fetchRemoteVersion(): Promise<RemoteVersionInfo | null> {
       version: String(data.version),
       buildId: String(data.buildId),
       timestamp: typeof data.timestamp === 'number' ? data.timestamp : undefined,
+      mode: typeof data.mode === 'string' ? data.mode : undefined,
     };
   } catch {
     return null;

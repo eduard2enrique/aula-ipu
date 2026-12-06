@@ -9,7 +9,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
+    "build:student": "VITE_APP_MODE=student vite build",
+    "build:admin": "VITE_APP_MODE=admin vite build",
     "start": "node server.ts",
+    "start:student": "APP_MODE=student tsx server.ts",
+    "start:admin": "APP_MODE=admin tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"

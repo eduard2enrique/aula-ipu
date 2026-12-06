@@ -108,7 +108,25 @@ function recordFailedLoginAttempt(key: string): void {
   }
 }
 
+type ServerAppMode = 'student' | 'admin' | 'full';
+
+function getServerAppMode(): ServerAppMode {
+  const raw = String(process.env.APP_MODE || process.env.VITE_APP_MODE || 'full')
+    .trim()
+    .toLowerCase();
+  if (raw === 'student') return 'student';
+  if (raw === 'admin') return 'admin';
+  return 'full';
+}
+
+function enforceModeRole(appMode: ServerAppMode, rol: 'profesor' | 'estudiante' | undefined): boolean {
+  if (appMode === 'student') return rol === 'estudiante';
+  if (appMode === 'admin') return rol === 'profesor';
+  return true;
+}
+
 async function startServer(): Promise<void> {
+  const appMode = getServerAppMode();
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
@@ -123,7 +141,7 @@ async function startServer(): Promise<void> {
   app.get('/api/health', async (_req: Request, res: Response) => {
     try {
       await ensureClassroomInitialized();
-      res.status(200).json({ ok: true, status: 'ready' });
+      res.status(200).json({ ok: true, status: 'ready', mode: appMode });
     } catch (err) {
       console.error('Healthcheck error:', err);
       res.status(503).json({ ok: false, error: 'Servicio temporalmente no disponible.' });
@@ -133,54 +151,63 @@ async function startServer(): Promise<void> {
   app.get('/api/server/status', async (_req: Request, res: Response) => {
     try {
       const status = await getServerStatusConfig();
-      res.json({ ok: true, ...status });
+      res.json({ ok: true, ...status, mode: appMode });
     } catch {
       res.status(500).json({ ok: false, error: 'No se pudo consultar el estado del aula.' });
     }
   });
 
   // ── Authentication ────────────────────────────────────────────────────────
-  app.post('/api/auth/google-session', requireAuth, async (req: Request, res: Response) => {
-    try {
-      const authUser = req.authUser;
-      if (!authUser || authUser.rol !== 'profesor') {
-        res.status(403).json({
-          ok: false,
-          error:
-            'Acceso de Google reservado únicamente para la cuenta autorizada del profesor titular.',
-        });
-        return;
-      }
+  if (appMode !== 'student') {
+    app.post('/api/auth/google-session', requireAuth, async (req: Request, res: Response) => {
+      try {
+        const authUser = req.authUser;
+        if (!authUser || authUser.rol !== 'profesor') {
+          res.status(403).json({
+            ok: false,
+            error:
+              'Acceso de Google reservado únicamente para la cuenta autorizada del profesor titular.',
+          });
+          return;
+        }
 
-      const status = await getServerStatusConfig();
-      const needsPasswordChange = await isProfessorUsingDefaultPassword();
-      const professorName = 'Prof. Eduardo Sanamé Durán';
-      const token = issueClassroomToken({
-        id: authUser.id,
-        usuario: authUser.email || authUser.usuario,
-        nombre: professorName,
-        rol: 'profesor',
-        serverEpoch: status.serverEpoch,
-      });
-
-      setSessionCookie(res, token);
-      res.json({
-        ok: true,
-        token,
-        serverEpoch: status.serverEpoch,
-        fechaLimite: status.fechaLimite,
-        needsPasswordChange,
-        usuario: {
+        const status = await getServerStatusConfig();
+        const needsPasswordChange = await isProfessorUsingDefaultPassword();
+        const professorName = 'Prof. Eduardo Sanamé Durán';
+        const token = issueClassroomToken({
           id: authUser.id,
-          nombre: professorName,
           usuario: authUser.email || authUser.usuario,
+          nombre: professorName,
           rol: 'profesor',
-        },
+          serverEpoch: status.serverEpoch,
+        });
+
+        setSessionCookie(res, token);
+        res.json({
+          ok: true,
+          token,
+          serverEpoch: status.serverEpoch,
+          fechaLimite: status.fechaLimite,
+          needsPasswordChange,
+          usuario: {
+            id: authUser.id,
+            nombre: professorName,
+            usuario: authUser.email || authUser.usuario,
+            rol: 'profesor',
+          },
+        });
+      } catch {
+        res.status(500).json({ ok: false, error: 'No se pudo iniciar la sesión docente.' });
+      }
+    });
+  } else {
+    app.post('/api/auth/google-session', (_req: Request, res: Response) => {
+      res.status(403).json({
+        ok: false,
+        error: 'El acceso administrativo no está habilitado en el Aula Estudiantil.',
       });
-    } catch {
-      res.status(500).json({ ok: false, error: 'No se pudo iniciar la sesión docente.' });
-    }
-  });
+    });
+  }
 
   app.post('/api/classroom/login', async (req: Request, res: Response) => {
     try {
@@ -201,7 +228,16 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const authRes = await authenticateClassroomAccount(usuario, clave);
+      const allowedRole =
+        appMode === 'student' ? 'estudiante' : appMode === 'admin' ? 'profesor' : undefined;
+      const authRes = await authenticateClassroomAccount(usuario, clave, allowedRole);
+      if (authRes.roleDisallowed) {
+        res.status(403).json({
+          ok: false,
+          error: authRes.error || 'Acceso no permitido en este portal.',
+        });
+        return;
+      }
       if (authRes.servidorCerrado) {
         res.status(403).json({
           ok: false,
@@ -215,6 +251,14 @@ async function startServer(): Promise<void> {
         res.status(401).json({
           ok: false,
           error: authRes.error || 'Credenciales incorrectas.',
+        });
+        return;
+      }
+
+      if (!enforceModeRole(appMode, authRes.usuario.rol)) {
+        res.status(403).json({
+          ok: false,
+          error: 'Tu tipo de cuenta no corresponde a este portal.',
         });
         return;
       }
@@ -264,80 +308,82 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // ── Professor Server & User Controls ──────────────────────────────────────
-  app.post(
-    '/api/server/state',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        if (typeof req.body?.activo !== 'boolean') {
-          res.status(400).json({ ok: false, error: 'Valor de estado inválido.' });
-          return;
+  // ── Professor Server & User Controls (disabled in student mode) ──────────
+  if (appMode !== 'student') {
+    app.post(
+      '/api/server/state',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          if (typeof req.body?.activo !== 'boolean') {
+            res.status(400).json({ ok: false, error: 'Valor de estado inválido.' });
+            return;
+          }
+          const updated = await setServerActiveConfig(req.body.activo);
+          res.json({ ok: true, ...updated });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo actualizar el estado del aula.' });
         }
-        const updated = await setServerActiveConfig(req.body.activo);
-        res.json({ ok: true, ...updated });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo actualizar el estado del aula.' });
       }
-    }
-  );
+    );
 
-  app.post(
-    '/api/server/teacher-button',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        if (typeof req.body?.visible !== 'boolean') {
-          res.status(400).json({ ok: false, error: 'Valor de visibilidad inválido.' });
-          return;
+    app.post(
+      '/api/server/teacher-button',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          if (typeof req.body?.visible !== 'boolean') {
+            res.status(400).json({ ok: false, error: 'Valor de visibilidad inválido.' });
+            return;
+          }
+          const visible = await setTeacherButtonVisibleConfig(req.body.visible);
+          res.json({ ok: true, botonProfesorVisible: visible });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo guardar la visibilidad.' });
         }
-        const visible = await setTeacherButtonVisibleConfig(req.body.visible);
-        res.json({ ok: true, botonProfesorVisible: visible });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo guardar la visibilidad.' });
       }
-    }
-  );
+    );
 
-  app.get(
-    '/api/users',
-    requireClassroomAuth,
-    requireProfessor,
-    async (_req: Request, res: Response) => {
-      try {
-        const usuarios = await listClassroomAccounts();
-        res.json({ ok: true, usuarios });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudieron cargar las cuentas.' });
+    app.get(
+      '/api/users',
+      requireClassroomAuth,
+      requireProfessor,
+      async (_req: Request, res: Response) => {
+        try {
+          const usuarios = await listClassroomAccounts();
+          res.json({ ok: true, usuarios });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudieron cargar las cuentas.' });
+        }
       }
-    }
-  );
+    );
 
-  app.post(
-    '/api/users/password',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const usuarioObjetivo = String(req.body?.usuarioObjetivo || 'enrique').trim();
-        const nuevaClave = String(req.body?.nuevaClave || '').trim();
-        if (!nuevaClave) {
-          res.status(400).json({ ok: false, error: 'La nueva contraseña no puede estar vacía.' });
-          return;
+    app.post(
+      '/api/users/password',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const usuarioObjetivo = String(req.body?.usuarioObjetivo || 'enrique').trim();
+          const nuevaClave = String(req.body?.nuevaClave || '').trim();
+          if (!nuevaClave) {
+            res.status(400).json({ ok: false, error: 'La nueva contraseña no puede estar vacía.' });
+            return;
+          }
+          const result = await updateClassroomAccountPassword(usuarioObjetivo, nuevaClave);
+          if (!result.ok) {
+            res.status(400).json(result);
+            return;
+          }
+          res.json({ ok: true });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo actualizar la contraseña.' });
         }
-        const result = await updateClassroomAccountPassword(usuarioObjetivo, nuevaClave);
-        if (!result.ok) {
-          res.status(400).json(result);
-          return;
-        }
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo actualizar la contraseña.' });
       }
-    }
-  );
+    );
+  }
 
   // ── Courses, Materials & Tasks ────────────────────────────────────────────
   app.get('/api/courses', requireClassroomAuth, async (_req: Request, res: Response) => {
@@ -349,29 +395,31 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post(
-    '/api/courses',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const titulo = String(req.body?.titulo || '').trim();
-        const descripcion = String(req.body?.descripcion || '').trim();
-        if (!titulo) {
-          res.status(400).json({ ok: false, error: 'El título del curso es obligatorio.' });
-          return;
+  if (appMode !== 'student') {
+    app.post(
+      '/api/courses',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const titulo = String(req.body?.titulo || '').trim();
+          const descripcion = String(req.body?.descripcion || '').trim();
+          if (!titulo) {
+            res.status(400).json({ ok: false, error: 'El título del curso es obligatorio.' });
+            return;
+          }
+          const created = await createCourseRecord({
+            titulo,
+            descripcion,
+            profesorId: req.authUser?.id || '1',
+          });
+          res.status(201).json({ ok: true, id: created.id });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo crear el curso.' });
         }
-        const created = await createCourseRecord({
-          titulo,
-          descripcion,
-          profesorId: req.authUser?.id || '1',
-        });
-        res.status(201).json({ ok: true, id: created.id });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo crear el curso.' });
       }
-    }
-  );
+    );
+  }
 
   app.get('/api/courses/:id/details', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
@@ -382,56 +430,58 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post(
-    '/api/materials',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
-        const titulo = String(req.body?.titulo || '').trim();
-        const tipo = String(req.body?.tipo || 'clase').trim();
-        const contenido = String(req.body?.contenido || '');
-        if (!titulo || !contenido) {
-          res.status(400).json({ ok: false, error: 'Título y contenido son obligatorios.' });
-          return;
+  if (appMode !== 'student') {
+    app.post(
+      '/api/materials',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
+          const titulo = String(req.body?.titulo || '').trim();
+          const tipo = String(req.body?.tipo || 'clase').trim();
+          const contenido = String(req.body?.contenido || '');
+          if (!titulo || !contenido) {
+            res.status(400).json({ ok: false, error: 'Título y contenido son obligatorios.' });
+            return;
+          }
+          const created = await createMaterialRecord({ cursoId, titulo, tipo, contenido });
+          res.status(201).json({ ok: true, id: created.id });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo publicar el material.' });
         }
-        const created = await createMaterialRecord({ cursoId, titulo, tipo, contenido });
-        res.status(201).json({ ok: true, id: created.id });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo publicar el material.' });
       }
-    }
-  );
+    );
 
-  app.post(
-    '/api/tasks',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
-        const titulo = String(req.body?.titulo || '').trim();
-        const instrucciones = String(req.body?.instrucciones || '').trim();
-        const fechaEntrega = String(req.body?.fechaEntrega || 'Esta semana').trim();
-        const puntos = Number(req.body?.puntos) || 100;
-        if (!titulo || !instrucciones) {
-          res.status(400).json({ ok: false, error: 'Título e instrucciones son obligatorios.' });
-          return;
+    app.post(
+      '/api/tasks',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
+          const titulo = String(req.body?.titulo || '').trim();
+          const instrucciones = String(req.body?.instrucciones || '').trim();
+          const fechaEntrega = String(req.body?.fechaEntrega || 'Esta semana').trim();
+          const puntos = Number(req.body?.puntos) || 100;
+          if (!titulo || !instrucciones) {
+            res.status(400).json({ ok: false, error: 'Título e instrucciones son obligatorios.' });
+            return;
+          }
+          const created = await createTaskRecord({
+            cursoId,
+            titulo,
+            instrucciones,
+            fechaEntrega,
+            puntos,
+          });
+          res.status(201).json({ ok: true, id: created.id });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo crear la tarea.' });
         }
-        const created = await createTaskRecord({
-          cursoId,
-          titulo,
-          instrucciones,
-          fechaEntrega,
-          puntos,
-        });
-        res.status(201).json({ ok: true, id: created.id });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo crear la tarea.' });
       }
-    }
-  );
+    );
+  }
 
   // ── Submissions & Quiz Attempts ───────────────────────────────────────────
   app.get('/api/submissions', requireClassroomAuth, async (req: Request, res: Response) => {
@@ -523,34 +573,36 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.patch(
-    '/api/submissions/:id/grade',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const id = parsePositiveId(req.params.id);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador de entrega inválido.' });
-          return;
+  if (appMode !== 'student') {
+    app.patch(
+      '/api/submissions/:id/grade',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const id = parsePositiveId(req.params.id);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador de entrega inválido.' });
+            return;
+          }
+          const puntos = Number(req.body?.puntos);
+          if (Number.isNaN(puntos) || puntos < 0 || puntos > 100) {
+            res.status(400).json({ ok: false, error: 'La nota debe estar entre 0 y 100.' });
+            return;
+          }
+          const retroalimentacion = String(req.body?.retroalimentacion || '');
+          const updated = await gradeSubmissionRecord({ id, puntos, retroalimentacion });
+          if (!updated) {
+            res.status(404).json({ ok: false, error: 'Entrega no encontrada.' });
+            return;
+          }
+          res.json({ ok: true });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo guardar la calificación.' });
         }
-        const puntos = Number(req.body?.puntos);
-        if (Number.isNaN(puntos) || puntos < 0 || puntos > 100) {
-          res.status(400).json({ ok: false, error: 'La nota debe estar entre 0 y 100.' });
-          return;
-        }
-        const retroalimentacion = String(req.body?.retroalimentacion || '');
-        const updated = await gradeSubmissionRecord({ id, puntos, retroalimentacion });
-        if (!updated) {
-          res.status(404).json({ ok: false, error: 'Entrega no encontrada.' });
-          return;
-        }
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo guardar la calificación.' });
       }
-    }
-  );
+    );
+  }
 
   // ── Shared Forum ──────────────────────────────────────────────────────────
   app.post('/api/forum', requireClassroomAuth, async (req: Request, res: Response) => {
@@ -599,25 +651,27 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.delete(
-    '/api/forum/:id',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const cleanRaw = String(req.params.id || '').replace(/^remote-/, '');
-        const id = parsePositiveId(cleanRaw);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador de mensaje inválido.' });
-          return;
+  if (appMode !== 'student') {
+    app.delete(
+      '/api/forum/:id',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const cleanRaw = String(req.params.id || '').replace(/^remote-/, '');
+          const id = parsePositiveId(cleanRaw);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador de mensaje inválido.' });
+            return;
+          }
+          const deleted = await deleteForumPostRecord(id);
+          res.json({ ok: true, deleted });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo eliminar el comentario.' });
         }
-        const deleted = await deleteForumPostRecord(id);
-        res.json({ ok: true, deleted });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo eliminar el comentario.' });
       }
-    }
-  );
+    );
+  }
 
   // ── Team Registry & Moderation ────────────────────────────────────────────
   app.post('/api/teams/register', requireClassroomAuth, async (req: Request, res: Response) => {
@@ -663,84 +717,86 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get(
-    '/api/teams',
-    requireClassroomAuth,
-    requireProfessor,
-    async (_req: Request, res: Response) => {
-      try {
-        const equipos = await getTeamRegistryList();
-        res.json({ ok: true, equipos });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo obtener el registro de equipos.' });
-      }
-    }
-  );
-
-  app.post(
-    '/api/teams/reset',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const grupo = String(req.body?.grupo || '').trim();
-        const equipo = String(req.body?.equipo || '').trim();
-        const rawMode = String(req.body?.modo || 'justificado').trim();
-        const modo: TeamResetMode =
-          rawMode === 'injustificado' || rawMode === 'probando' ? rawMode : 'justificado';
-        const recordIds = (req.body?.recordIds || undefined) as TeamResetRecordIds | undefined;
-
-        if (!grupo || !equipo) {
-          res.status(400).json({ ok: false, error: 'Grupo y equipo son obligatorios.' });
-          return;
+  if (appMode !== 'student') {
+    app.get(
+      '/api/teams',
+      requireClassroomAuth,
+      requireProfessor,
+      async (_req: Request, res: Response) => {
+        try {
+          const equipos = await getTeamRegistryList();
+          res.json({ ok: true, equipos });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo obtener el registro de equipos.' });
         }
-
-        const result = await resetTeamProgressRecord({
-          grupo,
-          equipo,
-          modo,
-          recordIds,
-        });
-        res.json(result);
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo reiniciar el avance del equipo.' });
       }
-    }
-  );
+    );
 
-  app.post(
-    '/api/teams/clear-penalty',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const grupo = String(req.body?.grupo || '').trim();
-        const equipo = String(req.body?.equipo || '').trim();
-        if (!grupo || !equipo) {
-          res.status(400).json({ ok: false, error: 'Grupo y equipo son obligatorios.' });
-          return;
+    app.post(
+      '/api/teams/reset',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const grupo = String(req.body?.grupo || '').trim();
+          const equipo = String(req.body?.equipo || '').trim();
+          const rawMode = String(req.body?.modo || 'justificado').trim();
+          const modo: TeamResetMode =
+            rawMode === 'injustificado' || rawMode === 'probando' ? rawMode : 'justificado';
+          const recordIds = (req.body?.recordIds || undefined) as TeamResetRecordIds | undefined;
+
+          if (!grupo || !equipo) {
+            res.status(400).json({ ok: false, error: 'Grupo y equipo son obligatorios.' });
+            return;
+          }
+
+          const result = await resetTeamProgressRecord({
+            grupo,
+            equipo,
+            modo,
+            recordIds,
+          });
+          res.json(result);
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo reiniciar el avance del equipo.' });
         }
-        const penalizacionPts = await clearTeamPenaltyRecord(grupo, equipo);
-        res.json({ ok: true, penalizacionPts });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo retirar la penalización.' });
       }
-    }
-  );
+    );
 
-  app.post(
-    '/api/records/clear-all',
-    requireClassroomAuth,
-    requireProfessor,
-    async (_req: Request, res: Response) => {
-      try {
-        const result = await clearAllRecordsData();
-        res.json(result);
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudieron borrar todos los registros.' });
+    app.post(
+      '/api/teams/clear-penalty',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const grupo = String(req.body?.grupo || '').trim();
+          const equipo = String(req.body?.equipo || '').trim();
+          if (!grupo || !equipo) {
+            res.status(400).json({ ok: false, error: 'Grupo y equipo son obligatorios.' });
+            return;
+          }
+          const penalizacionPts = await clearTeamPenaltyRecord(grupo, equipo);
+          res.json({ ok: true, penalizacionPts });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo retirar la penalización.' });
+        }
       }
-    }
-  );
+    );
+
+    app.post(
+      '/api/records/clear-all',
+      requireClassroomAuth,
+      requireProfessor,
+      async (_req: Request, res: Response) => {
+        try {
+          const result = await clearAllRecordsData();
+          res.json(result);
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudieron borrar todos los registros.' });
+        }
+      }
+    );
+  }
 
   // ── Final Projects & Private Teacher Dropbox ──────────────────────────────
   app.get('/api/projects', requireClassroomAuth, async (req: Request, res: Response) => {
@@ -816,164 +872,166 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get(
-    '/api/projects/:id/file',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const id = parsePositiveId(req.params.id);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador de proyecto inválido.' });
-          return;
-        }
-        const fileRow = await getFinalProjectFileById(id);
-        if (!fileRow || !fileRow.archivoBase64) {
-          res.status(404).json({ ok: false, error: 'Archivo no encontrado.' });
-          return;
-        }
+  if (appMode !== 'student') {
+    app.get(
+      '/api/projects/:id/file',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const id = parsePositiveId(req.params.id);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador de proyecto inválido.' });
+            return;
+          }
+          const fileRow = await getFinalProjectFileById(id);
+          if (!fileRow || !fileRow.archivoBase64) {
+            res.status(404).json({ ok: false, error: 'Archivo no encontrado.' });
+            return;
+          }
 
-        const buffer = Buffer.from(fileRow.archivoBase64, 'base64');
-        const safeName = sanitizeAsciiFilename(fileRow.archivoNombre);
-        const inline = req.query.inline === '1';
+          const buffer = Buffer.from(fileRow.archivoBase64, 'base64');
+          const safeName = sanitizeAsciiFilename(fileRow.archivoNombre);
+          const inline = req.query.inline === '1';
 
-        res.setHeader('Content-Type', fileRow.archivoTipo || 'application/octet-stream');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader(
-          'Content-Disposition',
-          `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`
-        );
-        res.send(buffer);
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo descargar el archivo.' });
+          res.setHeader('Content-Type', fileRow.archivoTipo || 'application/octet-stream');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader(
+            'Content-Disposition',
+            `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`
+          );
+          res.send(buffer);
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo descargar el archivo.' });
+        }
       }
-    }
-  );
+    );
 
-  app.get(
-    '/api/projects/:id/base64',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const id = parsePositiveId(req.params.id);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador inválido.' });
-          return;
+    app.get(
+      '/api/projects/:id/base64',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const id = parsePositiveId(req.params.id);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+            return;
+          }
+          const fileRow = await getFinalProjectFileById(id);
+          if (!fileRow || !fileRow.archivoBase64) {
+            res.status(404).json({ ok: false, error: 'Archivo no encontrado.' });
+            return;
+          }
+          res.json({
+            ok: true,
+            archivoNombre: fileRow.archivoNombre,
+            mimeType: fileRow.archivoTipo,
+            archivoBase64: fileRow.archivoBase64,
+          });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo leer el archivo del proyecto.' });
         }
-        const fileRow = await getFinalProjectFileById(id);
-        if (!fileRow || !fileRow.archivoBase64) {
-          res.status(404).json({ ok: false, error: 'Archivo no encontrado.' });
-          return;
-        }
-        res.json({
-          ok: true,
-          archivoNombre: fileRow.archivoNombre,
-          mimeType: fileRow.archivoTipo,
-          archivoBase64: fileRow.archivoBase64,
-        });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo leer el archivo del proyecto.' });
       }
-    }
-  );
+    );
 
-  app.patch(
-    '/api/projects/:id/grade',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const id = parsePositiveId(req.params.id);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador inválido.' });
-          return;
+    app.patch(
+      '/api/projects/:id/grade',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const id = parsePositiveId(req.params.id);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+            return;
+          }
+          const notaTeoria = Number(req.body?.notaTeoria) || 0;
+          const notaPractica = Number(req.body?.notaPractica) || 0;
+          const claveJson =
+            typeof req.body?.claveJson === 'string'
+              ? req.body.claveJson
+              : JSON.stringify(req.body?.clave || []);
+          const retroalimentacion = String(req.body?.retroalimentacion || '');
+
+          const ok = await gradeFinalProjectRecord({
+            id,
+            notaTeoria,
+            notaPractica,
+            claveJson,
+            retroalimentacion,
+          });
+          if (!ok) {
+            res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
+            return;
+          }
+          res.json({ ok: true });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo calificar el proyecto.' });
         }
-        const notaTeoria = Number(req.body?.notaTeoria) || 0;
-        const notaPractica = Number(req.body?.notaPractica) || 0;
-        const claveJson =
-          typeof req.body?.claveJson === 'string'
-            ? req.body.claveJson
-            : JSON.stringify(req.body?.clave || []);
-        const retroalimentacion = String(req.body?.retroalimentacion || '');
+      }
+    );
 
-        const ok = await gradeFinalProjectRecord({
-          id,
-          notaTeoria,
-          notaPractica,
-          claveJson,
-          retroalimentacion,
-        });
-        if (!ok) {
-          res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
-          return;
+    app.delete(
+      '/api/projects/:id',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const id = parsePositiveId(req.params.id);
+          if (!id) {
+            res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+            return;
+          }
+          const deleted = await deleteFinalProjectRecord(id);
+          if (!deleted) {
+            res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
+            return;
+          }
+          res.json({ ok: true });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo eliminar el proyecto.' });
         }
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo calificar el proyecto.' });
       }
-    }
-  );
+    );
 
-  app.delete(
-    '/api/projects/:id',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const id = parsePositiveId(req.params.id);
-        if (!id) {
-          res.status(400).json({ ok: false, error: 'Identificador inválido.' });
-          return;
+    app.delete(
+      '/api/projects',
+      requireClassroomAuth,
+      requireProfessor,
+      async (_req: Request, res: Response) => {
+        try {
+          await clearAllFinalProjectsRecord();
+          res.json({ ok: true });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudieron limpiar los proyectos.' });
         }
-        const deleted = await deleteFinalProjectRecord(id);
-        if (!deleted) {
-          res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
-          return;
+      }
+    );
+
+    app.put(
+      '/api/upload-config',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const gruposCerrados = Array.isArray(req.body?.gruposCerrados)
+            ? req.body.gruposCerrados.map((g: unknown) => String(g))
+            : [];
+          const cfg: UploadControlConfig = {
+            abierta: req.body?.abierta !== false,
+            fechaLimite: String(req.body?.fechaLimite || '').trim(),
+            maxPorGrupo: Math.max(0, Number(req.body?.maxPorGrupo) || 0),
+            gruposCerrados,
+          };
+          const saved = await saveUploadConfigRecord(cfg);
+          res.json({ ok: true, configSubidas: saved });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo guardar la configuración.' });
         }
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo eliminar el proyecto.' });
       }
-    }
-  );
-
-  app.delete(
-    '/api/projects',
-    requireClassroomAuth,
-    requireProfessor,
-    async (_req: Request, res: Response) => {
-      try {
-        await clearAllFinalProjectsRecord();
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudieron limpiar los proyectos.' });
-      }
-    }
-  );
-
-  app.put(
-    '/api/upload-config',
-    requireClassroomAuth,
-    requireProfessor,
-    async (req: Request, res: Response) => {
-      try {
-        const gruposCerrados = Array.isArray(req.body?.gruposCerrados)
-          ? req.body.gruposCerrados.map((g: unknown) => String(g))
-          : [];
-        const cfg: UploadControlConfig = {
-          abierta: req.body?.abierta !== false,
-          fechaLimite: String(req.body?.fechaLimite || '').trim(),
-          maxPorGrupo: Math.max(0, Number(req.body?.maxPorGrupo) || 0),
-          gruposCerrados,
-        };
-        const saved = await saveUploadConfigRecord(cfg);
-        res.json({ ok: true, configSubidas: saved });
-      } catch {
-        res.status(500).json({ ok: false, error: 'No se pudo guardar la configuración.' });
-      }
-    }
-  );
+    );
+  }
 
   // Guard against unmatched /api/* routes falling through to SPA HTML
   app.use('/api', (_req: Request, res: Response) => {

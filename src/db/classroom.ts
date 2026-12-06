@@ -24,7 +24,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.2';
+const DEFAULT_SERVER_VERSION = 'pg-v2.3';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -503,10 +503,12 @@ const PROFESSOR_LOGIN_ALIASES = new Set([
 
 export async function authenticateClassroomAccount(
   usuarioInput: string,
-  claveInput: string
+  claveInput: string,
+  allowedRole?: UserRole
 ): Promise<{
   ok: boolean;
   servidorCerrado?: boolean;
+  roleDisallowed?: boolean;
   error?: string;
   serverEpoch?: string;
   fechaLimite?: string;
@@ -524,6 +526,16 @@ export async function authenticateClassroomAccount(
     const allAccounts = await db.select().from(classroomAccounts).orderBy(asc(classroomAccounts.id));
     const lowerInput = usuarioInput.trim().toLowerCase();
     const targetCompact = compactNorm(usuarioInput);
+    const isProfAlias =
+      PROFESSOR_LOGIN_ALIASES.has(lowerInput) || PROFESSOR_LOGIN_ALIASES.has(targetCompact);
+
+    if (allowedRole === 'estudiante' && isProfAlias) {
+      return {
+        ok: false,
+        roleDisallowed: true,
+        error: 'El acceso administrativo no está disponible en el Aula Estudiantil.',
+      };
+    }
 
     let matched = allAccounts.find(
       (acc) =>
@@ -531,18 +543,33 @@ export async function authenticateClassroomAccount(
         compactNorm(acc.usuario) === targetCompact
     );
 
-    if (
-      !matched &&
-      (PROFESSOR_LOGIN_ALIASES.has(lowerInput) || PROFESSOR_LOGIN_ALIASES.has(targetCompact))
-    ) {
+    if (!matched && isProfAlias) {
       matched = allAccounts.find((acc) => acc.rol === 'profesor');
     }
 
     if (!matched) {
+      if (allowedRole === 'profesor') {
+        return {
+          ok: false,
+          roleDisallowed: true,
+          error: 'Cuenta no autorizada en la Consola Administrativa.',
+        };
+      }
       return { ok: false, error: 'Usuario o grupo no registrado en el aula.' };
     }
 
     const rol: UserRole = matched.rol === 'profesor' ? 'profesor' : 'estudiante';
+    if (allowedRole && rol !== allowedRole) {
+      return {
+        ok: false,
+        roleDisallowed: true,
+        error:
+          allowedRole === 'estudiante'
+            ? 'El acceso docente se realiza únicamente desde la Consola Administrativa.'
+            : 'Esta consola es exclusiva para administración docente. Los estudiantes deben ingresar por el enlace estudiantil.',
+      };
+    }
+
     if (rol === 'estudiante' && !status.servidorActivo) {
       return {
         ok: false,

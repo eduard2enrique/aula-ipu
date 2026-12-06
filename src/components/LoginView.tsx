@@ -44,6 +44,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
 import { ModernSelect } from './ModernSelect';
 import schoolHeroCover from '../assets/images/ipu_school_cover_1796249442790.jpg';
+import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY } from '../config/appMode';
 import {
   checkUpdateSilently,
   consumeJustUpdatedBanner,
@@ -68,6 +69,8 @@ const TEAM_OPTIONS = [
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [mode, setMode] = useState<'estudiante' | 'profesor'>(() => {
+    if (IS_STUDENT_ONLY) return 'estudiante';
+    if (IS_ADMIN_ONLY) return 'profesor';
     try {
       const sp = new URLSearchParams(window.location.search);
       return sp.get('docente') === '1' || sp.get('modo') === 'docente'
@@ -165,6 +168,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   }, [cooldownSeconds]);
 
   const handleCamouflagedAdminTap = () => {
+    if (!ALLOW_ADMIN_UI || IS_ADMIN_ONLY) return;
     const next = adminTapCount + 1;
     if (next >= 4) {
       setAdminTapCount(0);
@@ -219,7 +223,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   };
 
   const handleProfessorGoogleLogin = async () => {
-    if (cooldownSeconds > 0) return;
+    if (IS_STUDENT_ONLY || cooldownSeconds > 0) return;
     setError(null);
     setGoogleLoading(true);
     try {
@@ -243,7 +247,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     if (cooldownSeconds > 0) return;
     setError(null);
 
-    if (mode === 'profesor') {
+    if (mode === 'profesor' && ALLOW_ADMIN_UI) {
       const loginUser = (usuarioProf || usuarioProfRef.current?.value || '').trim();
       const loginClave = (clave || claveProfRef.current?.value || '').trim();
       if (!loginUser || !loginClave) {
@@ -464,25 +468,29 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 {INSTITUTION_NAME}
               </span>
               <span className="hidden sm:block text-[11px] font-medium text-[#6A737B]">
-                Plataforma Moodle · Aula Virtual
+                {IS_ADMIN_ONLY
+                  ? 'Consola Administrativa · Gestión Docente'
+                  : 'Plataforma Moodle · Aula Virtual'}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="primary" />
-            <button
-              type="button"
-              aria-label="Opciones"
-              onClick={handleCamouflagedAdminTap}
-              className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-                mode === 'profesor'
-                  ? 'border-[#CED4DA] bg-[#F1F3F5] text-[#495057]'
-                  : 'border-transparent bg-transparent text-[#ADB5BD] hover:bg-[#F8F9FA] hover:text-[#6A737B]'
-              }`}
-            >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {ALLOW_ADMIN_UI && !IS_ADMIN_ONLY && (
+              <button
+                type="button"
+                aria-label="Opciones"
+                onClick={handleCamouflagedAdminTap}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                  mode === 'profesor'
+                    ? 'border-[#CED4DA] bg-[#F1F3F5] text-[#495057]'
+                    : 'border-transparent bg-transparent text-[#ADB5BD] hover:bg-[#F8F9FA] hover:text-[#6A737B]'
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -522,131 +530,246 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-11 lg:py-14">
             <div className="max-w-2xl">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFB870]">
-                Plataforma de Teleformación · Moodle IPU
+                {IS_ADMIN_ONLY
+                  ? 'Consola de Administración · Aula Virtual IPU'
+                  : 'Plataforma de Teleformación · Moodle IPU'}
               </p>
               <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.5rem] lg:leading-[1.12] text-balance">
-                Aula Virtual del {INSTITUTION_NAME}
+                {IS_ADMIN_ONLY
+                  ? `Gestión Docente del ${INSTITUTION_NAME}`
+                  : `Aula Virtual del ${INSTITUTION_NAME}`}
               </h1>
               <p className="mt-3 max-w-xl text-xs leading-relaxed text-slate-100/95 sm:text-sm">
-                Entorno digital de aprendizaje dirigido por el <strong>{PROFESSOR_NAME}</strong>.
-                Accede a clases interactivas, guías PDF, cuestionarios evaluativos y gestión de
-                proyectos por equipo.
+                {IS_ADMIN_ONLY ? (
+                  <>
+                    Panel privado de administración para el <strong>{PROFESSOR_NAME}</strong>.
+                    Controla la apertura del aula estudiantil, contraseñas de grupos, contenidos,
+                    calificaciones y proyectos finales sobre la misma base de datos compartida.
+                  </>
+                ) : (
+                  <>
+                    Entorno digital de aprendizaje dirigido por el <strong>{PROFESSOR_NAME}</strong>.
+                    Accede a clases interactivas, guías PDF, cuestionarios evaluativos y gestión de
+                    proyectos por equipo.
+                  </>
+                )}
               </p>
 
-              {/* Quiet architectural teleformación metrics along top hairline rule */}
+              {/* Quiet architectural metrics along top hairline rule */}
               <div className="mt-6 grid grid-cols-3 gap-4 border-t border-white/15 pt-4 max-w-xl">
-                <div>
-                  <p className="font-display text-sm font-bold text-white sm:text-base">
-                    6 Clases
-                  </p>
-                  <p className="text-[11px] text-slate-300">Curso Ciberseguridad</p>
-                </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-white sm:text-base">
-                    Evaluación Real
-                  </p>
-                  <p className="text-[11px] text-slate-300">Quizzes, Tareas y Foro</p>
-                </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-white sm:text-base">
-                    Modo Offline
-                  </p>
-                  <p className="text-[11px] text-slate-300">Sincronización segura</p>
-                </div>
+                {IS_ADMIN_ONLY ? (
+                  <>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        Control Total
+                      </p>
+                      <p className="text-[11px] text-slate-300">Cierre y claves grupales</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        Rúbrica /100
+                      </p>
+                      <p className="text-[11px] text-slate-300">Entregas y Proyecto Final</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        BD Compartida
+                      </p>
+                      <p className="text-[11px] text-slate-300">Sincronizado con alumnos</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        6 Clases
+                      </p>
+                      <p className="text-[11px] text-slate-300">Curso Ciberseguridad</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        Evaluación Real
+                      </p>
+                      <p className="text-[11px] text-slate-300">Quizzes, Tareas y Foro</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        Modo Offline
+                      </p>
+                      <p className="text-[11px] text-slate-300">Sincronización segura</p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Teleformación Workspace: Academic Overview + Access Card */}
+        {/* Workspace: Overview + Access Card */}
         <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9">
           <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-            {/* Left Teleformación Hub */}
+            {/* Left Overview Card */}
             <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
-              <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
-                    Ecosistema Académico
-                  </p>
-                  <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
-                    Oferta formativa y dinámica del aula
-                  </h2>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#495057]">
-                    Organización modular diseñada para trabajar en equipo desde cualquier teléfono o
-                    computadora dentro y fuera del centro.
-                  </p>
-                </div>
-
-                {/* Grade Offerings */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                    <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                      <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                      <span>12mo Grado Activo</span>
+              {IS_ADMIN_ONLY ? (
+                <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                        Estado del Sistema Compartido
+                      </p>
+                      <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                        Centro de dirección docente
+                      </h2>
                     </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                      Ciberseguridad · 6 clases ampliadas, guías PDF, quizzes evaluados y Proyecto
-                      Final.
+                    <button
+                      type="button"
+                      disabled={checkingServerStatus}
+                      onClick={() => void refreshServerAvailability()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-1.5 text-xs font-semibold text-[#1D2125] hover:bg-[#E9ECEF] disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>Comprobar estado</span>
+                    </button>
+                  </div>
+
+                  <div
+                    className={`rounded-xl border p-4 text-xs leading-relaxed ${
+                      serverClosedForStudents
+                        ? 'border-red-200 bg-red-50/80 text-red-950'
+                        : 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                    }`}
+                  >
+                    <p className="font-bold">
+                      {serverClosedForStudents
+                        ? 'Aula Estudiantil desconectada (acceso de alumnos cerrado)'
+                        : 'Aula Estudiantil activa (alumnos pueden iniciar sesión y entregar)'}
+                    </p>
+                    <p className="mt-1 opacity-90">
+                      Esta consola administrativa permanece siempre disponible para ti aunque el aula
+                      estudiantil esté cerrada.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                    <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                      <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
-                      <span>10mo y 11no Grado</span>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                      Estructura preparada para sumar nuevas asignaturas y grupos en próximas etapas.
-                    </p>
+
+                  <div className="border-t border-[#DEE2E6] pt-4 space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#6A737B]">
+                      Funciones disponibles al iniciar sesión
+                    </h3>
+                    <ol className="space-y-2.5 text-xs text-[#495057]">
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">01</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Control de acceso y claves:</strong>{' '}
+                          abre o cierra el aula estudiantil y actualiza contraseñas de `12mo 1` a `12mo 4`.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">02</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Gestión académica:</strong> publica
+                          clases, guías PDF, tareas y modera el foro compartido del curso.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">03</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Calificación y Proyectos Finales:</strong>{' '}
+                          revisa entregas, reinicia equipos registrados y evalúa informes sobre 100 pts.
+                        </span>
+                      </li>
+                    </ol>
                   </div>
                 </div>
+              ) : (
+                <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                      Ecosistema Académico
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                      Oferta formativa y dinámica del aula
+                    </h2>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#495057]">
+                      Organización modular diseñada para trabajar en equipo desde cualquier teléfono o
+                      computadora dentro y fuera del centro.
+                    </p>
+                  </div>
 
-                {/* 3-Step Teleformación Workflow */}
-                <div className="border-t border-[#DEE2E6] pt-4 space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#6A737B]">
-                    Cómo funciona la plataforma
-                  </h3>
-                  <ol className="space-y-2.5 text-xs text-[#495057]">
-                    <li className="flex items-start gap-3">
-                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">01</span>
-                      <span>
-                        <strong className="text-[#1D2125]">Identifica tu equipo:</strong> elige tu
-                        grado, grupo, equipo e integrantes con la clave entregada en clase.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-3">
-                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">02</span>
-                      <span>
-                        <strong className="text-[#1D2125]">Estudia y debate:</strong> consulta las
-                        clases y guías PDF, y participa en el foro compartido del curso.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-3">
-                      <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">03</span>
-                      <span>
-                        <strong className="text-[#1D2125]">Acumula tu evaluación:</strong> los
-                        quizzes, tareas y aportes al foro suman automáticamente hasta 20 puntos en
-                        la Pregunta 4 del Proyecto Final.
-                      </span>
-                    </li>
-                  </ol>
+                  {/* Grade Offerings */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
+                      <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                        <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                        <span>12mo Grado Activo</span>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
+                        Ciberseguridad · 6 clases ampliadas, guías PDF, quizzes evaluados y Proyecto
+                        Final.
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
+                      <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
+                        <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
+                        <span>10mo y 11no Grado</span>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
+                        Estructura preparada para sumar nuevas asignaturas y grupos en próximas etapas.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 3-Step Teleformación Workflow */}
+                  <div className="border-t border-[#DEE2E6] pt-4 space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#6A737B]">
+                      Cómo funciona la plataforma
+                    </h3>
+                    <ol className="space-y-2.5 text-xs text-[#495057]">
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">01</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Identifica tu equipo:</strong> elige tu
+                          grado, grupo, equipo e integrantes con la clave entregada en clase.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">02</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Estudia y debate:</strong> consulta las
+                          clases y guías PDF, y participa en el foro compartido del curso.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">03</span>
+                        <span>
+                          <strong className="text-[#1D2125]">Acumula tu evaluación:</strong> los
+                          quizzes, tareas y aportes al foro suman automáticamente hasta 20 puntos en
+                          la Pregunta 4 del Proyecto Final.
+                        </span>
+                      </li>
+                    </ol>
+                  </div>
                 </div>
-              </div>
+              )}
             </section>
 
             {/* Right Login Card */}
             <section className="order-1 lg:order-2 lg:col-span-6">
               <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-7">
                 <h2 className="font-display text-xl font-bold text-[#1D2125]">
-                  {mode === 'estudiante' ? 'Acceso Estudiantil' : 'Acceso Administrativo'}
+                  {mode === 'estudiante' || IS_STUDENT_ONLY
+                    ? 'Acceso Estudiantil'
+                    : 'Acceso Administrativo'}
                 </h2>
                 <p className="mt-1 text-xs text-[#6A737B]">
-                  {mode === 'estudiante'
+                  {mode === 'estudiante' || IS_STUDENT_ONLY
                     ? 'Identifica a tu grado, grupo y equipo de trabajo antes de iniciar'
-                    : 'Acceso protegido con cuenta Google del docente o credenciales del aula'}
+                    : 'Acceso protegido sin VPN con credenciales del docente o cuenta Google'}
                 </p>
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-                {mode === 'estudiante' ? (
+                {mode === 'estudiante' || IS_STUDENT_ONLY ? (
                   serverClosedForStudents ? (
                     <div className="rounded-xl border border-red-200 bg-red-50/90 p-5 space-y-3">
                       <div className="flex items-start gap-3">
@@ -988,7 +1111,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               </form>
 
               <div className="mt-5 border-t border-[#DEE2E6] pt-4 text-xs text-[#6A737B]">
-                {mode === 'estudiante' ? (
+                {mode === 'estudiante' || IS_STUDENT_ONLY ? (
                   <p>
                     {selectedGradeInfo.active
                       ? 'Solo un teléfono por equipo registra al Jefe de Equipo y sus integrantes. Solicita la clave de tu grupo al docente.'
@@ -997,17 +1120,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>Acceso restringido ({PROFESSOR_NAME}).</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('estudiante');
-                        setClave('');
-                        setError(null);
-                      }}
-                      className="font-semibold text-[#0F6CBF] hover:underline"
-                    >
-                      ← Volver a acceso estudiantil
-                    </button>
+                    {!IS_ADMIN_ONLY && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('estudiante');
+                          setClave('');
+                          setError(null);
+                        }}
+                        className="font-semibold text-[#0F6CBF] hover:underline"
+                      >
+                        ← Volver a acceso estudiantil
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
