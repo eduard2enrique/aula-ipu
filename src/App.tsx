@@ -40,6 +40,7 @@ import {
   TASK_LMS_CRITERIA,
 } from './data/cybersecurityCourse';
 import { TELEFORMACION_COURSE } from './data/teleformacionCourse';
+import appBadgeIcon from './assets/images/aula_ipu_badge.png';
 import {
   addLocalTeamPenalty,
   clearAllLocalTeamLocks,
@@ -2266,9 +2267,12 @@ export default function App() {
             onClick={() => setMainView(IS_ADMIN_ONLY && user.rol === 'profesor' ? 'docente' : 'inicio')}
             className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-[#1D2125] whitespace-nowrap shrink-0"
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F98012] text-white">
-              <GraduationCap className="h-4 w-4" aria-hidden="true" />
-            </span>
+            <img
+              src={appBadgeIcon}
+              alt="Logo Aula IPU"
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-xs"
+            />
             <span className="truncate max-w-[190px] sm:max-w-none">{INSTITUTION_NAME}</span>
           </button>
 

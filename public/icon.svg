@@ -1,14 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#1E3A8A"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="6"/>
-  <!-- Shield base -->
-  <path d="M256 88L396 140V252C396 341.4 336.2 414.8 256 440C175.8 414.8 116 341.4 116 252V140L256 88Z" fill="#0F172A" stroke="#60A5FA" stroke-width="12" stroke-linejoin="round"/>
-  <!-- Academic mortarboard cap top -->
-  <path d="M256 154L344 194L256 234L168 194L256 154Z" fill="#F59E0B"/>
-  <path d="M204 218V260C204 274 227 288 256 288C285 288 308 274 308 260V218L256 242L204 218Z" fill="#FBBF24"/>
-  <path d="M332 200V256" stroke="#FCD34D" stroke-width="8" stroke-linecap="round"/>
-  <circle cx="332" cy="264" r="9" fill="#FCD34D"/>
-  <!-- Security keyhole / node -->
-  <circle cx="256" cy="340" r="22" fill="#3B82F6"/>
-  <path d="M248 352H264L268 386H244L248 352Z" fill="#3B82F6"/>
+  <defs>
+    <linearGradient id="bg" x1="48" y1="36" x2="472" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#05132E"/>
+      <stop offset="55%" stop-color="#092B63"/>
+      <stop offset="100%" stop-color="#0F6CBF"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="160" y1="120" x2="368" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB454"/>
+      <stop offset="100%" stop-color="#EA7106"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <!-- Minimalist outer shield -->
+  <path d="M256 96L382 146V242C382 325 328 394 256 420C184 394 130 325 130 242V146L256 96Z" fill="#0A234E" stroke="#E2E8F0" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M256 116L364 159V241C364 313 317 374 256 398C195 374 148 313 148 241V159L256 116Z" fill="url(#gold)" fill-opacity="0.18"/>
+  <!-- Modern mortarboard cap -->
+  <path d="M256 120L366 172L256 224L146 172L256 120Z" fill="#FFFFFF"/>
+  <path d="M256 120L366 172L256 224V120Z" fill="#FED7AA" fill-opacity="0.7"/>
+  <path d="M198 198V238C198 250 224 264 256 264C288 264 314 250 314 238V198L256 225L198 198Z" fill="#F8FAFC"/>
+  <path d="M256 225L314 198V238C314 250 288 264 256 264V225Z" fill="#FDBA74" fill-opacity="0.7"/>
+  <!-- Tassel -->
+  <path d="M256 172L318 196V250" stroke="#F98012" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="318" cy="256" r="10" fill="#F98012"/>
+  <!-- Open book -->
+  <path d="M140 342L184 252C206 250 234 260 256 282C278 260 306 250 328 252L372 342C334 334 294 342 256 364C218 342 178 334 140 342Z" fill="#FFFFFF" stroke="url(#gold)" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M256 282V364" stroke="#092B63" stroke-width="10" stroke-linecap="round"/>
 </svg>

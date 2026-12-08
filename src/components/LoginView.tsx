@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Shield,
   ShieldAlert,
+  ShieldCheck,
   LogIn,
   Loader2,
   BookOpen,
@@ -14,6 +15,9 @@ import {
   ArrowRight,
   Clock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -47,6 +51,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
 import { ModernSelect } from './ModernSelect';
 import schoolHeroCover from '../assets/images/ipu_school_cover_1796249442790.jpg';
+import appBadgeIcon from '../assets/images/aula_ipu_badge.png';
 import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY } from '../config/appMode';
 import {
   checkUpdateSilently,
@@ -68,6 +73,64 @@ const TEAM_OPTIONS = [
   'Equipo 6',
   'Equipo 7',
   'Equipo 8',
+] as const;
+
+const TELEFORMACION_SLIDES = [
+  {
+    step: '01',
+    shortLabel: 'Equipo',
+    tag: 'Registro Único',
+    title: 'Identifica a tu equipo en segundos',
+    description:
+      'Pulsa Acceder, selecciona tu grado, grupo y equipo (4 a 6 integrantes con Jefe #1) usando la clave entregada en clase.',
+    highlight: 'Solo un teléfono gestiona el registro oficial hasta el cierre del curso.',
+    icon: Users,
+    accentBg: 'bg-[#EBF4FD]',
+    accentText: 'text-[#0F6CBF]',
+  },
+  {
+    step: '02',
+    shortLabel: 'Offline',
+    tag: 'Estudio Sin Datos',
+    title: 'Clases, guías PDF y práctica offline',
+    description:
+      'Descarga las guías y resuelve cuestionarios o tareas en cualquier momento sin consumir datos móviles en segundo plano al salir.',
+    highlight: 'Ahorro total de datos: solo sincroniza cuando abres el aula con conexión.',
+    icon: BookOpen,
+    accentBg: 'bg-[#FFF4E8]',
+    accentText: 'text-[#C85A00]',
+  },
+  {
+    step: '03',
+    shortLabel: 'Foro',
+    tag: 'Debate Activo',
+    title: 'Foro tipo chat con hilos y respuestas',
+    description:
+      'Crea hilos de debate junto a tu equipo, responde a otros grupos con emojis y suma aportes evaluables moderados por el profesor.',
+    highlight: 'La participación constante aporta puntos reales hacia la Evaluación Final.',
+    icon: MessageSquare,
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-700',
+  },
+  {
+    step: '04',
+    shortLabel: 'Entrega',
+    tag: 'Control Original',
+    title: 'Sincronización y entrega protegida',
+    description:
+      'Al conectarte se envían tus calificaciones pendientes automáticamente y el Jefe de Equipo sube el Proyecto Final sin copias.',
+    highlight: 'Verificación antiduplicados integrada para proteger el trabajo original.',
+    icon: ShieldCheck,
+    accentBg: 'bg-slate-100',
+    accentText: 'text-[#1D2125]',
+  },
+] as const;
+
+const SLIDE_TRANSLATE_CLASSES = [
+  'translate-x-0',
+  '-translate-x-full',
+  '-translate-x-[200%]',
+  '-translate-x-[300%]',
 ] as const;
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
@@ -119,6 +182,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     getLocalServerClosedFlag()
   );
   const [checkingServerStatus, setCheckingServerStatus] = useState(false);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
 
   const refreshServerAvailability = async () => {
     setCheckingServerStatus(true);
@@ -197,6 +263,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       document.removeEventListener('keydown', handleEscape);
     };
   }, [isAccessModalOpen]);
+
+  useEffect(() => {
+    if (IS_ADMIN_ONLY || carouselPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % TELEFORMACION_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [carouselPaused]);
+
+  const goToSlide = (nextIdx: number, pauseAuto = true) => {
+    const total = TELEFORMACION_SLIDES.length;
+    setActiveSlide(((nextIdx % total) + total) % total);
+    if (pauseAuto) setCarouselPaused(true);
+  };
 
   const openStudentModal = (targetGrade?: GradeLevelId) => {
     if (targetGrade) {
@@ -900,81 +980,34 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col">
-      {/* Top Institutional Bar */}
+      {/* Top Institutional Bar (only shown in Admin Console; in Aula IPU the emblem & Acceder sit inside the hero image) */}
       <div className="h-1.5 w-full bg-[#F98012]" />
-      <header className="sticky top-0 z-30 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0 select-none">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white">
-              <GraduationCap className="h-5 w-5" aria-hidden="true" />
+      {IS_ADMIN_ONLY && (
+        <header className="sticky top-0 z-30 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-xs">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3 min-w-0 select-none">
+              <img
+                src={appBadgeIcon}
+                alt="Logo Admin IPU"
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 shrink-0 rounded-lg object-cover shadow-xs"
+              />
+              <div className="min-w-0">
+                <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg whitespace-nowrap">
+                  {INSTITUTION_NAME}
+                </span>
+                <span className="hidden sm:block text-[11px] font-medium text-[#6A737B] whitespace-nowrap">
+                  Consola Administrativa · Gestión Docente
+                </span>
+              </div>
             </div>
-            <div className="min-w-0">
-              <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg whitespace-nowrap">
-                {INSTITUTION_NAME}
-              </span>
-              <span className="hidden sm:block text-[11px] font-medium text-[#6A737B] whitespace-nowrap">
-                {IS_ADMIN_ONLY
-                  ? 'Consola Administrativa · Gestión Docente'
-                  : 'Plataforma de Teleformación Escolar'}
-              </span>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton variant="primary" />
             </div>
           </div>
-
-          {!IS_ADMIN_ONLY && (
-            <nav
-              aria-label="Secciones de la plataforma"
-              className="hidden md:flex items-center gap-6 text-xs font-semibold text-[#495057]"
-            >
-              <a
-                href="#grados"
-                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
-              >
-                Grados
-              </a>
-              <a
-                href="#como-funciona"
-                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
-              >
-                Cómo funciona
-              </a>
-              <a
-                href="#evaluacion"
-                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
-              >
-                Evaluación
-              </a>
-            </nav>
-          )}
-
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="primary" />
-            {!IS_ADMIN_ONLY && (
-              <button
-                type="button"
-                onClick={() => openStudentModal()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0B5699] active:scale-[0.98] whitespace-nowrap shrink-0"
-              >
-                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Acceder</span>
-              </button>
-            )}
-            {ALLOW_ADMIN_UI && !IS_ADMIN_ONLY && (
-              <button
-                type="button"
-                aria-label="Opciones"
-                onClick={handleCamouflagedAdminTap}
-                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-                  mode === 'profesor'
-                    ? 'border-[#CED4DA] bg-[#F1F3F5] text-[#495057]'
-                    : 'border-transparent bg-transparent text-[#ADB5BD] hover:bg-[#F8F9FA] hover:text-[#6A737B]'
-                }`}
-              >
-                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       {/* Main Content */}
       <main className="flex flex-1 flex-col">
@@ -1000,24 +1033,98 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#071529]/95 via-[#0A203E]/82 to-[#0A203E]/20"
+            className="absolute inset-0 bg-gradient-to-r from-[#071529]/95 via-[#0A203E]/80 to-[#0A203E]/20"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#061224]/90 via-transparent to-[#071529]/30"
+            className="absolute inset-0 bg-gradient-to-b from-[#061326]/75 via-transparent to-[#061224]/92"
           />
 
-          <div className="relative z-10 mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:py-16">
+          {/* Integrated Top Bar Inside Hero Image for Aula IPU (no duplicate school name) */}
+          {!IS_ADMIN_ONLY && (
+            <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:gap-3 sm:px-6 sm:pt-5">
+              <div className="flex items-center gap-2 select-none shrink-0">
+                <img
+                  src={appBadgeIcon}
+                  alt="Icono Aula IPU"
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl object-cover shadow-md ring-1 ring-white/25"
+                />
+                <div className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#081A36]/65 px-2.5 py-1.5 backdrop-blur-md">
+                  <GraduationCap className="h-4 w-4 shrink-0 text-[#FFB870]" aria-hidden="true" />
+                  <span className="hidden sm:inline font-display text-sm font-bold text-white whitespace-nowrap">
+                    Aula Virtual
+                  </span>
+                </div>
+              </div>
+
+              <nav
+                aria-label="Secciones de la plataforma"
+                className="hidden md:flex items-center gap-6 rounded-xl border border-white/15 bg-[#081A36]/55 px-4 py-2 text-xs font-semibold text-slate-100 backdrop-blur-md"
+              >
+                <a
+                  href="#grados"
+                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                >
+                  Grados
+                </a>
+                <a
+                  href="#como-funciona"
+                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                >
+                  Cómo funciona
+                </a>
+                <a
+                  href="#evaluacion"
+                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                >
+                  Evaluación
+                </a>
+              </nav>
+
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <PWAInstallButton variant="primary" />
+                <button
+                  type="button"
+                  onClick={() => openStudentModal()}
+                  className="inline-flex min-h-[42px] sm:min-h-[44px] items-center gap-1.5 rounded-lg bg-[#F98012] px-3 py-2 sm:px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0 sm:text-sm"
+                >
+                  <GraduationCap className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Acceder</span>
+                </button>
+                {ALLOW_ADMIN_UI && (
+                  <button
+                    type="button"
+                    aria-label="Opciones"
+                    onClick={handleCamouflagedAdminTap}
+                    className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border transition backdrop-blur-xs shrink-0 ${
+                      mode === 'profesor'
+                        ? 'border-white/40 bg-white/20 text-white'
+                        : 'border-white/15 bg-black/25 text-white/60 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`relative z-10 mx-auto max-w-6xl px-4 sm:px-6 ${
+              IS_ADMIN_ONLY ? 'py-10 sm:py-14 lg:py-16' : 'pt-8 pb-10 sm:pt-10 sm:pb-14 lg:pt-12 lg:pb-16'
+            }`}
+          >
             <div className="max-w-2xl">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFB870]">
                 {IS_ADMIN_ONLY
                   ? 'Consola de Administración · Aula Virtual IPU'
-                  : `Plataforma de Teleformación · ${INSTITUTION_NAME}`}
+                  : 'Plataforma de Teleformación Escolar'}
               </p>
               <h1 className="mt-2.5 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12] text-balance">
                 {IS_ADMIN_ONLY
                   ? `Gestión Docente del ${INSTITUTION_NAME}`
-                  : `Campus Digital del ${INSTITUTION_NAME}`}
+                  : 'Campus Digital de Aprendizaje'}
               </h1>
               <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-slate-100/95 sm:text-[15px]">
                 {IS_ADMIN_ONLY ? (
@@ -1028,7 +1135,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   </>
                 ) : (
                   <>
-                    Entorno virtual del centro escolar para cursos por grado, guías descargables,
+                    Entorno virtual del preuniversitario para cursos por grado, guías descargables,
                     evaluaciones prácticas, foro colaborativo y entrega de proyectos por equipo,
                     online y sin conexión.
                   </>
@@ -1367,53 +1474,135 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               </div>
             </section>
 
-            {/* Section 2: Universal Workflow + Evaluation Summary */}
+            {/* Section 2: Interactive Teleformación Carousel + Evaluation Summary */}
             <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
               <div
                 id="como-funciona"
-                className="scroll-mt-20 lg:col-span-7 rounded-2xl border border-[#DEE2E6] bg-white p-6 space-y-4"
+                onMouseEnter={() => setCarouselPaused(true)}
+                onTouchStart={(e) => {
+                  touchStartXRef.current = e.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  const startX = touchStartXRef.current;
+                  const endX = e.changedTouches[0]?.clientX;
+                  touchStartXRef.current = null;
+                  if (startX === null || endX === undefined) return;
+                  const delta = endX - startX;
+                  if (Math.abs(delta) > 40) {
+                    goToSlide(delta < 0 ? activeSlide + 1 : activeSlide - 1);
+                  }
+                }}
+                className="scroll-mt-20 lg:col-span-7 rounded-2xl border border-[#DEE2E6] bg-white p-6 flex flex-col justify-between space-y-5"
               >
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
-                    Dinámica del Campus Virtual
-                  </p>
-                  <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
-                    Cómo funciona la teleformación en el IPU
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                      Dinámica del Campus Virtual
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                      Cómo funciona la teleformación en el IPU
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-xs font-semibold text-[#6A737B] tabular-nums mr-1">
+                      0{activeSlide + 1} / 0{TELEFORMACION_SLIDES.length}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Paso anterior"
+                      onClick={() => goToSlide(activeSlide - 1)}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Siguiente paso"
+                      onClick={() => goToSlide(activeSlide + 1)}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
-                <ol className="space-y-3.5 border-t border-[#E9ECEF] pt-4 text-xs leading-relaxed text-[#495057]">
-                  <li className="flex items-start gap-3">
-                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
-                      01
-                    </span>
-                    <span>
-                      <strong className="text-[#1D2125]">Registro único por equipo:</strong> pulsa{' '}
-                      <em>Acceder</em>, selecciona tu grado, grupo, equipo e integrantes (4 a 6
-                      estudiantes con el Jefe como #1) usando la clave entregada por tu profesor.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
-                      02
-                    </span>
-                    <span>
-                      <strong className="text-[#1D2125]">Estudio sin gasto oculto de datos:</strong>{' '}
-                      consulta las clases, descarga guías PDF y resuelve cuestionarios o tareas
-                      incluso sin conexión; el aula nunca sincroniza en segundo plano cuando sales.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
-                      03
-                    </span>
-                    <span>
-                      <strong className="text-[#1D2125]">Foro moderado y entrega protegida:</strong>{' '}
-                      debate con tu equipo mediante hilos en el foro estilo chat y entrega el
-                      Proyecto Final original (con verificación antiduplicados entre equipos).
-                    </span>
-                  </li>
-                </ol>
+                {/* Sliding Carousel Track */}
+                <div
+                  role="region"
+                  aria-roledescription="carousel"
+                  aria-label="Pasos de teleformación en el IPU"
+                  className="overflow-hidden rounded-xl border border-[#E9ECEF] bg-[#F8F9FA]"
+                >
+                  <div
+                    className={`flex transition-transform duration-500 ease-out ${
+                      SLIDE_TRANSLATE_CLASSES[activeSlide] || 'translate-x-0'
+                    }`}
+                  >
+                    {TELEFORMACION_SLIDES.map((slide) => {
+                      const SlideIcon = slide.icon;
+                      return (
+                        <article
+                          key={slide.step}
+                          className="w-full shrink-0 p-5 sm:p-6 flex flex-col justify-between space-y-4"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${slide.accentBg} ${slide.accentText}`}
+                              >
+                                <SlideIcon className="h-5 w-5" aria-hidden="true" />
+                              </div>
+                              <div>
+                                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6A737B]">
+                                  Paso {slide.step} · {slide.tag}
+                                </p>
+                                <h3 className="font-display text-base font-bold text-[#1D2125] sm:text-lg">
+                                  {slide.title}
+                                </h3>
+                              </div>
+                            </div>
+                            <span className="font-mono text-2xl font-bold text-[#DEE2E6] select-none tabular-nums">
+                              {slide.step}
+                            </span>
+                          </div>
+
+                          <p className="text-xs leading-relaxed text-[#495057] sm:text-sm">
+                            {slide.description}
+                          </p>
+
+                          <div className="flex items-center gap-2 border-t border-[#E9ECEF] pt-3 text-xs font-medium text-[#0F6CBF]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{slide.highlight}</span>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Interactive Carousel Step Tabs */}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {TELEFORMACION_SLIDES.map((slide, idx) => {
+                    const isCurrent = idx === activeSlide;
+                    return (
+                      <button
+                        key={slide.step}
+                        type="button"
+                        aria-current={isCurrent ? 'step' : undefined}
+                        onClick={() => goToSlide(idx)}
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition whitespace-nowrap ${
+                          isCurrent
+                            ? 'border-[#0F6CBF] bg-[#EBF4FD] font-bold text-[#0F6CBF]'
+                            : 'border-[#DEE2E6] bg-white font-medium text-[#6A737B] hover:border-[#CED4DA] hover:text-[#1D2125]'
+                        }`}
+                      >
+                        <span className="font-mono text-[11px] tabular-nums">{slide.step}</span>
+                        <span className="truncate">{slide.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div
