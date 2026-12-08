@@ -426,7 +426,7 @@ interface ApiFetchOptions {
 
 async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 15000);
+  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 65000);
 
   const authToken = options.tokenOverride || inMemorySessionToken;
   const headers: Record<string, string> = {
@@ -594,7 +594,7 @@ export async function restoreSessionFromServer(): Promise<{
   };
 }> {
   try {
-    return await apiFetch('/api/auth/me', { method: 'GET', timeoutMs: 8000 });
+    return await apiFetch('/api/auth/me', { method: 'GET', timeoutMs: 60000 });
   } catch {
     return { ok: false };
   }

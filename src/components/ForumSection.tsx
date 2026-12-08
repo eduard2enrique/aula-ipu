@@ -12,6 +12,7 @@ import {
   Reply,
   Send,
   Shield,
+  Smile,
   Sparkles,
   Trash2,
   X,
@@ -140,6 +141,25 @@ const STATE_LABELS: Record<ForumPostEstado, { emoji: string; label: string; tone
     toneClass: 'text-emerald-800',
   },
 };
+
+const QUICK_CHAT_EMOJIS = [
+  '🤔',
+  '⏳',
+  '💡',
+  '👏',
+  '✅',
+  '👍',
+  '🙌',
+  '😊',
+  '🔐',
+  '🛡️',
+  '⚠️',
+  '❓',
+  '💻',
+  '📌',
+  '📝',
+  '🚀',
+];
 
 const FORUM_STOPWORDS = new Set([
   'para',
@@ -331,6 +351,7 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
   const [sortBy, setSortBy] = useState<ForumSort>('actividad');
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
   const [showCriteriaDetails, setShowCriteriaDetails] = useState(false);
+  const [showEmojiTray, setShowEmojiTray] = useState(false);
 
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -481,6 +502,31 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
     }, 60);
   };
 
+  const handleInsertEmojiAtCursor = (emoji: string) => {
+    const el = composerTextareaRef.current;
+    const current = activeMessageValue;
+    if (!el) {
+      setActiveMessageValue(`${current}${emoji}`);
+      return;
+    }
+    const start = typeof el.selectionStart === 'number' ? el.selectionStart : current.length;
+    const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : current.length;
+    const nextVal = `${current.slice(0, start)}${emoji}${current.slice(end)}`.slice(0, 1000);
+    setComposerGuardMsg(null);
+    setActiveMessageValue(nextVal);
+    window.requestAnimationFrame(() => {
+      const target = composerTextareaRef.current;
+      if (!target) return;
+      const nextPos = Math.min(nextVal.length, start + emoji.length);
+      target.focus();
+      try {
+        target.setSelectionRange(nextPos, nextPos);
+      } catch {
+        // Ignore selection errors on unsupported mobile inputs
+      }
+    });
+  };
+
   const handleCancelReply = () => {
     setReplyingTo(null);
     setReplyDraft('');
@@ -518,6 +564,7 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
         setReplyDraft('');
         setReplyingTo(null);
         setComposerEstado('debate');
+        setShowEmojiTray(false);
       } finally {
         setSubmittingMessage(false);
       }
@@ -555,6 +602,7 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
       }
       setThreadTitle('');
       setComposerEstado('debate');
+      setShowEmojiTray(false);
     } finally {
       setSubmittingMessage(false);
     }
@@ -1149,84 +1197,157 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
             </div>
           )}
 
-          {/* Emotional / Comprehension Emojis Bar + Anti-Paste Shield */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {COMPOSER_STATES.map((st) => {
-                const selected = composerEstado === st.id;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    title={st.shortDesc}
-                    onClick={() => setComposerEstado(st.id)}
-                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap transition ${
-                      selected
-                        ? 'border-[#075E54] bg-[#075E54] text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span aria-hidden="true">{st.emoji}</span>
-                    <span>{st.label}</span>
-                  </button>
-                );
-              })}
+          {/* Collapsible WhatsApp-style Emoji & Pedagogical Mood Drawer */}
+          {showEmojiTray && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Estado del aporte en el debate
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowEmojiTray(false)}
+                  aria-label="Cerrar panel de emojis"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {COMPOSER_STATES.map((st) => {
+                  const selected = composerEstado === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      title={st.shortDesc}
+                      onClick={() => {
+                        setComposerEstado(st.id);
+                      }}
+                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap transition ${
+                        selected
+                          ? 'border-[#075E54] bg-[#075E54] text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span aria-hidden="true">{st.emoji}</span>
+                      <span>{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-slate-100 pt-2">
+                <p className="mb-1.5 text-[11px] font-semibold text-slate-500">
+                  Insertar emoji en el mensaje
+                </p>
+                <div className="grid grid-cols-8 gap-1 sm:flex sm:flex-wrap">
+                  {QUICK_CHAT_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => handleInsertEmojiAtCursor(em)}
+                      aria-label={`Insertar emoji ${em}`}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-lg transition hover:bg-slate-100 active:scale-95"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* WhatsApp-style Pill Input (Smiley inside left + Mensaje + Emerald Send) */}
+          <div className="flex items-end gap-2">
+            <div className="flex flex-1 items-end gap-1.5 rounded-3xl border border-slate-300 bg-white px-2.5 py-1.5 shadow-2xs focus-within:border-[#075E54]">
+              <button
+                type="button"
+                onClick={() => setShowEmojiTray((v) => !v)}
+                aria-expanded={showEmojiTray}
+                aria-label="Abrir emojis y estado del mensaje"
+                title="Emojis y estado del mensaje"
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                  showEmojiTray
+                    ? 'bg-emerald-50 text-[#075E54]'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                {composerEstado !== 'debate' ? (
+                  <span className="text-lg leading-none" aria-hidden="true">
+                    {COMPOSER_STATES.find((s) => s.id === composerEstado)?.emoji}
+                  </span>
+                ) : (
+                  <Smile className="h-5 w-5" aria-hidden="true" />
+                )}
+              </button>
+
+              <textarea
+                ref={composerTextareaRef}
+                id="forum-reply"
+                rows={1}
+                maxLength={1000}
+                value={activeMessageValue}
+                onPaste={(e) => {
+                  if (!isProfessor) {
+                    e.preventDefault();
+                    setComposerGuardMsg(
+                      'Pegado bloqueado: el foro evalúa comprensión genuina. Redacta tu mensaje directamente.'
+                    );
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!isProfessor) {
+                    e.preventDefault();
+                    setComposerGuardMsg('Arrastrar texto está deshabilitado en el foro académico.');
+                  }
+                }}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  if (!isProfessor && nextVal.length - activeMessageValue.length > 40) {
+                    setComposerGuardMsg(
+                      'Se detectó inserción masiva de texto. Redacta tu aporte paso a paso desde el teclado.'
+                    );
+                    return;
+                  }
+                  setComposerGuardMsg(null);
+                  setActiveMessageValue(nextVal);
+                }}
+                placeholder={
+                  replyingTo
+                    ? `Mensaje en hilo para ${replyingTo.targetAuthor}...`
+                    : 'Mensaje (mín. 6 palabras originales)...'
+                }
+                className="max-h-28 min-h-[36px] flex-1 resize-y border-0 bg-transparent py-1.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-hidden"
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowEmojiTray((v) => !v)}
+                title="Cambiar etiqueta de debate, duda o entendí"
+                className="hidden sm:inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 whitespace-nowrap"
+              >
+                <span>{COMPOSER_STATES.find((s) => s.id === composerEstado)?.label}</span>
+              </button>
             </div>
 
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800">
-              <Shield className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              <span>Sin copiar/pegar · {activeMessageValue.length}/1000</span>
-            </span>
-          </div>
-
-          {/* WhatsApp Message Input + Circular Emerald Send Button */}
-          <div className="flex items-end gap-2">
-            <textarea
-              ref={composerTextareaRef}
-              id="forum-reply"
-              rows={2}
-              maxLength={1000}
-              value={activeMessageValue}
-              onPaste={(e) => {
-                if (!isProfessor) {
-                  e.preventDefault();
-                  setComposerGuardMsg(
-                    'Pegado bloqueado: el foro evalúa comprensión genuina. Redacta tu mensaje directamente.'
-                  );
-                }
-              }}
-              onDrop={(e) => {
-                if (!isProfessor) {
-                  e.preventDefault();
-                  setComposerGuardMsg('Arrastrar texto está deshabilitado en el foro académico.');
-                }
-              }}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                if (!isProfessor && nextVal.length - activeMessageValue.length > 40) {
-                  setComposerGuardMsg(
-                    'Se detectó inserción masiva de texto. Redacta tu aporte paso a paso desde el teclado.'
-                  );
-                  return;
-                }
-                setComposerGuardMsg(null);
-                setActiveMessageValue(nextVal);
-              }}
-              placeholder={
-                replyingTo
-                  ? `Escribe tu respuesta en el hilo para ${replyingTo.targetAuthor} (mín. 6 palabras originales)...`
-                  : 'Escribe tu aporte, duda o ejemplo práctico para el grupo (mín. 6 palabras originales)...'
-              }
-              className="flex-1 rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#075E54] focus:outline-hidden"
-            />
             <button
               type="submit"
               aria-label={replyingTo ? 'Enviar respuesta en hilo' : 'Publicar nuevo hilo'}
               disabled={submittingMessage || !activeMessageValue.trim()}
-              className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#00A884] text-white shadow-sm transition hover:bg-[#008F6F] disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00A884] text-white shadow-sm transition hover:bg-[#008F6F] disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <Send className="h-5 w-5" aria-hidden="true" />
             </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1 font-medium text-amber-800">
+              <Shield className="h-3 w-3 text-amber-600" aria-hidden="true" />
+              <span>Sin copiar/pegar · Toca 🙂 para emojis o estado</span>
+            </span>
+            <span className="font-mono tabular-nums">{activeMessageValue.length}/1000</span>
           </div>
 
           {(composerGuardMsg || errorNotice) && (

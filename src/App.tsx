@@ -389,6 +389,9 @@ export default function App() {
   const pendingSyncRef = useRef<PendingSyncItem[]>(pendingSyncQueue);
   pendingSyncRef.current = pendingSyncQueue;
   const flushInFlightRef = useRef(false);
+  const needsReconnectSyncRef = useRef(
+    typeof navigator !== 'undefined' && navigator.onLine === false
+  );
 
   const [justUpdatedVer, setJustUpdatedVer] = useState<string | null>(() =>
     consumeJustUpdatedBanner()
@@ -584,6 +587,10 @@ export default function App() {
 
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      needsReconnectSyncRef.current = true;
+      return;
+    }
     setSyncing(true);
     try {
       if (user.rol === 'estudiante' && !returnableProfSession) {
@@ -809,7 +816,8 @@ export default function App() {
         }
       }
     } catch {
-      // Keep cached data silently when offline
+      // Keep cached data silently when offline and retry upon reconnect
+      needsReconnectSyncRef.current = true;
     } finally {
       setSyncing(false);
     }
@@ -860,11 +868,39 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    const handleOnline = () => {
-      void syncFromSheets();
+    const handleOffline = () => {
+      needsReconnectSyncRef.current = true;
     };
-    window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    const triggerReconnectSync = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      needsReconnectSyncRef.current = false;
+      void syncFromSheets();
+      void checkUpdateSilently().then((res) => {
+        if (res.hasUpdate) {
+          setNewVersionAvailable(res.remoteVersion || 'nueva');
+        }
+      });
+    };
+    const handleForegroundReturn = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        needsReconnectSyncRef.current = true;
+        return;
+      }
+      if (needsReconnectSyncRef.current || pendingSyncRef.current.length > 0) {
+        triggerReconnectSync();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', triggerReconnectSync);
+    document.addEventListener('visibilitychange', handleForegroundReturn);
+    window.addEventListener('focus', handleForegroundReturn);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', triggerReconnectSync);
+      document.removeEventListener('visibilitychange', handleForegroundReturn);
+      window.removeEventListener('focus', handleForegroundReturn);
+    };
   }, [user, syncFromSheets]);
 
   useEffect(() => {
