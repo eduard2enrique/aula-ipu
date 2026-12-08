@@ -16,6 +16,12 @@ import {
   DEFAULT_TASK_INSTRUCTIONS,
   evaluateTaskAutoScore,
 } from '../lib/taskScoring.ts';
+import {
+  buildProjectFingerprint,
+  compareProjectFingerprints,
+  parseProjectFingerprint,
+  serializeProjectFingerprint,
+} from './projectAntiDuplicate.ts';
 import type {
   ForumPostEstado,
   ForumReactionKey,
@@ -291,6 +297,8 @@ async function ensureSchemaTablesExist(): Promise<void> {
       retroalimentacion TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMP DEFAULT NOW()
     );
+    ALTER TABLE final_projects ADD COLUMN IF NOT EXISTS archivo_sha256 TEXT NOT NULL DEFAULT '';
+    ALTER TABLE final_projects ADD COLUMN IF NOT EXISTS fingerprint_json TEXT NOT NULL DEFAULT '';
   `);
 }
 
@@ -1788,7 +1796,7 @@ export async function clearAllRecordsData(): Promise<{
 function validateBase64ProjectBytes(
   fileName: string,
   base64: string
-): { ok: true; mimeType: string } | { ok: false; error: string } {
+): { ok: true; mimeType: string; buf: Buffer } | { ok: false; error: string } {
   const lower = fileName.trim().toLowerCase();
   const isPdf = lower.endsWith('.pdf');
   const isOpenXml = lower.endsWith('.docx') || lower.endsWith('.pptx');
@@ -1837,7 +1845,7 @@ function validateBase64ProjectBytes(
     ? 'application/msword'
     : 'application/vnd.ms-powerpoint';
 
-  return { ok: true, mimeType };
+  return { ok: true, mimeType, buf };
 }
 
 export async function uploadFinalProjectRecord(params: {
@@ -1889,6 +1897,9 @@ export async function uploadFinalProjectRecord(params: {
         id: finalProjects.id,
         grupo: finalProjects.grupo,
         equipo: finalProjects.equipo,
+        archivoNombre: finalProjects.archivoNombre,
+        archivoSha256: finalProjects.archivoSha256,
+        fingerprintJson: finalProjects.fingerprintJson,
       })
       .from(finalProjects);
 
@@ -1918,6 +1929,71 @@ export async function uploadFinalProjectRecord(params: {
       return { ok: false, error: validatedFile.error };
     }
 
+    const incomingFingerprint = buildProjectFingerprint(validatedFile.buf, params.archivoNombre);
+
+    if (!params.isProfessor) {
+      const targetGrupoNorm = compactNorm(params.grupo);
+      const targetEquipoNorm = compactNorm(params.equipo);
+
+      for (const row of existing) {
+        if (
+          compactNorm(row.grupo) === targetGrupoNorm &&
+          compactNorm(row.equipo) === targetEquipoNorm
+        ) {
+          continue;
+        }
+
+        if (row.archivoSha256 && row.archivoSha256 === incomingFingerprint.fileSha256) {
+          return {
+            ok: false,
+            duplicateBlocked: true,
+            error:
+              'Archivo duplicado detectado: este mismo documento ya fue entregado previamente por otro equipo del aula. Cada equipo debe presentar su propio proyecto original.',
+          };
+        }
+
+        let otherFp = parseProjectFingerprint(row.fingerprintJson);
+        if (!otherFp) {
+          const fullRow = await db
+            .select({
+              archivoBase64: finalProjects.archivoBase64,
+              archivoNombre: finalProjects.archivoNombre,
+            })
+            .from(finalProjects)
+            .where(eq(finalProjects.id, row.id))
+            .limit(1);
+          const rawB64 = fullRow[0]?.archivoBase64;
+          if (rawB64) {
+            const otherBuf = Buffer.from(rawB64, 'base64');
+            otherFp = buildProjectFingerprint(
+              otherBuf,
+              fullRow[0]?.archivoNombre || row.archivoNombre
+            );
+            await db
+              .update(finalProjects)
+              .set({
+                archivoSha256: otherFp.fileSha256,
+                fingerprintJson: serializeProjectFingerprint(otherFp),
+              })
+              .where(eq(finalProjects.id, row.id));
+          }
+        }
+
+        if (otherFp) {
+          const dupCheck = compareProjectFingerprints(incomingFingerprint, otherFp);
+          if (dupCheck.isDuplicate) {
+            return {
+              ok: false,
+              duplicateBlocked: true,
+              error:
+                dupCheck.reason ||
+                'Proyecto duplicado detectado: coincide con una entrega previa de otro equipo del curso.',
+            };
+          }
+        }
+      }
+    }
+
     const cleanBase64 = params.archivoBase64.replace(/^data:[^;]+;base64,/, '').trim();
     const fecha = formatEsTimestamp();
 
@@ -1934,6 +2010,8 @@ export async function uploadFinalProjectRecord(params: {
         archivoTipo: params.archivoTipo || validatedFile.mimeType,
         archivoTamano: params.archivoTamano.trim(),
         archivoBase64: cleanBase64,
+        archivoSha256: incomingFingerprint.fileSha256,
+        fingerprintJson: serializeProjectFingerprint(incomingFingerprint),
         evidenciaMoodle: params.evidenciaMoodle || '{}',
         fecha,
         estado: 'Enviado para calificar',

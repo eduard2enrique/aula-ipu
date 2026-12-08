@@ -1040,7 +1040,7 @@ async function startServer(): Promise<void> {
       });
 
       if (!result.ok) {
-        res.status(400).json(result);
+        res.status('duplicateBlocked' in result && result.duplicateBlocked ? 409 : 400).json(result);
         return;
       }
       res.status(201).json(result);

@@ -117,6 +117,8 @@ export const finalProjects = pgTable('final_projects', {
   archivoTipo: text('archivo_tipo').notNull(),
   archivoTamano: text('archivo_tamano').notNull(),
   archivoBase64: text('archivo_base64').notNull(),
+  archivoSha256: text('archivo_sha256').notNull().default(''),
+  fingerprintJson: text('fingerprint_json').notNull().default(''),
   evidenciaMoodle: text('evidencia_moodle').notNull().default('{}'),
   fecha: text('fecha').notNull(),
   estado: text('estado').notNull().default('Enviado para calificar'),

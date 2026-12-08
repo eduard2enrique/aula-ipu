@@ -1196,7 +1196,7 @@ export async function uploadFinalProjectToDrive(
       onProgress?.(currentPct, 'Subiendo archivo al servidor del aula...');
     } else if (currentPct < 90) {
       currentPct = Math.min(90, currentPct + 7);
-      onProgress?.(currentPct, 'Guardando en el buzón privado del profesor...');
+      onProgress?.(currentPct, 'Verificando originalidad y guardando en el buzón...');
     }
   }, 450);
 

@@ -1346,9 +1346,14 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-slate-500">
-                      Recomendado: PDF o Word con máximo 4–5 páginas para lectura rápida del profesor.
-                    </p>
+                    <div className="space-y-1 text-[11px] text-slate-500">
+                      <p>
+                        Recomendado: PDF o Word con máximo 4–5 páginas para lectura rápida del profesor.
+                      </p>
+                      <p className="font-medium text-slate-600">
+                        Control anti-duplicados activo: el servidor verifica automáticamente en todos los grupos que tu archivo y contenido sean originales.
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
