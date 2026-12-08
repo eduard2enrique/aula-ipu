@@ -140,6 +140,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       (previousAttempt.attemptNumber ?? 1) >= 2 ||
       prevEffective >= questions.length);
 
+  const lastSyncedAttemptKeyRef = useRef<string>('');
+  const lastLessonIdRef = useRef<string>(lessonId);
+
   // En intento 2, recorre únicamente las preguntas falladas o sin tiempo en intento 1
   const runQuestions = useMemo(() => {
     if (isRetryMode && firstAttemptWrongIds.length > 0) {
@@ -149,7 +152,25 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   }, [shuffledQuestions, isRetryMode, firstAttemptWrongIds]);
 
   useEffect(() => {
-    const firstLimit = getQuestionTimeLimit(runQuestions[0]);
+    const lessonChanged = lastLessonIdRef.current !== lessonId;
+    lastLessonIdRef.current = lessonId;
+
+    const attemptKey = previousAttempt
+      ? `${lessonId}::${previousAttempt.attemptNumber ?? 1}::${Boolean(previousAttempt.locked)}::${previousAttempt.score}::${previousAttempt.effectiveScore ?? ''}::${previousAttempt.teacherScore ?? ''}`
+      : `${lessonId}::none`;
+
+    // No interrumpir un reintento activo cuando no cambió de lección ni llegó un intento 2 nuevo
+    if (!lessonChanged && retryModeRef.current && attemptKey === lastSyncedAttemptKeyRef.current) {
+      return;
+    }
+
+    if (!lessonChanged && attemptKey === lastSyncedAttemptKeyRef.current) {
+      return;
+    }
+
+    lastSyncedAttemptKeyRef.current = attemptKey;
+    const firstLimit = getQuestionTimeLimit(shuffledQuestions[0]);
+
     if (previousAttempt) {
       setQuizStarted(true);
       setSelected(previousAttempt.answers || {});
@@ -177,7 +198,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       setTimeoutNotice(null);
       autoSubmittedRef.current = false;
     }
-  }, [previousAttempt, lessonId, questions.length, runQuestions]);
+  }, [previousAttempt, lessonId, questions.length, shuffledQuestions]);
 
   const finalizeAttempt = useCallback(
     (answersSnapshot: Record<string, number>, timedOutSnapshot: Record<string, boolean>) => {
@@ -717,7 +738,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
                   ) : (
                     <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
                       {wasTimedOut || userAnswer === undefined
-                        ? 'Tiempo de 60s agotado antes de confirmar esta pregunta (-1 pt).'
+                        ? `Tiempo de ${getQuestionTimeLimit(q)}s agotado antes de confirmar esta pregunta (-1 pt).`
                         : 'Respuesta incorrecta en el 1.er intento (-1 pt).'}{' '}
                       Usa tu reintento para recuperar 0.5 pts.
                     </p>

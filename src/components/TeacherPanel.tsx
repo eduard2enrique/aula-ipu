@@ -41,10 +41,12 @@ import {
 } from 'lucide-react';
 import {
   calculatePregunta4Base20,
+  evaluateForumTeamScore,
   evaluateTaskAutoScore,
   extractMemberSet,
   FINAL_PROJECT_CLAVE_BASE,
   FINAL_PROJECT_DOC_PARAMS_BASE100,
+  FORUM_LMS_CRITERIA,
   PROJECT_CLAVE_CHECK_ITEMS,
   PROJECT_REFERENCE_PATTERN,
   STUDENT_GROUPS,
@@ -124,7 +126,27 @@ interface TeacherPanelProps {
     lessonId: string,
     question: QuizQuestion
   ) => void;
-  onGradeSubmission: (submissionId: string, puntos: number, retroalimentacion: string) => void;
+  onGradeSubmission: (
+    submissionId: string,
+    puntos: number,
+    retroalimentacion: string,
+    questionScores?: Record<string, number>
+  ) => void;
+  onGradeForumTeam?: (payload: {
+    grupo: string;
+    equipo: string;
+    puntos: number;
+    retroalimentacion: string;
+    criterios: {
+      participacion: number;
+      argumentacion: number;
+      interaccion: number;
+      ejemplos: number;
+    };
+    postsCount: number;
+    id?: string;
+    fecha?: string;
+  }) => void;
   onModerateQuizAttempt: (
     lessonId: string,
     teacherScore: number,
@@ -194,6 +216,9 @@ interface TeamScoreEntryLike {
   tasksCount: number;
   tareasAvg: number | null;
   forumTotal: number;
+  foroPts4: number;
+  foroCalificadoPorDocente?: boolean;
+  foroRetroalimentacion?: string;
   penalizacionPts: number;
 }
 
@@ -297,6 +322,9 @@ function computeProjectMetrics(
         ),
         promedioTareas: liveTeamEntry.tareasAvg ?? proj.evidencia_moodle.promedioTareas,
         mensajesForo: Math.max(proj.evidencia_moodle.mensajesForo, liveTeamEntry.forumTotal),
+        foroPuntosBase4: liveTeamEntry.foroPts4,
+        foroCalificadoPorDocente: liveTeamEntry.foroCalificadoPorDocente,
+        foroRetroalimentacion: liveTeamEntry.foroRetroalimentacion,
         penalizacionReiniciosPts: liveTeamEntry.penalizacionPts,
       }
     : proj.evidencia_moodle;
@@ -396,6 +424,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   onAddAssignment,
   onAddQuizQuestion,
   onGradeSubmission,
+  onGradeForumTeam,
   onModerateQuizAttempt,
   onResetTeamProgress,
   onClearAllRecords,
@@ -450,8 +479,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [quizExplanation, setQuizExplanation] = useState('');
   const [savingQuiz, setSavingQuiz] = useState(false);
 
-  // Grading state (LMS tap-to-evaluate for Tasks & Quizzes)
-  const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes'>('tareas');
+  // Grading state (LMS tap-to-evaluate for Tasks, Quizzes & Forum)
+  const [entregasSubTab, setEntregasSubTab] = useState<'tareas' | 'quizzes' | 'foro'>('tareas');
   const [entregasGroupFilter, setEntregasGroupFilter] = useState<string>('todos');
   const [teamSearchQuery, setTeamSearchQuery] = useState<string>('');
   const [expandedTeamKeys, setExpandedTeamKeys] = useState<Record<string, boolean>>({});
@@ -464,8 +493,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [testPreviewGrupo, setTestPreviewGrupo] = useState<string>(STUDENT_GROUPS[0]);
   const [testPreviewEquipo, setTestPreviewEquipo] = useState<string>('Equipo 1');
   const [showTaskPatternsMap, setShowTaskPatternsMap] = useState<Record<string, boolean>>({});
-  const [gradeFilter, setGradeFilter] = useState<'pendientes' | 'calificadas' | 'todas'>(
-    'pendientes'
+  const [gradeFilter, setGradeFilter] = useState<'todas' | 'autoevaluadas' | 'recalificadas'>(
+    'todas'
   );
   const [gradeInputs, setGradeInputs] = useState<
     Record<string, { puntos: string; retro: string; criteria?: Record<string, number> }>
@@ -480,6 +509,17 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       }
     >
   >({});
+  const [forumGradeEdits, setForumGradeEdits] = useState<
+    Record<
+      string,
+      {
+        puntos: string;
+        retro: string;
+        criteria?: Record<string, number>;
+      }
+    >
+  >({});
+  const [savingForumTeamKey, setSavingForumTeamKey] = useState<string | null>(null);
 
   // Final projects rubric grading (Base 100 -> Base 40 + 60 oral discussion) & upload control state
   const [projectGroupFilter, setProjectGroupFilter] = useState<string>('todos');
@@ -617,9 +657,30 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   }, [courses]);
 
   const taskSubmissions = useMemo(
-    () => submissions.filter((s) => !String(s.tarea_id).startsWith('quiz-')),
+    () =>
+      submissions.filter(
+        (s) =>
+          !String(s.tarea_id).startsWith('quiz-') &&
+          String(s.tarea_id) !== 'foro-evaluacion'
+      ),
     [submissions]
   );
+
+  const forumGradeMap = useMemo(() => {
+    const map = new Map<string, Submission>();
+    const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+    submissions.forEach((s) => {
+      if (String(s.tarea_id) !== 'foro-evaluacion') return;
+      const gMatch = s.estudiante_nombre.match(/12mo\s*[1-4]/i);
+      const tMatch = s.estudiante_nombre.match(/Equipo\s*[1-8]/i);
+      if (!gMatch || !tMatch) return;
+      const key = `${compact(gMatch[0])}::${compact(tMatch[0])}`;
+      if (!map.has(key)) {
+        map.set(key, s);
+      }
+    });
+    return map;
+  }, [submissions]);
 
   const remoteQuizSubmissions = useMemo(() => {
     const raw = submissions.filter((s) => String(s.tarea_id).startsWith('quiz-'));
@@ -757,6 +818,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       tasksMap: Map<string, Submission>;
       quizzesMap: Map<string, (typeof remoteQuizSubmissions)[number]>;
       forumCount: number;
+      teamForumPosts: ForumPost[];
       project?: FinalProjectSubmission;
       registryIds: Set<string>;
       submissionIds: Set<string>;
@@ -777,6 +839,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           tasksMap: new Map(),
           quizzesMap: new Map(),
           forumCount: 0,
+          teamForumPosts: [],
           registryIds: new Set(),
           submissionIds: new Set(),
           forumIds: new Set(),
@@ -874,6 +937,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       if (fp.id) entry.forumIds.add(String(fp.id));
       trackActivityDate(entry, fp.fecha);
       entry.forumCount += 1;
+      entry.teamForumPosts.push(fp);
     });
 
     finalProjects.forEach((fp) => {
@@ -945,7 +1009,26 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   10
               ) / 10
             : 0;
-        const foroPts4 = Math.min(4, totalForumMsgs * 2);
+        const compactKey = `${entry.grupo.replace(/\s+/g, '').toLowerCase()}::${entry.equipo
+          .replace(/\s+/g, '')
+          .toLowerCase()}`;
+        const forumOverride = forumGradeMap.get(compactKey);
+        const forumEval = evaluateForumTeamScore(
+          entry.teamForumPosts,
+          forumOverride && forumOverride.puntos !== undefined
+            ? {
+                puntos100: Number(forumOverride.puntos),
+                retroalimentacion: forumOverride.retroalimentacion,
+              }
+            : undefined
+        );
+        const foroPts4 = forumOverride
+          ? forumEval.puntosBase4
+          : entry.teamForumPosts.length > 0
+          ? forumEval.puntosBase4
+          : Math.min(4, totalForumMsgs * 2);
+        const foroCalificadoPorDocente = Boolean(forumOverride);
+        const foroRetroalimentacion = forumOverride?.retroalimentacion || '';
 
         const livePreg4 = calculatePregunta4Base20({
           clasesCompletadas: entry.project?.evidencia_moodle.clasesCompletadas ?? quizzesArr.length,
@@ -954,6 +1037,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           promedioCuestionarios: effQuizzesAvg,
           laboratorioPhishing: entry.project?.evidencia_moodle.laboratorioPhishing ?? false,
           mensajesForo: totalForumMsgs,
+          foroPuntosBase4: foroPts4,
+          foroCalificadoPorDocente,
+          foroRetroalimentacion,
           tareasEntregadas: tasksCount,
           promedioTareas: effTareasAvg,
           penalizacionReiniciosPts: entry.penalizacionPts,
@@ -980,6 +1066,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           projectIds: Array.from(entry.projectIds),
           memberCount,
           forumTotal: totalForumMsgs,
+          forumEval,
+          forumOverride,
           tasksCount,
           tareasAvg,
           quizzesCount,
@@ -987,6 +1075,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           quizzesPts8,
           tareasPts8,
           foroPts4,
+          foroCalificadoPorDocente,
+          foroRetroalimentacion,
           preg4Base20: livePreg4,
         };
       })
@@ -1020,6 +1110,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     taskSubmissions,
     remoteQuizSubmissions,
     forumPosts,
+    forumGradeMap,
     finalProjects,
     entregasGroupFilter,
     localPenaltyVersion,
@@ -1071,6 +1162,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   };
 
   const gradingStats = useMemo(() => {
+    const autoEvaluatedCount = taskSubmissions.filter((s) => s.autoEvaluada === true).length;
+    const teacherRegradedCount = taskSubmissions.filter(
+      (s) => s.estado === 'Calificado' && s.autoEvaluada !== true
+    ).length;
     const pending = taskSubmissions.filter((s) => s.estado !== 'Calificado').length;
     const graded = taskSubmissions.filter((s) => s.estado === 'Calificado');
     const avg = graded.length
@@ -1095,6 +1190,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     const quizVals = remoteVals.length > 0 ? remoteVals : localVals;
     const quizzesAvg = quizVals.length
       ? Math.round(quizVals.reduce((a, b) => a + b, 0) / quizVals.length)
+      : null;
+    const teamsWithForum = teamScoreboard.filter((t) => t.forumTotal > 0 || t.foroCalificadoPorDocente);
+    const forumAvg4 = teamsWithForum.length
+      ? Math.round(
+          (teamsWithForum.reduce((acc, t) => acc + t.foroPts4, 0) / teamsWithForum.length) * 10
+        ) / 10
       : null;
     const pregunta4Auto =
       teamScoreboard.length > 0
@@ -1123,11 +1224,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     return {
       total: taskSubmissions.length,
       pending,
+      autoEvaluatedCount,
+      teacherRegradedCount,
       gradedCount: graded.length,
       avg,
       quizzesCount: quizVals.length,
       quizzesAvg,
       forumCount: forumPosts.length,
+      forumAvg4,
       pregunta4Auto,
     };
   }, [taskSubmissions, remoteQuizSubmissions, quizAttempts, forumPosts, teamScoreboard]);
@@ -1142,11 +1246,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
               .toLowerCase()
               .includes(entregasGroupFilter.replace(/\s+/g, '').toLowerCase())
           );
-    if (gradeFilter === 'pendientes') {
-      return byGroup.filter((s) => s.estado !== 'Calificado');
+    if (gradeFilter === 'autoevaluadas') {
+      return byGroup.filter((s) => s.autoEvaluada === true || s.estado !== 'Calificado');
     }
-    if (gradeFilter === 'calificadas') {
-      return byGroup.filter((s) => s.estado === 'Calificado');
+    if (gradeFilter === 'recalificadas') {
+      return byGroup.filter((s) => s.estado === 'Calificado' && s.autoEvaluada !== true);
     }
     return byGroup;
   }, [taskSubmissions, gradeFilter, entregasGroupFilter]);
@@ -1684,7 +1788,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Calificar Entregas ({gradingStats.pending > 0 ? `${gradingStats.pending} pend.` : taskSubmissions.length})
+              Calificar Entregas ({taskSubmissions.length + remoteQuizSubmissions.length})
             </button>
             <button
               type="button"
@@ -1738,7 +1842,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
             {taskSubmissions.length} / {gradingStats.quizzesCount}
           </p>
           <p className="text-[11px] text-slate-500">
-            {gradingStats.pending} por revisar · Prom. {gradingStats.avg ?? '—'}
+            {gradingStats.autoEvaluatedCount} auto · {gradingStats.teacherRegradedCount} recalif. · Prom. {gradingStats.avg ?? '—'}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3.5">
@@ -2346,7 +2450,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                           </span>
                                         </div>
                                         <div className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
-                                          <span className="block text-[10px] font-sans text-slate-500">Foro</span>
+                                          <span className="block text-[10px] font-sans text-slate-500">Foro {team.foroCalificadoPorDocente ? '(Docente)' : '(Parám.)'}</span>
                                           <strong className="text-slate-900">{team.foroPts4}/4</strong>
                                           <span className="block text-[10px] text-slate-500">
                                             {team.forumTotal} aporte(s)
@@ -2944,7 +3048,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       {/* TAB 2: CALIFICAR TAREAS Y QUIZZES (PATRONES DE REFERENCIA + EDICIÓN DOCENTE) */}
       {section === 'entregas' && (
         <div className="space-y-5">
-          {/* Sub-tabs: Tareas vs Quizzes */}
+          {/* Sub-tabs: Tareas vs Quizzes vs Foro */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap rounded-xl border border-[#DEE2E6] bg-white p-1">
               <button
@@ -2967,7 +3071,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     : 'text-[#1D2125] hover:bg-slate-100'
                 }`}
               >
-                Quizzes evaluados ({remoteQuizSubmissions.length + Object.keys(quizAttempts).length})
+                Quizzes evaluados ({remoteQuizSubmissions.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntregasSubTab('foro')}
+                className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  entregasSubTab === 'foro'
+                    ? 'bg-[#075E54] text-white'
+                    : 'text-[#1D2125] hover:bg-slate-100'
+                }`}
+              >
+                Foro por parámetros ({teamScoreboard.length})
               </button>
             </div>
 
@@ -2989,7 +3104,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 disabled={refreshingNotes}
                 onClick={() =>
                   void handleRefreshNotes(
-                    'Notas de equipos, tareas y quizzes actualizadas desde el servidor.'
+                    'Notas de equipos, tareas, quizzes y foro actualizadas desde el servidor.'
                   )
                 }
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-50 disabled:opacity-60 shrink-0 whitespace-nowrap"
@@ -3007,10 +3122,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-bold text-[#0F6CBF]">
-                Evaluación comparativa automática + reevaluación docente (Pregunta 4)
+                Evaluación automática por parámetros + recalificación docente (Pregunta 4)
               </p>
               <p className="mt-0.5 text-xs text-[#1D2125]">
-                Las tareas se comparan automáticamente con múltiples respuestas patrón del sistema (copia/pega bloqueado), pero puedes inspeccionar los patrones y recalificar cualquier nota cuando quieras.
+                Quizzes, tareas y participación en el foro se calculan automáticamente según sus parámetros del sistema, y puedes ajustar o recalificar cualquier equipo cuando lo consideres necesario.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 shrink-0 font-mono text-xs tabular-nums">
@@ -3021,7 +3136,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 Tareas: <strong>{gradingStats.avg !== null ? `${gradingStats.avg}/100` : '—'}</strong>
               </span>
               <span className="rounded-md border border-blue-200 bg-white px-2.5 py-1 text-slate-700">
-                Foro: <strong>{gradingStats.forumCount}</strong>
+                Foro:{' '}
+                <strong>
+                  {gradingStats.forumAvg4 !== null
+                    ? `${gradingStats.forumAvg4}/4`
+                    : `${gradingStats.forumCount} ap.`}
+                </strong>
               </span>
               <span className="rounded-md bg-[#0F6CBF] px-2.5 py-1 font-bold text-white tabular-nums">
                 Preg. 4 prom.:{' '}
@@ -3043,15 +3163,15 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                  <p className="text-xs text-slate-500">Por calificar</p>
+                  <p className="text-xs text-slate-500">Auto-evaluadas</p>
                   <p className="mt-1 font-mono text-xl font-bold text-[#F98012] tabular-nums">
-                    {gradingStats.pending}
+                    {gradingStats.autoEvaluatedCount}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                  <p className="text-xs text-slate-500">Calificadas</p>
+                  <p className="text-xs text-slate-500">Recalificadas por docente</p>
                   <p className="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums">
-                    {gradingStats.gradedCount}
+                    {gradingStats.teacherRegradedCount}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-3.5">
@@ -3062,12 +3182,18 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 </div>
               </div>
 
-              <div className="inline-flex rounded-lg bg-slate-100 p-1">
+              <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1">
                 {(
                   [
-                    { id: 'pendientes', label: `Pendientes (${gradingStats.pending})` },
-                    { id: 'calificadas', label: `Calificadas (${gradingStats.gradedCount})` },
                     { id: 'todas', label: `Todas (${gradingStats.total})` },
+                    {
+                      id: 'autoevaluadas',
+                      label: `Auto-evaluadas (${gradingStats.autoEvaluatedCount + gradingStats.pending})`,
+                    },
+                    {
+                      id: 'recalificadas',
+                      label: `Recalificadas (${gradingStats.teacherRegradedCount})`,
+                    },
                   ] as const
                 ).map((f) => (
                   <button
@@ -3091,16 +3217,24 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 </div>
               ) : (
                 visibleSubmissions.map((sub) => {
-                  const current = gradeInputs[sub.id] || {
-                    puntos: sub.puntos !== undefined ? String(sub.puntos) : '90',
-                    retro: sub.retroalimentacion || '',
-                    criteria: undefined,
-                  };
                   const tareaLabel =
                     taskLookup.get(String(sub.tarea_id)) || `Tarea (${sub.tarea_id})`;
                   const taskObj = courses
                     .flatMap((c) => c.tareas)
                     .find((t) => String(t.id) === String(sub.tarea_id));
+                  const defaultAutoEval = evaluateTaskAutoScore(
+                    sub.tarea_id,
+                    sub.texto,
+                    taskObj?.instrucciones
+                  );
+                  const current = gradeInputs[sub.id] || {
+                    puntos:
+                      sub.puntos !== undefined
+                        ? String(sub.puntos)
+                        : String(defaultAutoEval.puntos),
+                    retro: sub.retroalimentacion || defaultAutoEval.retroalimentacion,
+                    criteria: defaultAutoEval.criterios,
+                  };
                   const refPatterns = TASK_REFERENCE_PATTERNS[String(sub.tarea_id)] || [];
                   const showPatterns = Boolean(showTaskPatternsMap[sub.id]);
 
@@ -3127,7 +3261,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       base[c.id] =
                         current.criteria?.[c.id] !== undefined
                           ? current.criteria[c.id]
-                          : c.maxPuntos;
+                          : defaultAutoEval.criterios[c.id] ?? c.maxPuntos;
                     });
                     const updated = { ...base, [critId]: pts };
                     const sum = Object.values(updated).reduce((a, b) => a + b, 0);
@@ -3154,9 +3288,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                               aria-hidden="true"
                             />
                             <span>{sub.estudiante_nombre}</span>
-                            {sub.autoEvaluada && (
+                            {sub.autoEvaluada ? (
+                              <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Auto-evaluada por parámetros
+                              </span>
+                            ) : (
                               <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                Auto-comparada
+                                Recalificada por docente
                               </span>
                             )}
                           </div>
@@ -3225,10 +3363,10 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-xs font-bold text-[#0F6CBF]">
-                              1. Evaluación comparativa y por toques (base 100 · editable por el profesor)
+                              1. Desglose automático por parámetros y edición docente (base 100)
                             </p>
                             <p className="text-[11px] text-slate-600">
-                              Toca el nivel alcanzado o compara automáticamente contra los patrones del sistema.
+                              El sistema evalúa los 4 criterios automáticamente ({defaultAutoEval.puntos}/100); toca cualquier nivel si deseas recalificar.
                             </p>
                           </div>
                           <button
@@ -3237,7 +3375,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#0F6CBF] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F6CBF] hover:bg-blue-50"
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Comparar con patrón del sistema</span>
+                            <span>Restaurar auto-evaluación ({defaultAutoEval.puntos}/100)</span>
                           </button>
                         </div>
 
@@ -3414,7 +3552,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
           {entregasSubTab === 'quizzes' && (
             <div className="space-y-4">
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs leading-relaxed text-[#1D2125]">
-                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios por Equipo:</strong> Aquí aparecen todos los cuestionarios resueltos por cada equipo desde sus teléfonos (y los de prueba local). Puedes moderar respuesta por respuesta o ajustar la nota y guardarla en el servidor.
+                <strong className="text-[#0F6CBF]">Moderación LMS de Cuestionarios por Equipo:</strong> Aquí aparecen todos los cuestionarios resueltos por cada equipo desde sus teléfonos (y los de prueba local). Puedes moderar pregunta por pregunta o ajustar la nota y guardarla de forma permanente en el servidor.
               </div>
 
               {(() => {
@@ -3426,6 +3564,32 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       .toLowerCase()
                       .includes(entregasGroupFilter.replace(/\s+/g, '').toLowerCase())
                 );
+                const myLabelLower = `${user.grupo || ''} ${user.equipo || ''}`
+                  .replace(/\s+/g, '')
+                  .toLowerCase();
+                const localUniqueEntries = Object.entries(quizAttempts)
+                  .filter(([lessonId]) => {
+                    if (
+                      entregasGroupFilter !== 'todos' &&
+                      !(user.grupo || '')
+                        .replace(/\s+/g, '')
+                        .toLowerCase()
+                        .includes(entregasGroupFilter.replace(/\s+/g, '').toLowerCase())
+                    ) {
+                      return false;
+                    }
+                    return !filteredRemoteQuizzes.some(
+                      (rq) =>
+                        rq.lessonId === lessonId &&
+                        rq.studentLabel.replace(/\s+/g, '').toLowerCase() === myLabelLower
+                    );
+                  })
+                  .map(([lessonId, attempt]) => ({
+                    editKey: `local::${lessonId}`,
+                    lessonId,
+                    attempt,
+                  }));
+
                 const combinedQuizEntries: Array<{
                   editKey: string;
                   lessonId: string;
@@ -3442,11 +3606,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     submissionId: rq.submissionId,
                     responsable: rq.responsable,
                   })),
-                  ...Object.entries(quizAttempts).map(([lessonId, attempt]) => ({
-                    editKey: `local::${lessonId}`,
-                    lessonId,
-                    attempt,
-                  })),
+                  ...localUniqueEntries,
                 ];
 
                 if (combinedQuizEntries.length === 0) {
@@ -3671,7 +3831,12 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                 Math.min(100, Math.round(Number(currentTotalStr) || 0))
                               );
                               if (submissionId) {
-                                onGradeSubmission(submissionId, finalScore, currentFeedback);
+                                onGradeSubmission(
+                                  submissionId,
+                                  finalScore,
+                                  currentFeedback,
+                                  currentScores
+                                );
                                 const sync = await tryExtendedAction({
                                   accion: 'calificarEntrega',
                                   rol: user.rol,
@@ -3679,10 +3844,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                   entregaId: submissionId,
                                   puntos: finalScore,
                                   retroalimentacion: currentFeedback,
+                                  questionScores: currentScores,
                                 });
                                 setStatusMsg(
                                   sync.synced
-                                    ? `Nota del cuestionario (${finalScore}/100) guardada en el servidor para ${studentLabel}.`
+                                    ? `Nota del cuestionario (${finalScore}/100) y desglose por pregunta guardados en el servidor para ${studentLabel}.`
                                     : `Nota del cuestionario (${finalScore}/100) guardada localmente.`
                                 );
                               } else {
@@ -3707,6 +3873,335 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   }
                 );
               })()}
+            </div>
+          )}
+
+          {entregasSubTab === 'foro' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs leading-relaxed text-[#1D2125]">
+                <strong className="text-[#075E54]">Evaluación del Foro por Parámetros (máx. 4 pts de la Pregunta 4):</strong> Cada equipo recibe una valoración automática según su constancia, argumentación técnica, interacción en hilos/estados y ejemplos reales. Puedes revisar sus mensajes del chat y recalificar manualmente cualquier parámetro o nota final.
+              </div>
+
+              {teamScoreboard.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+                  Aún no hay equipos registrados o con participaciones en este filtro.
+                </div>
+              ) : (
+                [...teamScoreboard]
+                  .sort((a, b) => b.teamForumPosts.length - a.teamForumPosts.length)
+                  .map((team) => {
+                    const autoForumEval = evaluateForumTeamScore(team.teamForumPosts);
+                    const savedOverride = team.forumOverride;
+                    const parsedOverrideCriterios = (() => {
+                      if (!savedOverride?.texto?.startsWith('FORO_GRADE_V1:')) return undefined;
+                      try {
+                        const parsed = JSON.parse(savedOverride.texto.slice('FORO_GRADE_V1:'.length));
+                        return parsed?.criterios as Record<string, number> | undefined;
+                      } catch {
+                        return undefined;
+                      }
+                    })();
+                    const savedEdit = forumGradeEdits[team.key];
+                    const currentCriteria: Record<string, number> =
+                      savedEdit?.criteria ||
+                      parsedOverrideCriterios || {
+                        participacion: autoForumEval.criterios.participacion,
+                        argumentacion: autoForumEval.criterios.argumentacion,
+                        interaccion: autoForumEval.criterios.interaccion,
+                        ejemplos: autoForumEval.criterios.ejemplos,
+                      };
+                    const currentPuntosStr =
+                      savedEdit?.puntos ??
+                      String(
+                        savedOverride?.puntos !== undefined
+                          ? savedOverride.puntos
+                          : autoForumEval.puntos100
+                      );
+                    const currentPuntosNum = Math.max(
+                      0,
+                      Math.min(100, Math.round(Number(currentPuntosStr) || 0))
+                    );
+                    const currentPtsBase4 = Math.round(((currentPuntosNum / 100) * 4) * 10) / 10;
+                    const currentRetro =
+                      savedEdit?.retro ??
+                      (savedOverride?.retroalimentacion || autoForumEval.resumen);
+                    const isSavingThis = savingForumTeamKey === team.key;
+
+                    const tapForumCriterion = (critId: string, val: number) => {
+                      const nextCriteria = { ...currentCriteria, [critId]: val };
+                      const nextTotal = Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Object.values(nextCriteria).reduce((acc, n) => acc + Number(n || 0), 0)
+                        )
+                      );
+                      setForumGradeEdits((prev) => ({
+                        ...prev,
+                        [team.key]: {
+                          criteria: nextCriteria,
+                          puntos: String(nextTotal),
+                          retro: currentRetro,
+                        },
+                      }));
+                    };
+
+                    return (
+                      <div
+                        key={team.key}
+                        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-[#075E54] px-2 py-0.5 text-[11px] font-bold text-white">
+                                {team.grupo} · {team.equipo}
+                              </span>
+                              {team.responsable && (
+                                <span className="text-xs font-medium text-slate-600">
+                                  Jefe: {team.responsable}
+                                </span>
+                              )}
+                              {team.foroCalificadoPorDocente ? (
+                                <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                  Recalificado por docente
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  Auto-evaluado por parámetros
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {team.teamForumPosts.length} mensaje(s) registrados en hilos del foro · Auto-evaluación sistema:{' '}
+                              <strong>
+                                {autoForumEval.puntosBase4}/4 pts ({autoForumEval.puntos100}%)
+                              </strong>
+                            </p>
+                          </div>
+                          <div className="text-right font-mono tabular-nums">
+                            <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-[#075E54]">
+                              {team.foroPts4}/4 pts ({Math.round((team.foroPts4 / 4) * 100)}%)
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Recent team forum messages */}
+                        {team.teamForumPosts.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-500">
+                            Este equipo aún no ha enviado mensajes al chat del foro.
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-slate-200 bg-[#EFEAE2] p-3 space-y-2 max-h-60 overflow-y-auto">
+                            {team.teamForumPosts.map((fp) => {
+                              const cleanMsg = String(fp.mensaje || '')
+                                .replace(/^\[\[reply:[^\]]+\]\]\s*/i, '')
+                                .trim();
+                              return (
+                                <div
+                                  key={fp.id}
+                                  className="rounded-lg bg-white px-3 py-2 shadow-2xs space-y-1"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-bold text-[#075E54]">{fp.titulo || 'Debate del foro'}</span>
+                                    <span className="font-mono text-slate-400">
+                                      {fp.fecha}
+                                      {fp.parentId ? ' · En hilo' : ''}
+                                      {fp.estado ? ` · ${fp.estado}` : ''}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs leading-relaxed text-[#111B21]">
+                                    {cleanMsg}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* 4-Parameter Matrix */}
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-xs font-bold text-[#075E54]">
+                                1. Parámetros de evaluación del foro (base 100 → 4.0 pts en Pregunta 4)
+                              </p>
+                              <p className="text-[11px] text-slate-600">
+                                Equivalencia actual: <strong>{currentPtsBase4}/4.0 pts</strong> ({currentPuntosNum}/100).
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForumGradeEdits((prev) => ({
+                                  ...prev,
+                                  [team.key]: {
+                                    criteria: {
+                                      participacion: autoForumEval.criterios.participacion,
+                                      argumentacion: autoForumEval.criterios.argumentacion,
+                                      interaccion: autoForumEval.criterios.interaccion,
+                                      ejemplos: autoForumEval.criterios.ejemplos,
+                                    },
+                                    puntos: String(autoForumEval.puntos100),
+                                    retro: autoForumEval.resumen,
+                                  },
+                                }))
+                              }
+                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#075E54] bg-white px-3 py-1 text-xs font-semibold text-[#075E54] hover:bg-emerald-50"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Recalcular automático ({autoForumEval.puntosBase4}/4)</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                            {FORUM_LMS_CRITERIA.map((crit) => {
+                              const selectedVal = currentCriteria[crit.id];
+                              const levels = [
+                                { label: 'Excelente', val: crit.maxPuntos },
+                                { label: 'Bien', val: Math.round(crit.maxPuntos * 0.8) },
+                                { label: 'Regular', val: Math.round(crit.maxPuntos * 0.6) },
+                                { label: 'Básico', val: Math.round(crit.maxPuntos * 0.3) },
+                                { label: '0', val: 0 },
+                              ];
+                              return (
+                                <div
+                                  key={crit.id}
+                                  className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-slate-900">
+                                      {crit.label}
+                                    </span>
+                                    <span className="font-mono text-xs font-bold text-[#075E54] tabular-nums">
+                                      {selectedVal ?? 0}/{crit.maxPuntos}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500">{crit.detail}</p>
+                                  <div className="grid grid-cols-5 gap-1">
+                                    {levels.map((lv) => {
+                                      const active = selectedVal === lv.val;
+                                      return (
+                                        <button
+                                          key={lv.label}
+                                          type="button"
+                                          onClick={() => tapForumCriterion(crit.id, lv.val)}
+                                          className={`min-h-[32px] rounded-md border px-1 py-1 text-[10px] font-semibold transition tabular-nums ${
+                                            active
+                                              ? 'border-[#075E54] bg-[#075E54] text-white'
+                                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          {lv.label} ({lv.val})
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <div className="flex items-center gap-2 shrink-0">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={currentPuntosStr}
+                              onChange={(e) =>
+                                setForumGradeEdits((prev) => ({
+                                  ...prev,
+                                  [team.key]: {
+                                    criteria: currentCriteria,
+                                    puntos: e.target.value,
+                                    retro: currentRetro,
+                                  },
+                                }))
+                              }
+                              aria-label="Nota porcentual del foro (0 a 100)"
+                              className="w-20 min-h-[42px] rounded-lg border border-slate-300 px-2.5 font-mono text-sm font-bold tabular-nums"
+                            />
+                            <span className="font-mono text-xs font-bold text-[#075E54] whitespace-nowrap">
+                              = {currentPtsBase4}/4 pts
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={currentRetro}
+                            onChange={(e) =>
+                              setForumGradeEdits((prev) => ({
+                                ...prev,
+                                [team.key]: {
+                                  criteria: currentCriteria,
+                                  puntos: currentPuntosStr,
+                                  retro: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="Retroalimentación docente sobre la participación en el foro..."
+                            className="flex-1 min-h-[42px] rounded-lg border border-slate-300 px-3 text-sm"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingThis}
+                            onClick={async () => {
+                              clearFeedback();
+                              setSavingForumTeamKey(team.key);
+                              const criteriosPayload = {
+                                participacion: currentCriteria.participacion ?? 0,
+                                argumentacion: currentCriteria.argumentacion ?? 0,
+                                interaccion: currentCriteria.interaccion ?? 0,
+                                ejemplos: currentCriteria.ejemplos ?? 0,
+                              };
+                              const sync = await tryExtendedAction({
+                                accion: 'calificarForo',
+                                rol: user.rol,
+                                token: user.token,
+                                grupo: team.grupo,
+                                equipo: team.equipo,
+                                puntos: currentPuntosNum,
+                                retroalimentacion: currentRetro,
+                                criterios: criteriosPayload,
+                                postsCount: team.teamForumPosts.length,
+                              });
+                              onGradeForumTeam?.({
+                                grupo: team.grupo,
+                                equipo: team.equipo,
+                                puntos: currentPuntosNum,
+                                retroalimentacion: currentRetro,
+                                criterios: criteriosPayload,
+                                postsCount: team.teamForumPosts.length,
+                                id:
+                                  typeof sync.data?.id === 'string'
+                                    ? sync.data.id
+                                    : undefined,
+                              });
+                              setSavingForumTeamKey(null);
+                              if (sync.synced) {
+                                setStatusMsg(
+                                  `Nota del foro (${currentPtsBase4}/4 pts · ${currentPuntosNum}%) guardada en el servidor para ${team.grupo} · ${team.equipo}.`
+                                );
+                              } else if (sync.data?.error) {
+                                setErrorMsg(String(sync.data.error));
+                              } else {
+                                setStatusMsg(
+                                  `Nota del foro (${currentPtsBase4}/4 pts) guardada localmente para ${team.grupo} · ${team.equipo}.`
+                                );
+                              }
+                            }}
+                            className="min-h-[42px] rounded-lg bg-[#075E54] px-4 py-2 text-xs font-semibold text-white hover:bg-[#054a42] disabled:opacity-60 whitespace-nowrap"
+                          >
+                            {isSavingThis
+                              ? 'Guardando...'
+                              : `Guardar / Recalificar Foro (${currentPtsBase4}/4)`}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
             </div>
           )}
         </div>
@@ -4687,7 +5182,14 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         mergedEvidence.promedioTareas !== null
                           ? ` (${mergedEvidence.promedioTareas}%)`
                           : ''}{' '}
-                        · Foro (4 pts): <strong>{mergedEvidence.mensajesForo}</strong> aporte(s)
+                        · Foro (4 pts):{' '}
+                        <strong>
+                          {mergedEvidence.foroPuntosBase4 ??
+                            Math.min(4, mergedEvidence.mensajesForo * 2)}
+                          /4
+                        </strong>{' '}
+                        ({mergedEvidence.mensajesForo} aporte(s)
+                        {mergedEvidence.foroCalificadoPorDocente ? ' · Recalificado' : ''})
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

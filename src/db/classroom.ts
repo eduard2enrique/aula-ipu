@@ -857,6 +857,7 @@ export async function getSubmissionsList(params: {
         estado: r.estado === 'Calificado' ? ('Calificado' as const) : ('Enviado para calificar' as const),
         puntos: r.puntos,
         retroalimentacion: r.retroalimentacion || '',
+        autoEvaluada: Boolean(r.autoEvaluada),
       }));
   } catch (error) {
     console.error('Database query failed in getSubmissionsList:', error);
@@ -1046,16 +1047,50 @@ export async function gradeSubmissionRecord(params: {
   id: number;
   puntos: number;
   retroalimentacion: string;
+  questionScores?: Record<string, number>;
 }) {
   try {
     await ensureClassroomInitialized();
+    const safePuntos = Math.max(0, Math.min(100, Math.round(params.puntos)));
+    const safeFeedback = params.retroalimentacion.trim();
+
+    let nextTexto: string | undefined;
+    if (params.questionScores && Object.keys(params.questionScores).length > 0) {
+      const existing = await db
+        .select({ texto: submissions.texto, tareaId: submissions.tareaId })
+        .from(submissions)
+        .where(eq(submissions.id, params.id))
+        .limit(1);
+      const row = existing[0];
+      if (row && String(row.tareaId).startsWith('quiz-')) {
+        const parsed = parseQuizSubmissionPayload(row.texto || '');
+        if (parsed.prefix) {
+          const cleanQScores: Record<string, number> = {};
+          Object.entries(params.questionScores).forEach(([qId, val]) => {
+            const num = Number(val);
+            if (Number.isFinite(num)) {
+              cleanQScores[qId] = Math.max(0, Math.min(100, Math.round(num)));
+            }
+          });
+          nextTexto = `${parsed.prefix}${JSON.stringify({
+            ...parsed.data,
+            questionScores: cleanQScores,
+            teacherScore: safePuntos,
+            teacherFeedback: safeFeedback,
+            gradedByTeacher: true,
+          })}`;
+        }
+      }
+    }
+
     const [updated] = await db
       .update(submissions)
       .set({
         estado: 'Calificado',
-        puntos: Math.max(0, Math.min(100, Math.round(params.puntos))),
-        retroalimentacion: params.retroalimentacion.trim(),
+        puntos: safePuntos,
+        retroalimentacion: safeFeedback,
         autoEvaluada: false,
+        ...(nextTexto !== undefined ? { texto: nextTexto } : {}),
       })
       .where(eq(submissions.id, params.id))
       .returning();
@@ -1063,6 +1098,85 @@ export async function gradeSubmissionRecord(params: {
   } catch (error) {
     console.error('Database query failed in gradeSubmissionRecord:', error);
     throw new Error('No se pudo guardar la calificación.', { cause: error });
+  }
+}
+
+export async function upsertForumGradeRecord(params: {
+  cursoId?: string;
+  grupo: string;
+  equipo: string;
+  puntos: number;
+  retroalimentacion: string;
+  criterios?: {
+    participacion: number;
+    argumentacion: number;
+    interaccion: number;
+    ejemplos: number;
+  };
+  postsCount?: number;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const grupoClean = params.grupo.trim();
+    const equipoClean = params.equipo.trim();
+    const estudianteNombre = `${grupoClean} · ${equipoClean}`;
+    const safePuntos = Math.max(0, Math.min(100, Math.round(params.puntos)));
+    const puntosBase4 = Math.round(((safePuntos / 100) * 4) * 10) / 10;
+    const fecha = formatEsTimestamp();
+    const payloadText = `FORO_GRADE_V1:${JSON.stringify({
+      puntosBase4,
+      criterios: params.criterios || null,
+      postsCount: Math.max(0, Math.round(Number(params.postsCount) || 0)),
+    })}`;
+
+    const existingRows = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.tareaId, 'foro-evaluacion'));
+
+    const targetNorm = compactNorm(estudianteNombre);
+    const match = existingRows.find((r) => compactNorm(r.estudianteNombre) === targetNorm);
+
+    if (match) {
+      const [updated] = await db
+        .update(submissions)
+        .set({
+          cursoId: String(params.cursoId || match.cursoId || 'ciberseguridad-ipu'),
+          estudianteNombre,
+          grupo: grupoClean,
+          texto: payloadText,
+          fecha,
+          estado: 'Calificado',
+          puntos: safePuntos,
+          retroalimentacion: params.retroalimentacion.trim(),
+          autoEvaluada: false,
+        })
+        .where(eq(submissions.id, match.id))
+        .returning();
+      return updated;
+    }
+
+    const [inserted] = await db
+      .insert(submissions)
+      .values({
+        cursoId: String(params.cursoId || 'ciberseguridad-ipu'),
+        tareaId: 'foro-evaluacion',
+        estudianteId: 'foro',
+        estudianteNombre,
+        grupo: grupoClean,
+        texto: payloadText,
+        fecha,
+        estado: 'Calificado',
+        puntos: safePuntos,
+        retroalimentacion: params.retroalimentacion.trim(),
+        autoEvaluada: false,
+      })
+      .returning();
+
+    return inserted;
+  } catch (error) {
+    console.error('Database query failed in upsertForumGradeRecord:', error);
+    throw new Error('No se pudo guardar la calificación del foro.', { cause: error });
   }
 }
 

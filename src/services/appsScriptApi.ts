@@ -692,7 +692,7 @@ export async function createCourseInSheets(params: {
 }
 
 export async function tryExtendedAction(
-  params: Record<string, string | number | undefined>
+  params: Record<string, unknown>
 ): Promise<{ synced: boolean; unsupportedAction?: boolean; data?: Record<string, unknown> }> {
   const accion = String(params.accion || '');
   const token = typeof params.token === 'string' ? params.token : undefined;
@@ -735,9 +735,27 @@ export async function tryExtendedAction(
           body: {
             puntos: params.puntos,
             retroalimentacion: params.retroalimentacion,
+            ...(params.questionScores ? { questionScores: params.questionScores } : {}),
           },
         }
       );
+      return { synced: Boolean(data.ok), data };
+    }
+
+    if (accion === 'calificarForo') {
+      const data = await apiFetch<Record<string, unknown>>('/api/forum/grade', {
+        method: 'POST',
+        tokenOverride: token,
+        body: {
+          cursoId: params.cursoId || 'ciberseguridad-ipu',
+          grupo: params.grupo,
+          equipo: params.equipo,
+          puntos: params.puntos,
+          retroalimentacion: params.retroalimentacion,
+          criterios: params.criterios,
+          postsCount: params.postsCount,
+        },
+      });
       return { synced: Boolean(data.ok), data };
     }
 
@@ -864,6 +882,7 @@ export interface RemoteSubmissionRow {
   estado: 'Enviado para calificar' | 'Calificado';
   puntos: number | null;
   retroalimentacion?: string;
+  autoEvaluada?: boolean;
 }
 
 export async function fetchSubmissionsFromSheets(

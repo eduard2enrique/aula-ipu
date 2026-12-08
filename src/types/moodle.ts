@@ -216,6 +216,20 @@ export interface ProjectRubricCriterion {
   checks?: Record<string, boolean>;
 }
 
+export interface ForumEvaluationResult {
+  puntos100: number;
+  puntosBase4: number;
+  criterios: {
+    participacion: number;
+    argumentacion: number;
+    interaccion: number;
+    ejemplos: number;
+  };
+  resumen: string;
+  gradedByTeacher?: boolean;
+  teacherFeedback?: string;
+}
+
 export interface MoodleEvidenceSnapshot {
   clasesCompletadas: number;
   totalClases: number;
@@ -223,6 +237,9 @@ export interface MoodleEvidenceSnapshot {
   promedioCuestionarios: number | null;
   laboratorioPhishing: boolean;
   mensajesForo: number;
+  foroPuntosBase4?: number;
+  foroCalificadoPorDocente?: boolean;
+  foroRetroalimentacion?: string;
   tareasEntregadas: number;
   promedioTareas?: number | null;
   penalizacionReiniciosPts?: number;

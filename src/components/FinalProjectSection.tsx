@@ -176,6 +176,10 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
   const membersDiff = membersCount - expectedTeamSize;
 
   const preg4Score20 = calculatePregunta4Base20(evidence);
+  const resolvedForoPts4 =
+    typeof evidence.foroPuntosBase4 === 'number'
+      ? evidence.foroPuntosBase4
+      : Math.min(4, Math.max(0, evidence.mensajesForo) * 2);
 
   const evidenceChecklist = [
     {
@@ -213,9 +217,11 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           : '0 de 6 entregas registradas',
     },
     {
-      label: 'Foro de debate (2 pts por aporte · máx. 4 pts)',
-      done: evidence.mensajesForo >= 1,
-      detail: `${evidence.mensajesForo} aporte(s) publicado(s) por tu equipo`,
+      label: 'Foro de debate por parámetros (hasta 4 pts de Pregunta 4)',
+      done: resolvedForoPts4 > 0 || evidence.mensajesForo >= 1,
+      detail: `${resolvedForoPts4} / 4 pts · ${evidence.mensajesForo} aporte(s) publicado(s)${
+        evidence.foroCalificadoPorDocente ? ' (recalificado por profesor)' : ' (por parámetros)'
+      }`,
     },
   ];
 
@@ -1123,7 +1129,8 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                     : ''}
                 </div>
                 <div className="rounded-lg bg-white px-3 py-2 border border-slate-200 tabular-nums">
-                  Foro (hasta 4 pts · 2 c/u): <strong>{evidence.mensajesForo}</strong> aporte(s)
+                  Foro (hasta 4 pts): <strong>{resolvedForoPts4}/4</strong> · {evidence.mensajesForo}{' '}
+                  aporte(s)
                 </div>
               </div>
             </div>

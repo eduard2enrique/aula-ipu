@@ -45,6 +45,7 @@ import {
   updateClassroomAccountPassword,
   uploadFinalProjectRecord,
   upsertSubmissionRecord,
+  upsertForumGradeRecord,
   validateForumOriginality,
 } from './src/db/classroom.ts';
 import type {
@@ -600,14 +601,100 @@ async function startServer(): Promise<void> {
             return;
           }
           const retroalimentacion = String(req.body?.retroalimentacion || '');
-          const updated = await gradeSubmissionRecord({ id, puntos, retroalimentacion });
+          const rawQuestionScores = req.body?.questionScores;
+          let questionScores: Record<string, number> | undefined;
+          if (rawQuestionScores && typeof rawQuestionScores === 'object' && !Array.isArray(rawQuestionScores)) {
+            const cleaned: Record<string, number> = {};
+            Object.entries(rawQuestionScores as Record<string, unknown>).forEach(([k, v]) => {
+              const n = Number(v);
+              if (Number.isFinite(n)) {
+                cleaned[k] = Math.max(0, Math.min(100, Math.round(n)));
+              }
+            });
+            if (Object.keys(cleaned).length > 0) {
+              questionScores = cleaned;
+            }
+          }
+          const updated = await gradeSubmissionRecord({
+            id,
+            puntos,
+            retroalimentacion,
+            questionScores,
+          });
           if (!updated) {
             res.status(404).json({ ok: false, error: 'Entrega no encontrada.' });
             return;
           }
-          res.json({ ok: true });
+          res.json({
+            ok: true,
+            submission: {
+              id: String(updated.id),
+              puntos: updated.puntos,
+              retroalimentacion: updated.retroalimentacion,
+              autoEvaluada: Boolean(updated.autoEvaluada),
+              texto: updated.texto,
+            },
+          });
         } catch {
           res.status(500).json({ ok: false, error: 'No se pudo guardar la calificación.' });
+        }
+      }
+    );
+
+    app.post(
+      '/api/forum/grade',
+      requireClassroomAuth,
+      requireProfessor,
+      async (req: Request, res: Response) => {
+        try {
+          const grupo = String(req.body?.grupo || '').trim();
+          const equipo = String(req.body?.equipo || '').trim();
+          const puntos = Number(req.body?.puntos);
+          const retroalimentacion = String(req.body?.retroalimentacion || '');
+          const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
+          const postsCount = Number(req.body?.postsCount) || 0;
+
+          if (!grupo || !equipo) {
+            res.status(400).json({ ok: false, error: 'Grupo y equipo son obligatorios.' });
+            return;
+          }
+          if (Number.isNaN(puntos) || puntos < 0 || puntos > 100) {
+            res.status(400).json({ ok: false, error: 'La nota del foro debe estar entre 0 y 100.' });
+            return;
+          }
+
+          const rawCriterios = req.body?.criterios;
+          const criterios =
+            rawCriterios && typeof rawCriterios === 'object'
+              ? {
+                  participacion: Math.max(0, Math.min(25, Number((rawCriterios as Record<string, unknown>).participacion) || 0)),
+                  argumentacion: Math.max(0, Math.min(30, Number((rawCriterios as Record<string, unknown>).argumentacion) || 0)),
+                  interaccion: Math.max(0, Math.min(25, Number((rawCriterios as Record<string, unknown>).interaccion) || 0)),
+                  ejemplos: Math.max(0, Math.min(20, Number((rawCriterios as Record<string, unknown>).ejemplos) || 0)),
+                }
+              : undefined;
+
+          const saved = await upsertForumGradeRecord({
+            cursoId,
+            grupo,
+            equipo,
+            puntos,
+            retroalimentacion,
+            criterios,
+            postsCount,
+          });
+
+          res.json({
+            ok: true,
+            id: String(saved.id),
+            estudiante_nombre: saved.estudianteNombre,
+            puntos: saved.puntos,
+            retroalimentacion: saved.retroalimentacion,
+            texto: saved.texto,
+            fecha: saved.fecha,
+          });
+        } catch {
+          res.status(500).json({ ok: false, error: 'No se pudo guardar la evaluación del foro.' });
         }
       }
     );

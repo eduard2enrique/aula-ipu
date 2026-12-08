@@ -25,6 +25,7 @@ import {
   APP_VERSION,
   calculatePregunta4Base20,
   CYBERSECURITY_COURSE,
+  evaluateForumTeamScore,
   evaluateTaskAutoScore,
   extractMemberSet,
   INITIAL_FORUM_POSTS,
@@ -36,6 +37,7 @@ import {
   PREGUNTA4_QUIZ_TOTAL,
   PREGUNTA4_TASK_TOTAL,
   PROFESSOR_NAME,
+  TASK_LMS_CRITERIA,
 } from './data/cybersecurityCourse';
 import { TELEFORMACION_COURSE } from './data/teleformacionCourse';
 import {
@@ -625,6 +627,7 @@ export default function App() {
           estado: r.estado,
           puntos: r.puntos !== null && r.puntos !== undefined ? Number(r.puntos) : undefined,
           retroalimentacion: r.retroalimentacion || undefined,
+          autoEvaluada: Boolean(r.autoEvaluada),
         }));
         const orderedRemoteSubs = [...mappedSubs].reverse();
 
@@ -1619,15 +1622,111 @@ export default function App() {
   const handleGradeSubmission = (
     submissionId: string,
     puntos: number,
-    retroalimentacion: string
+    retroalimentacion: string,
+    questionScores?: Record<string, number>
   ) => {
     setSubmissions((prev) =>
-      prev.map((s) =>
-        s.id === submissionId
-          ? { ...s, estado: 'Calificado', puntos, retroalimentacion }
-          : s
-      )
+      prev.map((s) => {
+        if (s.id !== submissionId) return s;
+        let nextTexto = s.texto;
+        if (questionScores && (s.texto.startsWith('QUIZ_V2:') || s.texto.startsWith('QUIZ_V1:'))) {
+          const prefix = s.texto.startsWith('QUIZ_V2:') ? 'QUIZ_V2:' : 'QUIZ_V1:';
+          try {
+            const parsed = JSON.parse(s.texto.slice(prefix.length)) as Record<string, unknown>;
+            nextTexto = `${prefix}${JSON.stringify({
+              ...parsed,
+              questionScores,
+              teacherScore: puntos,
+              teacherFeedback: retroalimentacion,
+              gradedByTeacher: true,
+            })}`;
+          } catch {
+            // keep original payload
+          }
+        }
+        return {
+          ...s,
+          texto: nextTexto,
+          estado: 'Calificado',
+          puntos,
+          retroalimentacion,
+          autoEvaluada: false,
+        };
+      })
     );
+  };
+
+  const handleGradeForumTeam = (payload: {
+    grupo: string;
+    equipo: string;
+    puntos: number;
+    retroalimentacion: string;
+    criterios: {
+      participacion: number;
+      argumentacion: number;
+      interaccion: number;
+      ejemplos: number;
+    };
+    postsCount: number;
+    id?: string;
+    fecha?: string;
+  }) => {
+    const label = `${payload.grupo.trim()} · ${payload.equipo.trim()}`;
+    const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+    const puntosBase4 = Math.round(((payload.puntos / 100) * 4) * 10) / 10;
+    const texto = `FORO_GRADE_V1:${JSON.stringify({
+      puntosBase4,
+      criterios: payload.criterios,
+      postsCount: payload.postsCount,
+    })}`;
+    const fecha =
+      payload.fecha ||
+      new Date().toLocaleString('es-ES', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+    setSubmissions((prev) => {
+      const idx = prev.findIndex(
+        (s) =>
+          String(s.tarea_id) === 'foro-evaluacion' &&
+          compact(s.estudiante_nombre) === compact(label)
+      );
+      if (idx >= 0) {
+        return prev.map((s, i) =>
+          i === idx
+            ? {
+                ...s,
+                texto,
+                fecha,
+                estado: 'Calificado',
+                puntos: payload.puntos,
+                retroalimentacion: payload.retroalimentacion,
+                autoEvaluada: false,
+              }
+            : s
+        );
+      }
+      return [
+        {
+          id: payload.id || `foro-grade-${Date.now()}`,
+          tarea_id: 'foro-evaluacion',
+          curso_id: 'ciberseguridad-ipu',
+          estudiante_id: 'foro',
+          estudiante_nombre: label,
+          texto,
+          fecha,
+          estado: 'Calificado',
+          puntos: payload.puntos,
+          retroalimentacion: payload.retroalimentacion,
+          autoEvaluada: false,
+        },
+        ...prev,
+      ];
+    });
   };
 
   const handleGradeFinalProject = (
@@ -1984,11 +2083,38 @@ export default function App() {
         )
       : allCourses;
 
-  const myQuizzesCompleted = cyberCourse.clases.filter(
-    (c) => c.quiz && c.quiz.length > 0 && getQuizAttempt(c.id)
-  ).length;
-  const totalQuizzes = cyberCourse.clases.filter((c) => c.quiz && c.quiz.length > 0).length;
-  const myTaskSubmissions = cyberCourse.tareas
+  const allUniqueQuizLessons = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Lesson[] = [];
+    allCourses.forEach((c) => {
+      c.clases.forEach((l) => {
+        if (l.quiz && l.quiz.length > 0 && !seen.has(l.id)) {
+          seen.add(l.id);
+          list.push(l);
+        }
+      });
+    });
+    return list;
+  }, [allCourses]);
+
+  const allUniqueTasks = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Assignment[] = [];
+    allCourses.forEach((c) => {
+      c.tareas.forEach((t) => {
+        const key = String(t.id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push(t);
+        }
+      });
+    });
+    return list;
+  }, [allCourses]);
+
+  const myQuizzesCompleted = allUniqueQuizLessons.filter((l) => getQuizAttempt(l.id)).length;
+  const totalQuizzes = allUniqueQuizLessons.length;
+  const myTaskSubmissions = allUniqueTasks
     .map((t) => getMySubmissionForTask(t.id))
     .filter((s): s is Submission => Boolean(s));
   const mySubmissionsCount = myTaskSubmissions.length;
@@ -1999,21 +2125,57 @@ export default function App() {
     ? Math.round(myGradedTaskScores.reduce((a, b) => a + b, 0) / myGradedTaskScores.length)
     : null;
 
-  const quizPercentages = Object.values(activeTeamQuizAttempts).map((a) =>
-    a.gradedByTeacher && a.teacherScore !== undefined
-      ? a.teacherScore
-      : Math.round(((a.effectiveScore ?? a.score) / a.total) * 100)
+  const quizPercentages = allUniqueQuizLessons
+    .map((l) => getQuizAttempt(l.id))
+    .filter((a): a is QuizAttempt => Boolean(a))
+    .map((a) =>
+      a.gradedByTeacher && a.teacherScore !== undefined
+        ? a.teacherScore
+        : Math.round(((a.effectiveScore ?? a.score) / Math.max(1, a.total)) * 100)
+    );
+
+  const isMyForumPost = useCallback(
+    (p: ForumPost): boolean => {
+      if (user.rol === 'profesor') return p.rol === 'profesor';
+      if (p.rol === 'profesor') return false;
+      const authLower = p.autor.trim().toLowerCase();
+      const teamTagLower = studentSubmitterName.trim().toLowerCase();
+      const userLower = user.nombre.trim().toLowerCase();
+      return (
+        (Boolean(teamTagLower) && authLower.includes(teamTagLower)) ||
+        (Boolean(userLower) && authLower === userLower)
+      );
+    },
+    [user.rol, user.nombre, studentSubmitterName]
   );
 
-  const myForumCount = visibleForumPosts.filter((p) => {
-    const authLower = p.autor.trim().toLowerCase();
-    const teamTagLower = studentSubmitterName.trim().toLowerCase();
-    const userLower = user.nombre.trim().toLowerCase();
-    return (
-      (teamTagLower && authLower.includes(teamTagLower)) ||
-      (userLower && authLower === userLower)
+  const myForumPosts = visibleForumPosts.filter(isMyForumPost);
+  const myForumCount = myForumPosts.length;
+
+  const myForumGradeOverride = useMemo(() => {
+    const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+    const target = compact(studentSubmitterName);
+    if (!target) return undefined;
+    return submissions.find(
+      (s) =>
+        String(s.tarea_id) === 'foro-evaluacion' &&
+        compact(s.estudiante_nombre) === target
     );
-  }).length;
+  }, [submissions, studentSubmitterName]);
+
+  const myForumEvaluation = useMemo(
+    () =>
+      evaluateForumTeamScore(
+        myForumPosts,
+        myForumGradeOverride && typeof myForumGradeOverride.puntos === 'number'
+          ? {
+              puntos100: myForumGradeOverride.puntos,
+              retroalimentacion: myForumGradeOverride.retroalimentacion,
+            }
+          : undefined
+      ),
+    [myForumPosts, myForumGradeOverride]
+  );
 
   const activeTeamPenaltyPts =
     user.rol === 'estudiante' && user.grupo
@@ -2029,6 +2191,10 @@ export default function App() {
       : null,
     laboratorioPhishing: labCompleted,
     mensajesForo: myForumCount,
+    foroPuntosBase4: myForumEvaluation.puntosBase4,
+    foroCalificadoPorDocente: Boolean(myForumEvaluation.gradedByTeacher),
+    foroRetroalimentacion:
+      myForumEvaluation.teacherFeedback || myForumEvaluation.resumen,
     tareasEntregadas: mySubmissionsCount,
     promedioTareas,
     penalizacionReiniciosPts: activeTeamPenaltyPts,
@@ -3096,18 +3262,52 @@ export default function App() {
                         </div>
 
                         {sub && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                              <span>Tu entrega · {sub.fecha}</span>
+                              <span>
+                                Tu entrega · {sub.fecha} ·{' '}
+                                {sub.autoEvaluada === false
+                                  ? 'Recalificada por el profesor'
+                                  : 'Evaluada por parámetros (recalificable por docente)'}
+                              </span>
                               <span className="font-mono tabular-nums">
                                 {sub.estado}
                                 {sub.puntos !== undefined ? ` · ${sub.puntos}/${tarea.puntos} pts` : ''}
                               </span>
                             </div>
-                            <p className="mt-2 text-sm text-emerald-950">{sub.texto}</p>
+                            <p className="text-sm text-emerald-950">{sub.texto}</p>
+                            {sub.autoEvaluada !== false && sub.puntos !== undefined && (() => {
+                              const breakdown = evaluateTaskAutoScore(
+                                tarea.id,
+                                sub.texto,
+                                tarea.instrucciones
+                              );
+                              return (
+                                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 pt-1">
+                                  {TASK_LMS_CRITERIA.map((crit) => (
+                                    <div
+                                      key={crit.id}
+                                      className="rounded-lg border border-emerald-200/80 bg-white/80 px-2.5 py-1.5 text-[11px]"
+                                    >
+                                      <span className="block font-medium text-slate-600 truncate">
+                                        {crit.label}
+                                      </span>
+                                      <strong className="font-mono text-emerald-800 tabular-nums">
+                                        {breakdown.criterios[crit.id] ?? 0}/{crit.maxPuntos}
+                                      </strong>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                             {sub.retroalimentacion && (
-                              <p className="mt-2 border-t border-emerald-200 pt-2 text-xs">
-                                <strong>Comentario del profesor:</strong> {sub.retroalimentacion}
+                              <p className="border-t border-emerald-200 pt-2 text-xs">
+                                <strong>
+                                  {sub.autoEvaluada === false
+                                    ? 'Retroalimentación del profesor:'
+                                    : 'Evaluación automática por criterios:'}
+                                </strong>{' '}
+                                {sub.retroalimentacion}
                               </p>
                             )}
                           </div>
@@ -3225,7 +3425,9 @@ export default function App() {
                 syncing={syncing}
                 isProfessor={user.rol === 'profesor'}
                 myForumCount={myForumCount}
+                forumEvaluation={myForumEvaluation}
                 currentActorKey={currentActorKey}
+                isOwnPost={isMyForumPost}
                 unreadIds={unreadForumIds}
                 onDraftChange={(val) => {
                   setForumError(null);
@@ -3316,7 +3518,9 @@ export default function App() {
               syncing={syncing}
               isProfessor={user.rol === 'profesor'}
               myForumCount={myForumCount}
+              forumEvaluation={myForumEvaluation}
               currentActorKey={currentActorKey}
+              isOwnPost={isMyForumPost}
               unreadIds={unreadForumIds}
               onDraftChange={(val) => {
                 setForumError(null);
@@ -3400,6 +3604,7 @@ export default function App() {
               onAddAssignment={handleAddAssignment}
               onAddQuizQuestion={handleAddQuizQuestion}
               onGradeSubmission={handleGradeSubmission}
+              onGradeForumTeam={handleGradeForumTeam}
               onModerateQuizAttempt={handleModerateQuizAttempt}
               onResetTeamProgress={handleResetTeamProgress}
               onClearAllRecords={handleClearAllRecords}
@@ -3578,20 +3783,26 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     });
   });
 
-  const foroPts = Math.min(
-    PREGUNTA4_FORUM_MAX_PTS,
-    Math.max(0, moodleEvidence.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS
-  );
+  const foroPts =
+    typeof moodleEvidence.foroPuntosBase4 === 'number'
+      ? moodleEvidence.foroPuntosBase4
+      : Math.min(
+          PREGUNTA4_FORUM_MAX_PTS,
+          Math.max(0, moodleEvidence.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS
+        );
   rows.push({
-    actividad: 'Foro de Debate · Participación (Pregunta 4)',
-    estado:
-      moodleEvidence.mensajesForo >= 2
-        ? `${moodleEvidence.mensajesForo} aportes (Máximo alcanzado)`
-        : moodleEvidence.mensajesForo === 1
-        ? '1 aporte publicado (falta 1 para los 4 pts)'
-        : 'Sin aportes aún',
-    detalle: '2 pts por aporte (máx. 2 aportes = 4 pts)',
-    scoreLabel: moodleEvidence.mensajesForo > 0 ? `${foroPts} / ${PREGUNTA4_FORUM_MAX_PTS} pts` : '—',
+    actividad: 'Foro de Debate · Evaluación por parámetros (Pregunta 4)',
+    estado: moodleEvidence.foroCalificadoPorDocente
+      ? `Recalificado por docente (${moodleEvidence.mensajesForo} aportes)`
+      : moodleEvidence.mensajesForo > 0
+      ? `Evaluado por parámetros (${moodleEvidence.mensajesForo} aportes)`
+      : 'Sin aportes aún',
+    detalle: 'Participación (25%) · Argumentación (30%) · Interacción (25%) · Ejemplos (20%) = máx. 4 pts',
+    retro: moodleEvidence.foroRetroalimentacion,
+    scoreLabel:
+      foroPts > 0 || moodleEvidence.mensajesForo > 0
+        ? `${foroPts} / ${PREGUNTA4_FORUM_MAX_PTS} pts`
+        : '—',
   });
 
   if (groupFinalProjects.length === 0) {

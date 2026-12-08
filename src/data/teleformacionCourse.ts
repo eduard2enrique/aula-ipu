@@ -82,10 +82,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms1-1',
           pregunta: '¿Qué caracteriza esencialmente a un LMS (Learning Management System) frente a una carpeta compartida en la nube?',
           opciones: [
-            'Únicamente permite almacenar imágenes de mayor tamaño',
-            'Integra secuenciación curricular, actividades interactivas, trazabilidad de progreso, rúbricas y control de roles',
-            'Funciona exclusivamente sin navegador web ni cuentas de usuario',
-            'Reemplaza el currículo escolar por videos recreativos',
+            'Centraliza archivos multimedia pesados sin requerir cuentas individuales ni roles diferenciados',
+            'Articula secuencia curricular, actividades interactivas, trazabilidad de progreso y control de roles',
+            'Permite editar documentos en tiempo real sin almacenar historial de calificaciones ni entregas',
+            'Distribuye enlaces de descarga directa únicamente mediante canales sincrónicos de mensajería',
           ],
           correcta: 1,
           explicacion:
@@ -96,10 +96,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms1-2',
           pregunta: '¿Por qué la trazabilidad en un EVEA es valiosa tanto para el docente como para el estudiante?',
           opciones: [
-            'Porque borra las entregas anteriores cada semana',
-            'Porque permite verificar qué actividades se realizaron, la evolución de notas y la retroalimentación recibida',
-            'Porque oculta las fechas límite de entrega',
-            'Porque elimina la necesidad de estudiar los módulos teóricos',
+            'Porque depura automáticamente las entregas antiguas al cerrar cada módulo semanal',
+            'Porque registra actividades completadas, evolución de notas y retroalimentación recibida',
+            'Porque restringe la visibilidad de las fechas límite hasta el cierre del curso',
+            'Porque sustituye el estudio de los contenidos teóricos por promedios automáticos',
           ],
           correcta: 1,
           explicacion:
@@ -111,9 +111,9 @@ export const TELEFORMACION_COURSE: Course = {
           pregunta: '¿Qué principio de seguridad informática respalda que los estudiantes y el profesor utilicen entornos o permisos separados?',
           opciones: [
             'Control de acceso basado en roles (RBAC) y mínimo privilegio',
-            'Acceso anónimo compartido',
-            'Compresión sin pérdida',
-            'Publicación abierta sin autenticación',
+            'Acceso federado compartido con permisos equivalentes de edición',
+            'Cifrado simétrico de sesiones sin verificación de identidad',
+            'Autenticación delegada abierta para facilitar la administración conjunta',
           ],
           correcta: 0,
           explicacion:
@@ -124,10 +124,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms1-4',
           pregunta: '¿Cuál es el principal límite pedagógico de distribuir clases únicamente como archivos adjuntos en un chat grupal?',
           opciones: [
-            'Los archivos se vuelven demasiado fáciles de calificar con rúbrica',
-            'Se dispersa la secuencia formativa, se pierden debates antiguos y no existe comprobación integrada ni libro de notas',
-            'Los chats impiden escribir texto corto',
-            'Obliga a todos los usuarios a usar computadoras de escritorio',
+            'Los documentos adjuntos pierden formato visual al descargarse desde teléfonos móviles',
+            'Se diluye la secuencia formativa, los debates se pierden y falta libro de calificaciones',
+            'Las aplicaciones de mensajería impiden adjuntar documentos PDF de más de una página',
+            'Solo permite compartir textos breves sin posibilidad de incluir diagramas o tablas',
           ],
           correcta: 1,
           explicacion:
@@ -138,10 +138,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms1-5',
           pregunta: 'En un entorno de teleformación profesional, ¿qué papel cumple el libro de calificaciones desglosado?',
           opciones: [
-            'Mostrar solo un número final sin explicar criterios ni porcentajes',
-            'Consolidar el desempeño por quizzes, tareas, foro y rúbricas con transparencia evaluativa',
-            'Permitir que cada alumno cambie la puntuación de otros grupos',
-            'Ocultar las observaciones escritas por el profesor',
+            'Promediar automáticamente las entregas ocultando los criterios de cada rúbrica',
+            'Consolidar el desempeño por quizzes, tareas, foro y rúbricas con transparencia',
+            'Permitir que cada equipo ajuste sus puntajes antes del cierre del período lectivo',
+            'Generar un único porcentaje global sin conservar observaciones escritas por actividad',
           ],
           correcta: 1,
           explicacion:
@@ -153,10 +153,10 @@ export const TELEFORMACION_COURSE: Course = {
           pregunta:
             'CASO INTEGRADOR: Una institución educativa decide migrar sus asignaturas de 12mo grado desde grupos informales de mensajería hacia un EVEA institucional. Al evaluar el primer mes detectan que los docentes suben PDFs sin fechas, sin foros ni cuestionarios y comparten una única clave administrativa con dos monitores estudiantiles. ¿Qué dos fallos críticos contradicen el modelo LMS profesional?',
           opciones: [
-            'Usar formatos PDF ligeros y permitir acceso desde teléfonos móviles',
-            'Convertir el EVEA en un repositorio pasivo sin interactividad evaluativa y vulnerar la separación de roles exponiendo privilegios administrativos',
-            'Organizar las clases por módulos numerados y habilitar entregas asincrónicas',
-            'Registrar automáticamente la fecha y hora de cada participación estudiantil',
+            'Publicar documentos en formato PDF optimizado y habilitar el acceso desde teléfonos móviles',
+            'Usar el EVEA como repositorio pasivo sin evaluación interactiva y romper la separación de roles',
+            'Estructurar los contenidos en módulos numerados y admitir entregas asincrónicas escalonadas',
+            'Registrar automáticamente marcas de fecha y hora en cada participación del grupo estudiantil',
           ],
           correcta: 1,
           explicacion:
@@ -217,10 +217,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms2-1',
           pregunta: '¿Qué plantea el constructivismo social en el diseño pedagógico de Moodle?',
           opciones: [
-            'Que el aprendizaje ocurre únicamente leyendo en silencio sin dialogar',
-            'Que el conocimiento se profundiza al interactuar, debatir, construir producciones propias y recibir retroalimentación',
-            'Que todos los estudiantes deben memorizar exactamente las mismas frases literales',
-            'Que las plataformas educativas no deben incluir evaluaciones',
+            'El aprendizaje mejora cuando cada alumno estudia de forma aislada antes de ser evaluado',
+            'El conocimiento se consolida al debatir, elaborar explicaciones propias y recibir guía',
+            'La comprensión depende principalmente de repetir definiciones literales del material guía',
+            'Las aulas virtuales deben sustituir las evaluaciones calificadas por lecturas libres',
           ],
           correcta: 1,
           explicacion:
@@ -231,10 +231,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms2-2',
           pregunta: '¿Qué ventaja institucional ofrece el carácter de software libre de Moodle?',
           opciones: [
-            'Exige pagar una suscripción por cada estudiante matriculado cada mes',
-            'Permite instalarlo, personalizarlo y escalarlo sin costos de licencia propietaria y con código auditable',
-            'Impide que los docentes creen nuevos cursos o rúbricas',
-            'Solo funciona conectado a redes sociales comerciales',
+            'Establece una cuota fija por cada estudiante matriculado que garantiza soporte externo',
+            'Permite adaptarlo y escalarlo con código auditable sin licencias propietarias por usuario',
+            'Centraliza los cursos en servidores comerciales externos para evitar administración local',
+            'Estandariza una interfaz cerrada que impide añadir nuevos módulos o rúbricas propias',
           ],
           correcta: 1,
           explicacion:
@@ -245,10 +245,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms2-3',
           pregunta: '¿Por qué un foro académico en hilos supera pedagógicamente a un hilo único desordenado?',
           opciones: [
-            'Porque permite agrupar dudas y respuestas por tema concreto, rastrear qué interrogantes siguen abiertas y evitar repetir preguntas',
-            'Porque impide que el profesor responda a los estudiantes',
-            'Porque reduce la extensión máxima a tres palabras por mensaje',
-            'Porque oculta quién redactó cada participación',
+            'Agrupa dudas y réplicas por tema, mostrando qué consultas siguen abiertas sin repetirlas',
+            'Asigna automáticamente igual calificación a todo mensaje publicado en cualquier tema',
+            'Limita las participaciones a respuestas breves sin posibilidad de citar aportes previos',
+            'Desvincula el autor de cada intervención para evaluar exclusivamente por fecha de envío',
           ],
           correcta: 0,
           explicacion:
@@ -259,10 +259,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms2-4',
           pregunta: '¿Cuál es el propósito didáctico de limitar intentos y barajar orden y opciones en un cuestionario en línea?',
           opciones: [
-            'Dificultar la lectura normal del enunciado',
-            'Estimular la comprensión previa en equipo y evitar la copia mecánica de letras de respuesta',
-            'Consumir mayor cantidad de datos móviles',
-            'Eliminar la necesidad de retroalimentación tras finalizar',
+            'Reducir el tiempo total disponible de lectura mediante cambios aleatorios de formato',
+            'Fomentar el razonamiento previo en equipo y frenar el intercambio mecánico de incisos',
+            'Incrementar el intercambio de solicitudes de red para validar sesiones activas por aula',
+            'Suprimir la necesidad de revisar explicaciones o retroalimentación al concluir el intento',
           ],
           correcta: 1,
           explicacion:
@@ -273,10 +273,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms2-5',
           pregunta: '¿Qué ventaja aporta la modalidad asincrónica en un foro o entrega de tareas frente a exigir videollamadas continuas?',
           opciones: [
-            'Permite participar según disponibilidad real de conexión, analizar mejor los argumentos y reducir consumo de datos',
-            'Obliga a que todos hablen al mismo segundo',
-            'Elimina los plazos de entrega del curso',
-            'Impide trabajar en equipos de 4 a 6 integrantes',
+            'Facilita participar según disponibilidad real de red, reflexionar mejor y ahorrar datos',
+            'Asegura que todos los equipos debatan simultáneamente en tiempo real sin demoras',
+            'Elimina los plazos institucionales de entrega para permitir envíos sin calendario fijo',
+            'Prioriza el estudio individual aislado sobre la coordinación en equipos de trabajo',
           ],
           correcta: 0,
           explicacion:
@@ -288,10 +288,10 @@ export const TELEFORMACION_COURSE: Course = {
           pregunta:
             'CASO INTEGRADOR: Un grupo debate en el foro del curso cómo evaluar competencias reales en línea. Un estudiante sostiene que basta con habilitar pegado libre en tareas y permitir 10 intentos ilimitados mostrando las respuestas correctas desde el primer fallo. Desde la didáctica de Moodle, ¿por qué esa propuesta debilita el aprendizaje?',
           opciones: [
-            'Porque fomenta la reflexión autónoma y la redacción original de cada equipo',
-            'Porque convierte la evaluación en ensayo-error mecánico y copia literal sin apropiación conceptual, anulando la evidencia real de aprendizaje',
-            'Porque reduce la cantidad de clics necesarios para navegar por el menú',
-            'Porque exige que el profesor califique usando criterios objetivos',
+            'Porque exige mayor preparación previa en equipo y limita la redacción original en cada tarea',
+            'Porque reduce la evaluación a ensayo-error y copia literal, perdiendo evidencia de dominio real',
+            'Porque restringe el acceso asincrónico a las lecturas teóricas y complica la navegación móvil',
+            'Porque obliga al docente a definir rúbricas analíticas detalladas para recalificar entregas',
           ],
           correcta: 1,
           explicacion:
@@ -361,10 +361,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms3-1',
           pregunta: '¿Por qué es impreciso afirmar que la brecha digital desaparece con solo entregar un teléfono móvil?',
           opciones: [
-            'Porque los teléfonos modernos no pueden abrir navegadores web',
-            'Porque persisten la brecha económica de conectividad y la brecha de competencias para usar la tecnología de forma segura y productiva',
-            'Porque ningún estudiante sabe encender una pantalla',
-            'Porque la brecha digital solo existe en áreas rurales sin electricidad',
+            'Porque la conectividad escolar depende únicamente de computadoras de escritorio con cable',
+            'Porque persisten los costos de datos y la falta de competencias críticas para aprovechar la red',
+            'Porque los navegadores móviles actuales no soportan estándares web educativos ni formularios',
+            'Porque la brecha digital se limita exclusivamente a zonas sin cobertura de telefonía básica',
           ],
           correcta: 1,
           explicacion:
@@ -375,10 +375,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms3-2',
           pregunta: '¿Qué ventaja directa ofrece una Aplicación Web Progresiva (PWA) bien optimizada para estudiantes con datos limitados?',
           opciones: [
-            'Obliga a descargar 2 GB de datos antes de mostrar la pantalla de inicio',
-            'Guarda en caché local la interfaz y las lecciones para consultarlas offline consumiendo tráfico mínimo solo al sincronizar entregas',
-            'Sustituye la base de datos del profesor por archivos en papel',
-            'Desactiva el cifrado HTTPS en redes móviles',
+            'Descarga de forma automática todos los paquetes multimedia en alta definición al iniciar sesión',
+            'Guarda lecciones en caché local para estudiar offline y sincroniza entregas con tráfico mínimo',
+            'Almacena las calificaciones únicamente en memoria temporal sin enviar respaldos al servidor',
+            'Desactiva la verificación de certificados TLS para acelerar la apertura en redes celulares',
           ],
           correcta: 1,
           explicacion:
@@ -389,10 +389,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms3-3',
           pregunta: '¿Qué recurso gráfico resulta más eficiente en consumo de datos para explicar esquemas técnicos dentro de un aula virtual?',
           opciones: [
-            'Un video sin comprimir de 300 MB en reproducción automática',
-            'Diagramas vectoriales ligeros (SVG) y tablas comparativas interactivas',
-            'Cuarenta fotografías RAW de cámara profesional por lección',
-            'Animaciones pesadas que requieren fibra óptica',
+            'Secuencias de video comprimido de diez minutos integradas al inicio de cada unidad teórica',
+            'Diagramas vectoriales ligeros (SVG) y tablas comparativas de texto estructurado',
+            'Galerías de capturas fotográficas en alta resolución incrustadas directamente en cada bloque',
+            'Animaciones interactivas externas cargadas en tiempo real desde servidores multimedia remotos',
           ],
           correcta: 1,
           explicacion:
@@ -403,10 +403,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms3-4',
           pregunta: 'Si un equipo redacta una respuesta en el aula y se interrumpe brevemente la señal móvil al pulsar Enviar, ¿qué mecanismo protege su esfuerzo?',
           opciones: [
-            'Borrar inmediatamente el formulario de la pantalla',
-            'Una cola local de sincronización pendiente que conserva el texto y lo reintenta al recuperar conexión',
-            'Reiniciar de fábrica el navegador',
-            'Cambiar de cuenta cada cinco minutos',
+            'Restablecer el formulario vacío en el navegador para evitar registros duplicados en caché',
+            'Conservar el envío en una cola local pendiente que reintenta sincronizar al volver la red',
+            'Cerrar la sesión estudiantil automáticamente hasta comprobar estabilidad total en la red móvil',
+            'Solicitar que el usuario vuelva a escribir el texto en una ventana nueva de modo incógnito',
           ],
           correcta: 1,
           explicacion:
@@ -417,10 +417,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms3-5',
           pregunta: '¿Por qué el software educativo ligero y gratuito como Moodle resulta estratégico en escuelas cubanas?',
           opciones: [
-            'Porque exige pagar licencias anuales costosas por estudiante',
-            'Porque puede desplegarse sobre infraestructura accesible, consumiendo pocos recursos y adaptándose al trabajo en equipos',
-            'Porque prohíbe acceder desde teléfonos Android',
-            'Porque elimina la función orientadora del profesor',
+            'Porque incluye licencias institucionales de almacenamiento ilimitado en nubes comerciales privadas',
+            'Porque opera en infraestructura accesible, consume pocos datos y soporta trabajo colaborativo',
+            'Porque funciona únicamente dentro de redes locales escolares desconectadas de navegadores móviles',
+            'Porque automatiza toda la docencia eliminando la necesidad de tutoría y revisión del profesor',
           ],
           correcta: 1,
           explicacion:
@@ -432,10 +432,10 @@ export const TELEFORMACION_COURSE: Course = {
           pregunta:
             'CASO INTEGRADOR: Dos asignaturas publican su curso virtual para 12mo grado. La Asignatura A exige descargar cinco videos de 400 MB semanales y conectarse en horario fijo nocturno; la Asignatura B ofrece guías ligeras disponibles sin conexión, foros asincrónicos y entregas en equipo sincronizables. Considerando las tres dimensiones de la brecha digital en Cuba, ¿qué evaluación técnica es más exacta?',
           opciones: [
-            'La Asignatura A reduce mejor la brecha porque todo video consume menos datos que el texto',
-            'La Asignatura B mitiga las brechas económica y de acceso mediante recursos ligeros asincrónicos, mientras el foro y tareas desarrollan la brecha de competencias',
-            'Ambas asignaturas generan exactamente el mismo impacto sin importar el peso de los archivos',
-            'La Asignatura B amplía la brecha digital al permitir trabajo colaborativo en equipos',
+            'La Asignatura A reduce mejor la brecha porque el video continuo reemplaza la lectura offline',
+            'La Asignatura B atenúa acceso y costos con formatos ligeros, y fortalece competencias activas',
+            'Ambas asignaturas impactan igual la inclusión si los estudiantes poseen teléfonos recientes',
+            'La Asignatura B amplía la brecha digital al organizar actividades colaborativas por equipos',
           ],
           correcta: 1,
           explicacion:
@@ -497,10 +497,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms4-1',
           pregunta: '¿Qué función académica cumple la sección de Anexos en un informe técnico sobre plataformas virtuales?',
           opciones: [
-            'Aportar evidencias visuales verificables (capturas de quizzes, foro y tareas) que respaldan lo afirmado en el desarrollo',
-            'Rellenar páginas con imágenes decorativas sin relación con el tema',
-            'Reemplazar por completo las conclusiones y recomendaciones',
-            'Ocultar los nombres de los integrantes del equipo',
+            'Aportar evidencias verificables de quizzes, foro y tareas que respaldan el desarrollo',
+            'Duplicar íntegramente las conclusiones finales para reforzar el cierre del informe',
+            'Sustituir la bibliografía formal mediante enlaces genéricos sin descripción técnica',
+            'Reemplazar las respuestas teóricas por capturas de pantalla sin contexto explicativo',
           ],
           correcta: 0,
           explicacion:
@@ -511,10 +511,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms4-2',
           pregunta: '¿Qué error compromete gravemente tanto el informe escrito como su validez ética académica?',
           opciones: [
-            'Incluir bibliografía consultada al final del documento',
-            'Copiar textualmente definiciones o capturas de otro equipo sin elaboración ni autoría propia',
-            'Usar subtítulos numerados para organizar las respuestas',
-            'Revisar la ortografía antes de exportar el documento',
+            'Ordenar las referencias bibliográficas consultadas al cierre del trabajo investigativo',
+            'Copiar fragmentos o evidencias de terceros sin elaboración analítica ni autoría propia',
+            'Estructurar el desarrollo mediante subtítulos numerados vinculados a cada pregunta guía',
+            'Revisar redacción y ortografía en equipo antes de exportar la versión final en PDF',
           ],
           correcta: 1,
           explicacion:
@@ -525,10 +525,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms4-3',
           pregunta: 'En una defensa oral por equipos, ¿qué práctica demuestra mayor dominio del tema ante el docente?',
           opciones: [
-            'Que un solo integrante lea rápidamente toda la presentación mientras los demás guardan silencio',
-            'Distribuir equitativamente la exposición, explicar con ejemplos propios usando apoyos breves y responder preguntas con seguridad',
-            'Memorizar tres definiciones sin entender qué significan las siglas',
-            'Proyectar páginas enteras de texto minúsculo para leerlas completas',
+            'Asignar al integrante con mejor memoria la lectura completa mientras el resto apoya visualmente',
+            'Repartir turnos, explicar con ejemplos propios y responder preguntas usando apoyos breves',
+            'Recitar definiciones literales del glosario para garantizar precisión terminológica absoluta',
+            'Proyectar el desarrollo textual íntegro para leer cada párrafo frente al tribunal evaluador',
           ],
           correcta: 1,
           explicacion:
@@ -539,10 +539,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms4-4',
           pregunta: '¿Cuál es el propósito específico de la Introducción en comparación con las Conclusiones?',
           opciones: [
-            'La Introducción presenta el tema, su relevancia y objetivos; las Conclusiones sintetizan los resultados y aprendizajes alcanzados',
-            'Ambos apartados deben copiar exactamente el mismo párrafo',
-            'La Introducción solo enumera libros sin explicar el problema',
-            'Las Conclusiones van antes de la portada',
+            'La Introducción sitúa tema y objetivos; las Conclusiones sintetizan hallazgos alcanzados',
+            'La Introducción resume la bibliografía; las Conclusiones reproducen los objetivos iniciales',
+            'La Introducción describe capturas de anexos; las Conclusiones enumeran los autores del equipo',
+            'Ambos apartados cumplen igual función resumen antes y después de la portada institucional',
           ],
           correcta: 0,
           explicacion:
@@ -553,10 +553,10 @@ export const TELEFORMACION_COURSE: Course = {
           id: 'qlms4-5',
           pregunta: '¿Por qué es importante incluir una sección formal de Bibliografía al cierre del informe?',
           opciones: [
-            'Para dar crédito riguroso a las fuentes consultadas y permitir que el lector verifique o profundice los conceptos',
-            'Porque ocupa espacio visual al final de la hoja',
-            'Para evitar hacer portada institucional',
-            'Para sustituir la participación en el foro del curso',
+            'Para acreditar las fuentes consultadas y permitir verificar o ampliar la base teórica',
+            'Para demostrar que el informe superó el mínimo de páginas exigido por la rúbrica oficial',
+            'Para compensar la ausencia de ejemplos prácticos propios dentro del desarrollo temático',
+            'Para reemplazar las evidencias de participación en el foro y cuestionarios de la plataforma',
           ],
           correcta: 0,
           explicacion:
@@ -568,10 +568,10 @@ export const TELEFORMACION_COURSE: Course = {
           pregunta:
             'CASO INTEGRADOR: Un equipo entrega un informe en PDF cuya portada es una hoja blanca con solo dos nombres, responde las preguntas teóricas en párrafos breves copiados de un blog sin mencionar Moodle ni ejemplos cubanos, omite capturas en los anexos y durante la exposición oral dos integrantes leen directamente del teléfono. ¿Qué combinación de fallos explica una evaluación deficiente en ambos bloques?',
           opciones: [
-            'Haber exportado el archivo en formato PDF y utilizar subtítulos ordenados',
-            'Incumplimiento de presentación formal, ausencia de elaboración propia contextualizada, falta de evidencia verificable en anexos y lectura mecánica sin apropiación oral',
-            'Haber trabajado en un equipo de cinco estudiantes dentro del mismo grupo',
-            'Incluir referencias bibliográficas y conclusiones coherentes con la introducción',
+            'Exportar el documento final en PDF estándar y dividir los temas con subtítulos numerados',
+            'Deficiente presentación formal, ausencia de análisis propio, falta de anexos y lectura mecánica',
+            'Trabajar de manera colaborativa en un equipo de cinco estudiantes pertenecientes al mismo grupo',
+            'Incluir referencias bibliográficas al cierre y alinear las conclusiones con los objetivos iniciales',
           ],
           correcta: 1,
           explicacion:

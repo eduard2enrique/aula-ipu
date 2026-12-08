@@ -1,4 +1,6 @@
 import type {
+  ForumEvaluationResult,
+  ForumPost,
   MoodleEvidenceSnapshot,
   ReferenceAnswerPattern,
 } from '../types/moodle.ts';
@@ -15,9 +17,165 @@ export const PREGUNTA4_TASK_TOTAL = 6;
 export const PREGUNTA4_QUIZ_MAX_PTS = 8;
 export const PREGUNTA4_TASK_MAX_PTS = 8;
 export const PREGUNTA4_FORUM_MAX_PTS = 4;
-export const PREGUNTA4_FORUM_UNIT_PTS = 2; // Exactamente 2 pts por aporte (máx. 2 aportes = 4 pts)
+export const PREGUNTA4_FORUM_UNIT_PTS = 2; // Referencia base: 2 pts por aporte sólido (máx. 4 pts por parámetros)
 export const PREGUNTA4_QUIZ_UNIT_PTS = PREGUNTA4_QUIZ_MAX_PTS / PREGUNTA4_QUIZ_TOTAL;
 export const PREGUNTA4_TASK_UNIT_PTS = PREGUNTA4_TASK_MAX_PTS / PREGUNTA4_TASK_TOTAL;
+
+export const FORUM_LMS_CRITERIA: LmsTapCriterion[] = [
+  {
+    id: 'participacion',
+    label: 'Participación y constancia',
+    detail: 'Cantidad de aportes originales publicados (meta: 2+ intervenciones reales).',
+    maxPuntos: 25,
+  },
+  {
+    id: 'argumentacion',
+    label: 'Argumentación y dominio técnico',
+    detail: 'Desarrollo claro con conceptos propios de ciberseguridad o teleformación.',
+    maxPuntos: 30,
+  },
+  {
+    id: 'interaccion',
+    label: 'Interacción en hilos y diálogo',
+    detail: 'Respuestas dentro de hilos, estados pedagógicos (🤔/⏳/💡) y valoración útil del grupo.',
+    maxPuntos: 25,
+  },
+  {
+    id: 'ejemplos',
+    label: 'Ejemplos y aporte práctico',
+    detail: 'Expone situaciones concretas del aula, redes sociales, protocolos o contexto cubano.',
+    maxPuntos: 20,
+  },
+];
+
+export function evaluateForumTeamScore(
+  teamPosts: ForumPost[],
+  override?: { puntos100?: number; retroalimentacion?: string }
+): ForumEvaluationResult {
+  if (override && typeof override.puntos100 === 'number' && !Number.isNaN(override.puntos100)) {
+    const safe100 = Math.max(0, Math.min(100, Math.round(override.puntos100)));
+    const safeBase4 = Math.round(((safe100 / 100) * PREGUNTA4_FORUM_MAX_PTS) * 10) / 10;
+    return {
+      puntos100: safe100,
+      puntosBase4: safeBase4,
+      criterios: {
+        participacion: Math.round((safe100 / 100) * 25),
+        argumentacion: Math.round((safe100 / 100) * 30),
+        interaccion: Math.round((safe100 / 100) * 25),
+        ejemplos: Math.max(
+          0,
+          safe100 -
+            Math.round((safe100 / 100) * 25) -
+            Math.round((safe100 / 100) * 30) -
+            Math.round((safe100 / 100) * 25)
+        ),
+      },
+      resumen:
+        override.retroalimentacion?.trim() ||
+        `Calificación recalificada por el profesor (${safeBase4} / ${PREGUNTA4_FORUM_MAX_PTS} pts).`,
+      gradedByTeacher: true,
+      teacherFeedback: override.retroalimentacion?.trim() || '',
+    };
+  }
+
+  if (!teamPosts || teamPosts.length === 0) {
+    return {
+      puntos100: 0,
+      puntosBase4: 0,
+      criterios: { participacion: 0, argumentacion: 0, interaccion: 0, ejemplos: 0 },
+      resumen: 'Sin intervenciones publicadas en el foro todavía.',
+      gradedByTeacher: false,
+    };
+  }
+
+  const count = teamPosts.length;
+  const participacion = count >= 2 ? 25 : 15;
+
+  let totalWords = 0;
+  let uniqueTokens = new Set<string>();
+  let domainHits = 0;
+  let hasThreadReply = false;
+  let hasPedagogicalState = false;
+  let helpfulReactions = 0;
+  let exampleHits = 0;
+
+  teamPosts.forEach((post) => {
+    const clean = String(post.mensaje || '')
+      .replace(/^\[\[reply:[^\]]+\]\]\s*/i, '')
+      .replace(/^@[^:\n]+:\s*/i, '')
+      .trim();
+    const { normalized, words, contentTokens } = normalizeAndTokenize(clean);
+    totalWords += words.length;
+    contentTokens.forEach((t) => uniqueTokens.add(t));
+
+    GENERAL_TECH_KEYWORDS.forEach((kw) => {
+      if (normalized.includes(kw)) domainHits += 1;
+    });
+
+    if (post.parentId) hasThreadReply = true;
+    if (post.estado && post.estado !== 'debate') hasPedagogicalState = true;
+    if (post.reacciones) {
+      helpfulReactions +=
+        (post.reacciones.entendi?.length || 0) +
+        (post.reacciones.util?.length || 0) +
+        (post.reacciones.duda?.length || 0);
+    }
+    if (
+      /(?:ejemplo|caso|whatsapp|sms|correo|telegram|instagram|tiktok|moodle|wifi|escuela|ipu|cuba|grupo|telefono|apk|enlace|contrasena|contraseña)/i.test(
+        normalized
+      )
+    ) {
+      exampleHits += 1;
+    }
+  });
+
+  const avgWords = totalWords / count;
+  const argumentacion =
+    avgWords >= 18 && uniqueTokens.size >= 16 && domainHits >= 2
+      ? 30
+      : avgWords >= 12 && uniqueTokens.size >= 10 && domainHits >= 1
+      ? 24
+      : avgWords >= 8 && uniqueTokens.size >= 6
+      ? 18
+      : 10;
+
+  let interaccion = count >= 2 ? 12 : 8;
+  if (hasThreadReply) interaccion += 7;
+  if (hasPedagogicalState) interaccion += 4;
+  if (helpfulReactions > 0) interaccion += Math.min(5, helpfulReactions * 2);
+  interaccion = Math.min(25, interaccion);
+
+  const ejemplos =
+    exampleHits >= 2 && avgWords >= 14
+      ? 20
+      : exampleHits >= 1 && avgWords >= 10
+      ? 16
+      : avgWords >= 10
+      ? 11
+      : 6;
+
+  const puntos100 = Math.max(
+    0,
+    Math.min(100, participacion + argumentacion + interaccion + ejemplos)
+  );
+  const puntosBase4 =
+    Math.round(((puntos100 / 100) * PREGUNTA4_FORUM_MAX_PTS) * 10) / 10;
+
+  const resumen =
+    puntos100 >= 85
+      ? `Evaluación automática (${puntosBase4}/4 pts): Participación activa, argumentos técnicos claros y diálogo efectivo en hilos.`
+      : puntos100 >= 60
+      ? `Evaluación automática (${puntosBase4}/4 pts): Buen aporte; puedes responder en otro hilo o añadir un ejemplo práctico para llegar a 4 pts.`
+      : `Evaluación automática (${puntosBase4}/4 pts): Participación inicial; amplía tus argumentos con ejemplos concretos y responde a compañeros.`;
+
+  return {
+    puntos100,
+    puntosBase4,
+    criterios: { participacion, argumentacion, interaccion, ejemplos },
+    resumen,
+    gradedByTeacher: false,
+  };
+}
 
 export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
   if (typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)) {
@@ -34,7 +192,10 @@ export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
       ? completedTasksRatio * (ev.promedioTareas / 100) * PREGUNTA4_TASK_MAX_PTS
       : completedTasksRatio * 4;
 
-  const foroPts = Math.min(PREGUNTA4_FORUM_MAX_PTS, Math.max(0, ev.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS);
+  const foroPts =
+    typeof ev.foroPuntosBase4 === 'number' && !Number.isNaN(ev.foroPuntosBase4)
+      ? Math.max(0, Math.min(PREGUNTA4_FORUM_MAX_PTS, ev.foroPuntosBase4))
+      : Math.min(PREGUNTA4_FORUM_MAX_PTS, Math.max(0, ev.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS);
   const penalty = Math.max(0, Number(ev.penalizacionReiniciosPts) || 0);
 
   return Math.max(

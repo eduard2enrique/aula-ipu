@@ -20,6 +20,8 @@ export {
   PREGUNTA4_QUIZ_UNIT_PTS,
   PREGUNTA4_TASK_UNIT_PTS,
   calculatePregunta4Base20,
+  FORUM_LMS_CRITERIA,
+  evaluateForumTeamScore,
   TASK_LMS_CRITERIA,
   TASK_REFERENCE_PATTERNS,
   DEFAULT_TASK_INSTRUCTIONS,
@@ -496,7 +498,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q1-1',
           pregunta: '¿Qué principio de la Tríada CIA garantiza que solo tú puedas leer tus mensajes privados?',
-          opciones: ['Disponibilidad', 'Confidencialidad', 'Velocidad de red', 'Compatibilidad'],
+          opciones: ['Disponibilidad', 'Confidencialidad', 'Integridad', 'Trazabilidad'],
           correcta: 1,
           explicacion:
             'La Confidencialidad protege los datos para que únicamente usuarios autorizados puedan acceder a ellos.',
@@ -504,7 +506,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q1-2',
           pregunta: 'Si alguien modifica sin permiso una nota en un documento compartido, ¿qué principio se vulneró?',
-          opciones: ['Integridad', 'Disponibilidad', 'Cifrado', 'Respaldo'],
+          opciones: ['Integridad', 'Disponibilidad', 'Confidencialidad', 'Redundancia'],
           correcta: 0,
           explicacion:
             'La Integridad asegura que la información se mantenga exacta y sin alteraciones no autorizadas.',
@@ -512,7 +514,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q1-3',
           pregunta: '¿Cómo se llama el engaño que manipula psicológicamente a una persona para que revele su contraseña?',
-          opciones: ['Firewall', 'Ingeniería Social', 'Copia de seguridad', 'Actualización'],
+          opciones: ['Fuerza Bruta', 'Ingeniería Social', 'Inyección SQL', 'Escaneo de Puertos'],
           correcta: 1,
           explicacion:
             'La Ingeniería Social explota la confianza o urgencia humana en lugar de una falla técnica.',
@@ -520,7 +522,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q1-4',
           pregunta: 'Un archivo APK de un enlace desconocido promete saldo gratis, pero roba tus contactos. Es un ejemplo de:',
-          opciones: ['Antivirus', 'Troyano / Malware', 'Certificado SSL', 'Autenticación 2FA'],
+          opciones: ['Cortafuegos móvil', 'Troyano / Malware', 'Certificado TLS', 'Autenticación 2FA'],
           correcta: 1,
           explicacion:
             'Un troyano aparenta ser una aplicación útil mientras ejecuta acciones ocultas maliciosas.',
@@ -528,7 +530,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q1-5',
           pregunta: 'Si un servidor escolar cae por exceso de tráfico y nadie puede entrar a clases, ¿qué pilar falla?',
-          opciones: ['Confidencialidad', 'Disponibilidad', 'Portabilidad', 'Privacidad'],
+          opciones: ['Confidencialidad', 'Disponibilidad', 'Integridad', 'Autenticación'],
           correcta: 1,
           explicacion:
             'La Disponibilidad garantiza que el servicio esté accesible cuando los usuarios autorizados lo necesiten.',
@@ -537,10 +539,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q1-6',
           pregunta: '¿Cuál es la defensa más efectiva para recuperar tus documentos si un ransomware cifra tu equipo?',
           opciones: [
-            'Pagar el rescate inmediatamente',
-            'Mantener copias de seguridad periódicas desconectadas o en la nube segura',
-            'Cambiar el fondo de pantalla',
-            'Desinstalar el navegador web',
+            'Negociar el pago parcial tras verificar la clave de descifrado ofrecida',
+            'Mantener copias de seguridad periódicas aisladas en soporte externo seguro',
+            'Reiniciar el sistema en modo seguro para restaurar extensiones antiguas',
+            'Ejecutar un limpiador de archivos temporales desde el navegador web',
           ],
           correcta: 1,
           explicacion:
@@ -551,9 +553,9 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: 'Una aplicación de linterna pide acceso a tus SMS y lista de contactos. ¿Qué principio aplicas al negarle esos permisos?',
           opciones: [
             'Principio de mínimo privilegio',
-            'Sobreexposición de datos',
-            'Ingeniería inversa',
-            'Acceso anónimo',
+            'Control de redundancia operativa',
+            'Cifrado asimétrico de transporte',
+            'Segmentación por subred privada',
           ],
           correcta: 0,
           explicacion:
@@ -563,10 +565,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q1-8',
           pregunta: 'ANÁLISIS CRÍTICO: Un estudiante instala una app pirata que intercepta sus SMS sin alterar notas ni tumbar el servidor escolar, logrando leer códigos bancarios. ¿Qué pilar se rompe primero?',
           opciones: [
-            'Acelera el procesador del móvil',
-            'La Confidencialidad, porque un tercero no autorizado accede a información secreta destinada solo al titular',
-            'Desactiva el brillo automático',
-            'Convierte los SMS en archivos PDF',
+            'La Disponibilidad, porque las aplicaciones ocultas consumen ancho de banda móvil continuo',
+            'La Confidencialidad, porque un tercero no autorizado accede a información privada del titular',
+            'La Integridad, porque el sistema modifica los permisos internos de la tarjeta SIM',
+            'La Redundancia, porque los mensajes dejan de respaldarse automáticamente en la nube',
           ],
           correcta: 1,
           explicacion:
@@ -576,10 +578,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q1-9',
           pregunta: '¿Qué significa reducir la "superficie de ataque" en tu teléfono o computadora personal?',
           opciones: [
-            'Aumentar el tamaño de la pantalla',
-            'Eliminar aplicaciones innecesarias, cerrar puertos o cuentas olvidadas para dejar menos puntos vulnerables',
-            'Compartir tu clave con todo tu equipo',
-            'Desactivar las actualizaciones del sistema',
+            'Aumentar el tamaño de las claves sin revisar permisos de aplicaciones instaladas',
+            'Eliminar apps sin uso, cerrar puertos y desactivar cuentas o accesos innecesarios',
+            'Compartir un único perfil administrador para simplificar la gestión de archivos',
+            'Pausar actualizaciones automáticas del sistema para evitar reinicios inesperados',
           ],
           correcta: 1,
           explicacion:
@@ -590,9 +592,9 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: 'En el Aula Virtual, las entregas autocalificadas se recalculan en el servidor para evitar que alguien edite su nota en el navegador. ¿Qué pilar de la Tríada CIA protege esta medida?',
           opciones: [
             'Integridad de las calificaciones',
-            'Bluetooth de corto alcance',
-            'Compresión multimedia',
-            'Brillo adaptativo',
+            'Disponibilidad de red en horarios pico',
+            'Confidencialidad de las lecturas PDF',
+            'Latencia reducida en sesiones móviles',
           ],
           correcta: 0,
           explicacion:
@@ -604,10 +606,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Un estudiante descarga fuera de tienda oficial una supuesta app educativa gratuita que solicita permisos de SMS, Accesibilidad y Almacenamiento. Días después, no falla la pantalla ni cae la red, pero sus compañeros reciben mensajes fraudulentos desde su cuenta y sus archivos escolares quedan cifrados exigiendo pago. ¿Qué secuencia técnica explica el incidente completo?',
           opciones: [
-            'Un corte eléctrico normal afectó únicamente la disponibilidad del cargador sin comprometer confidencialidad ni integridad',
-            'Al violar el principio de mínimo privilegio instalando un paquete no verificado, un troyano comprometió confidencialidad (lectura de SMS/sesiones) e integridad/disponibilidad (cifrado ransomware de archivos)',
-            'El sistema operativo comprimió los documentos automáticamente para ahorrar memoria interna por exceso de brillo',
-            'El navegador bloqueó el certificado TLS impidiendo que se instalara cualquier aplicación de calculadora',
+            'Una caída temporal del proveedor móvil interrumpió la disponibilidad local sin alterar ni exponer los archivos',
+            'Al ceder permisos excesivos a un APK sin verificar, un troyano rompió confidencialidad e integridad/disponibilidad',
+            'El sistema operativo comprimió archivos escolares automáticamente tras actualizar las políticas del almacenamiento',
+            'El navegador invalidó los certificados locales de la red impidiendo abrir documentos descargados en el equipo',
           ],
           correcta: 1,
           explicacion:
@@ -694,7 +696,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q2-1',
           pregunta: '¿Cuál de estas contraseñas ofrece mayor resistencia frente a un ataque por fuerza bruta?',
-          opciones: ['eduardo2008', '12345678', 'Brisa!Norte#49', 'qwertyuiop'],
+          opciones: ['Eduardo*2008', 'ClaveSegura12', 'Brisa!Norte#49', 'Qwerty!123456'],
           correcta: 2,
           explicacion:
             'Brisa!Norte#49 tiene 14 caracteres y mezcla mayúsculas, minúsculas, números y símbolos sin patrones triviales.',
@@ -703,10 +705,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-2',
           pregunta: 'Recibes un SMS diciendo "Su línea será bloqueada en 2 horas, confirme aquí: bit.ly/3xFake". ¿Qué debes hacer?',
           opciones: [
-            'Entrar rápido y poner mi clave para no perder la línea',
-            'Reenviar el enlace a mis amigos para avisar',
-            'No abrir el enlace, verificar directamente por los canales oficiales y borrar el SMS',
-            'Responder con mi nombre completo',
+            'Abrir el enlace en modo incógnito para comprobar si el dominio coincide con el operador',
+            'Reenviar la captura a otros grupos para consultar si alguien recibió el mismo aviso',
+            'Ignorar el enlace acortado, verificar en canales oficiales y eliminar el mensaje',
+            'Responder el SMS solicitando el número de caso técnico antes de ingresar credenciales',
           ],
           correcta: 2,
           explicacion:
@@ -716,10 +718,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-3',
           pregunta: '¿Qué ventaja principal aporta activar la verificación en dos pasos (2FA)?',
           opciones: [
-            'Aumenta la velocidad del Wi-Fi',
-            'Aunque alguien descubra tu contraseña, necesita un segundo código temporal para entrar',
-            'Elimina los anuncios del navegador',
-            'Permite usar contraseñas de 4 dígitos con seguridad',
+            'Cifra automáticamente las contraseñas guardadas dentro del historial del navegador',
+            'Exige un código temporal adicional incluso si alguien descubre tu contraseña real',
+            'Evita tener que usar frases clave largas en cuentas escolares o redes sociales',
+            'Detecta y bloquea enlaces de phishing antes de que lleguen a la bandeja SMS',
           ],
           correcta: 1,
           explicacion:
@@ -729,10 +731,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-4',
           pregunta: '¿Por qué es riesgoso conectarse sin precaución a una red Wi-Fi pública abierta?',
           opciones: [
-            'Porque gasta más batería inmediatamente',
-            'Porque el tráfico sin cifrar puede ser interceptado por terceros en la misma red',
-            'Porque borra las fotos del teléfono',
-            'Porque cambia la hora del dispositivo',
+            'Porque desactiva el bloqueador de ventanas emergentes del navegador móvil',
+            'Porque terceros en la misma red pueden espiar tráfico sin cifrar o suplantar accesos',
+            'Porque modifica los certificados TLS instalados de fábrica en el teléfono',
+            'Porque sincroniza automáticamente tus contactos locales con dispositivos cercanos',
           ],
           correcta: 1,
           explicacion:
@@ -743,9 +745,9 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Cómo se denomina el ataque en el que un intruso se interpone entre tu dispositivo y el router para espiar o alterar la comunicación?',
           opciones: [
             'Ataque Hombre en el Medio (Man-in-the-Middle)',
-            'Copia incremental',
-            'Autenticación biométrica',
-            'Compresión de archivos',
+            'Relleno de Credenciales (Credential Stuffing)',
+            'Suplantación por Typosquatting',
+            'Secuestro de Código TOTP',
           ],
           correcta: 0,
           explicacion:
@@ -755,10 +757,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-6',
           pregunta: '¿Qué demuestra el candado o certificado digital válido junto a una dirección HTTPS auténtica?',
           opciones: [
-            'Que la página no consume datos móviles',
-            'Que la conexión viaja cifrada y el sitio verificó su identidad mediante certificado TLS',
-            'Que el archivo descargado no tiene errores ortográficos',
-            'Que no hace falta usar contraseña',
+            'Que la página pertenece necesariamente a una institución oficial libre de engaños',
+            'Que la conexión viaja cifrada y el sitio validó su dominio con certificado TLS',
+            'Que todos los archivos alojados en ese servidor fueron revisados contra malware',
+            'Que las contraseñas escritas en el formulario quedan protegidas sin usar 2FA',
           ],
           correcta: 1,
           explicacion:
@@ -768,10 +770,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-7',
           pregunta: 'ANÁLISIS CRÍTICO: Un sitio falso tiene candado HTTPS válido pero la dirección dice "aulavirtua1-ipu.com" (con un número 1 en lugar de l). ¿Es seguro iniciar sesión ahí?',
           opciones: [
-            'Sí, porque cualquier candado HTTPS garantiza que el sitio pertenece a mi escuela',
-            'No: HTTPS cifra el viaje del dato, pero el dominio imita el nombre real (typosquatting) para enviar tu clave cifrada al servidor del atacante',
-            'Sí, si activo el modo avión antes de pulsar Enviar',
-            'Sí, porque los números en los enlaces aumentan la seguridad',
+            'Sí, porque el certificado TLS impide que un dominio fraudulento obtenga el candado',
+            'No, porque HTTPS cifra el envío hacia un dominio falso creado por typosquatting',
+            'Sí, siempre que la dirección muestre el candado y se abra en navegación privada',
+            'No, porque el navegador desactiva automáticamente el cifrado cuando hay números en la URL',
           ],
           correcta: 1,
           explicacion:
@@ -781,10 +783,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-8',
           pregunta: 'Un conocido te escribe por chat pidiendo el código de 6 dígitos que acaba de llegar por SMS a tu número porque "lo envió por error". ¿Qué está ocurriendo realmente?',
           opciones: [
-            'Un error inofensivo de la compañía telefónica',
-            'Un ataque para secuestrar tu cuenta de mensajería usando ese código único de activación',
-            'Una actualización automática de seguridad',
-            'Un regalo de datos móviles',
+            'Un desfase temporal del servidor SMS al sincronizar contactos repetidos en la agenda',
+            'Un intento de secuestrar tu cuenta de mensajería capturando ese código de activación',
+            'Una verificación rutinaria del operador para validar que el número sigue activo',
+            'Una copia de respaldo cifrada que requiere autorización mutua entre dos dispositivos',
           ],
           correcta: 1,
           explicacion:
@@ -795,9 +797,9 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta: '¿Qué ataque ocurre cuando los delincuentes toman pares usuario/clave filtrados de una web y los prueban automáticamente en correos, Moodle o bancos?',
           opciones: [
             'Credential Stuffing (relleno de credenciales)',
-            'Defragmentación de disco',
-            'Copia de seguridad diferencial',
-            'Navegación de incógnito',
+            'Envenenamiento de caché DNS (DNS Spoofing)',
+            'Ataque Hombre en el Medio (MitM)',
+            'Ingeniería Social por Vishing',
           ],
           correcta: 0,
           explicacion:
@@ -807,10 +809,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q2-10',
           pregunta: '¿Cuál opción ofrece un segundo factor (2FA) más robusto frente a ataques donde interceptan mensajes telefónicos?',
           opciones: [
-            'Usar el año de nacimiento como PIN',
-            'Una aplicación autenticadora que genera códigos temporales cada 30 segundos o llave física',
-            'Escribir la contraseña en un estado temporal',
-            'Desactivar el bloqueo de pantalla',
+            'Cambiar el código PIN de acceso cada mes usando combinaciones numéricas personales',
+            'Usar una app autenticadora TOTP o llave física independiente de la red celular',
+            'Solicitar los códigos temporales por correo electrónico de respaldo en vez de SMS',
+            'Ocultar el número telefónico del perfil manteniendo activo el envío por SMS clásico',
           ],
           correcta: 1,
           explicacion:
@@ -822,10 +824,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Un alumno utiliza la misma contraseña fuerte de 14 caracteres en un foro de videojuegos y en su correo escolar, y activa 2FA solo por SMS con vista previa visible en pantalla bloqueada. Tras filtrarse el foro de juegos, recibe una alerta de inicio de sesión mientras está en una red Wi-Fi abierta y un conocido le pide por chat "un código de 6 dígitos que llegó por error". ¿Qué combinación de defensas habría cerrado todas las brechas a la vez?',
           opciones: [
-            'Usar contraseñas de 6 dígitos iguales en todos los sitios y activar el modo oscuro del teléfono',
-            'Aplicar frases clave únicas por servicio mediante un gestor (frenando Credential Stuffing), migrar el 2FA a app autenticadora TOTP y jamás reenviar códigos OTP',
-            'Confiar en cualquier enlace que muestre el candado HTTPS aunque cambie letras del dominio oficial',
-            'Compartir el código recibido solo si el mensaje proviene de un contacto guardado previamente en la agenda',
+            'Conservar la misma contraseña de 14 caracteres por su alta entropía y ocultar alertas solo en Wi-Fi pública',
+            'Usar claves únicas con gestor, activar app autenticadora TOTP y nunca reenviar códigos OTP',
+            'Verificar únicamente que las páginas muestren candado HTTPS y responder solo a contactos agendados',
+            'Cambiar el 2FA por códigos enviados al correo escolar manteniendo la frase maestra compartida en ambos sitios',
           ],
           correcta: 1,
           explicacion:
@@ -912,10 +914,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-1',
           pregunta: '¿Cuál es la diferencia fundamental de seguridad entre los protocolos HTTP y HTTPS?',
           opciones: [
-            'HTTP es más moderno y cifra los datos',
-            'HTTPS cifra la comunicación con TLS para evitar que terceros lean tus credenciales y datos',
-            'HTTP solo funciona en teléfonos Android',
-            'HTTPS únicamente sirve para enviar imágenes',
+            'HTTP cifra únicamente los formularios mientras HTTPS cifra también las direcciones DNS',
+            'HTTPS añade cifrado TLS y verifica la identidad del servidor mediante certificado',
+            'HTTP opera sobre puerto 443 con cookies seguras mientras HTTPS usa el puerto 80',
+            'HTTPS comprime los archivos enviados sin verificar la autenticidad del sitio destino',
           ],
           correcta: 1,
           explicacion:
@@ -925,10 +927,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-2',
           pregunta: '¿Qué función cumple el protocolo DNS cuando escribes una dirección web en el navegador?',
           opciones: [
-            'Cifra los archivos PDF del curso',
-            'Traduce el nombre de dominio legible a la dirección IP del servidor',
-            'Bloquea automáticamente todas las contraseñas débiles',
-            'Sustituye al sistema operativo del teléfono',
+            'Verifica la validez criptográfica del certificado TLS emitido por el servidor',
+            'Traduce el nombre de dominio legible a la dirección IP numérica del servidor',
+            'Divide la información saliente en paquetes numerados para evitar pérdidas de red',
+            'Cifra los encabezados HTTP antes de salir por la conexión Wi-Fi o datos móviles',
           ],
           correcta: 1,
           explicacion:
@@ -937,7 +939,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q3-3',
           pregunta: 'Si necesitas administrar un servidor de forma remota por consola, ¿qué protocolo seguro debes elegir en lugar de Telnet?',
-          opciones: ['FTP simple', 'SSH (Secure Shell)', 'HTTP puerto 80', 'POP3 sin cifrar'],
+          opciones: ['SFTP (puerto 21)', 'SSH (Secure Shell)', 'SMTP (con STARTTLS)', 'IMAP (sobre TLS)'],
           correcta: 1,
           explicacion:
             'SSH cifra toda la sesión remota y las credenciales, mientras que Telnet las transmite en texto legible.',
@@ -946,10 +948,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-4',
           pregunta: '¿Qué protocolos participan principalmente en el envío y la sincronización del correo electrónico?',
           opciones: [
-            'SMTP para enviar e IMAP/POP3 para recibir mensajes',
-            'DNS para enviar y USB para recibir',
-            'Telnet para enviar y PNG para recibir',
-            'FTP para enviar y MP3 para recibir',
+            'SMTP para enviar e IMAP/POP3 para recibir y sincronizar mensajes',
+            'SSH para enviar y SFTP/FTP para descargar la bandeja de entrada',
+            'HTTP para enviar y TCP/DNS para sincronizar carpetas remotas',
+            'TLS para enviar y HTTP/UDP para almacenar adjuntos en el buzón',
           ],
           correcta: 0,
           explicacion:
@@ -959,10 +961,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-5',
           pregunta: '¿Por qué es peligroso subir archivos o enviar contraseñas mediante FTP clásico o HTTP sin TLS?',
           opciones: [
-            'Porque reduce la memoria RAM disponible',
-            'Porque los datos viajan en texto claro y pueden ser capturados en la red',
-            'Porque cambia el formato de PDF a Word',
-            'Porque elimina el historial local del navegador',
+            'Porque duplican la dirección IP pública del usuario en los registros del servidor',
+            'Porque las credenciales y datos viajan en texto claro legibles por terceros en red',
+            'Porque bloquean la resolución automática de nombres DNS en navegadores móviles',
+            'Porque impiden validar el límite de tiempo en formularios web de evaluación',
           ],
           correcta: 1,
           explicacion:
@@ -971,7 +973,12 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q3-6',
           pregunta: 'Si un administrador quiere transferir archivos cifrados hacia un servidor Moodle, ¿qué reemplazo directo de FTP debe configurar?',
-          opciones: ['Telnet', 'SFTP (SSH File Transfer Protocol)', 'DNS plano', 'HTTP puerto 80'],
+          opciones: [
+            'Telnet (Remote Terminal Console)',
+            'SFTP (SSH File Transfer Protocol)',
+            'SMTP (Simple Mail Transfer Protocol)',
+            'HTTP (Hypertext Transfer Protocol)',
+          ],
           correcta: 1,
           explicacion:
             'SFTP encapsula la transferencia de archivos sobre una sesión SSH cifrada.',
@@ -980,10 +987,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-7',
           pregunta: 'ANÁLISIS CRÍTICO: Al abrir un aula web escribes el dominio correcto, pero un atacante envenena el DNS local devolviendo su propia IP sin certificado válido. ¿Qué protege al estudiante?',
           opciones: [
-            'Ignorar la alerta roja del navegador y continuar',
-            'El navegador detecta que el certificado TLS no corresponde al dominio real y advierte/bloquea antes de enviar la clave',
-            'Desactivar el Wi-Fi después de escribir la clave',
-            'Usar protocolo HTTP sin cifrado',
+            'El protocolo TCP/IP rechaza automáticamente cualquier paquete procedente de una IP distinta',
+            'El navegador detecta que el certificado TLS no coincide con el dominio y alerta antes',
+            'Las cookies del navegador se borran solas antes de establecer la conexión con el router',
+            'El servidor DNS oficial bloquea el puerto 80 impidiendo cargar la pantalla de aviso',
           ],
           correcta: 1,
           explicacion:
@@ -993,10 +1000,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-8',
           pregunta: '¿Para qué sirve un cortafuegos (Firewall) en un servidor escolar o computadora personal?',
           opciones: [
-            'Para aumentar la resolución de los videos',
-            'Para filtrar qué puertos y conexiones entrantes o salientes están permitidos y bloquear accesos innecesarios',
-            'Para traducir automáticamente documentos a inglés',
-            'Para cargar más rápido la batería',
+            'Para traducir automáticamente dominios locales en direcciones IP cifradas',
+            'Para filtrar qué puertos y conexiones entrantes o salientes están permitidos',
+            'Para generar códigos temporales de verificación en dos pasos sin conexión',
+            'Para comprimir las copias de seguridad antes de enviarlas por correo electrónico',
           ],
           correcta: 1,
           explicacion:
@@ -1006,10 +1013,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q3-9',
           pregunta: '¿Por qué las plataformas web seguras guardan el token de sesión en una cookie con bandera HttpOnly?',
           opciones: [
-            'Para impedir que código JavaScript malicioso pueda robar el token desde el navegador',
-            'Para mostrar un color azul en la barra superior',
-            'Para permitir contraseñas de 2 letras',
-            'Para evitar el uso de protocolo DNS',
+            'Para impedir que scripts maliciosos en la página lean el token desde JavaScript',
+            'Para garantizar que la sesión funcione sin cifrado TLS en redes Wi-Fi abiertas',
+            'Para permitir que el token permanezca activo indefinidamente sin fecha de expiración',
+            'Para almacenar la contraseña original del estudiante cifrada dentro del historial',
           ],
           correcta: 0,
           explicacion:
@@ -1034,10 +1041,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Un administrador escolar configura el servidor del aula cerrando el puerto 23 (Telnet) y el puerto 21 (FTP) en el firewall, habilita únicamente el puerto 443 (HTTPS) y el puerto 22 (SSH/SFTP), y emite tokens de sesión en cookies HttpOnly. Días más tarde un estudiante intenta conectarse desde una cafetería y recibe "ERR_CERT_AUTHORITY_INVALID". ¿Cuál análisis técnico es completamente correcto?',
           opciones: [
-            'El firewall bloqueó el idioma español del navegador; basta con pulsar "Continuar de todos modos" para cifrar la sesión',
-            'El servidor protege tránsito y administración mediante TLS (443), SSH/SFTP (22) y cookies invisibles a scripts; la alerta indica posible interceptación o certificado ilegítimo en esa red y no debe omitirse',
-            'Las cookies HttpOnly obligan a usar HTTP puerto 80 cada vez que cambia el nombre DNS del servidor',
-            'Cerrar Telnet y FTP impide que el correo electrónico utilice SMTP y STARTTLS en el servidor',
+            'El firewall cerró las cookies HttpOnly en redes públicas; basta continuar manualmente para restablecer TLS',
+            'El servidor protege tránsito y consola con 443, 22 y HttpOnly; la alerta indica riesgo en esa red',
+            'Las cookies HttpOnly exigen abrir nuevamente el puerto 80 cuando el servidor resuelve nombres por DNS',
+            'Deshabilitar Telnet y FTP bloquea automáticamente el envío de correos por SMTP con cifrado STARTTLS',
           ],
           correcta: 1,
           explicacion:
@@ -1124,10 +1131,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-1',
           pregunta: 'En la regla de respaldo 3-2-1, ¿qué significa el número "1"?',
           opciones: [
-            'Guardar todas las copias en la misma carpeta del teléfono',
-            'Mantener al menos 1 copia fuera del equipo principal o desconectada',
-            'Cambiar de contraseña 1 vez al año',
-            'Usar solamente 1 aplicación de mensajería',
+            'Guardar al menos una versión diaria dentro de una carpeta oculta del mismo dispositivo',
+            'Mantener al menos una copia aislada fuera del equipo principal o en nube segura',
+            'Crear un único archivo comprimido que reúna todos los documentos del proyecto final',
+            'Utilizar exclusivamente un soporte físico extraíble para evitar copias duplicadas',
           ],
           correcta: 1,
           explicacion:
@@ -1137,10 +1144,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-2',
           pregunta: '¿Qué debes hacer primero si entregaste por error tu contraseña en una página phishing?',
           opciones: [
-            'Esperar varios días a ver si pasa algo',
-            'Cambiar esa contraseña de inmediato desde un equipo seguro, cerrar sesiones activas y activar 2FA',
-            'Apagar la pantalla sin cambiar la clave',
-            'Compartir el enlace en el grupo para preguntar',
+            'Eliminar el historial del navegador y cambiar la clave desde el mismo enlace recibido',
+            'Cambiar la clave desde un equipo limpio, revocar sesiones abiertas y activar 2FA',
+            'Esperar la notificación de acceso sospechoso para confirmar si la clave fue probada',
+            'Desinstalar el navegador móvil manteniendo abierta la sesión hasta expirar el token',
           ],
           correcta: 1,
           explicacion:
@@ -1150,10 +1157,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-3',
           pregunta: '¿Por qué es riesgoso dejar sesiones abiertas en computadoras compartidas del laboratorio?',
           opciones: [
-            'Porque la siguiente persona puede acceder a tu cuenta o modificar tus entregas',
-            'Porque reduce la resolución del monitor',
-            'Porque borra el sistema operativo',
-            'Porque impide usar el teclado',
+            'Porque el usuario siguiente puede acceder a tu cuenta o alterar tus entregas',
+            'Porque consume la memoria caché del navegador impidiendo abrir nuevos enlaces',
+            'Porque bloquea el acceso simultáneo del mismo equipo en la red del laboratorio',
+            'Porque deshabilita la verificación de certificados TLS al reiniciar el equipo',
           ],
           correcta: 0,
           explicacion:
@@ -1163,10 +1170,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-4',
           pregunta: 'Al guardar copias de tu Proyecto Final, ¿cuál es la estrategia más segura?',
           opciones: [
-            'Tener una sola copia en el teléfono sin respaldo',
-            'Conservar copia en la PC/teléfono, memoria USB probada y copia en la nube escolar',
-            'Enviar el archivo solo por SMS',
-            'Renombrar el archivo a .exe',
+            'Mantener tres copias organizadas por fecha dentro de carpetas distintas del mismo teléfono',
+            'Conservar copia en el equipo, memoria USB verificada y respaldo en la nube escolar',
+            'Enviar el documento terminado únicamente al grupo de mensajería para consultarlo en línea',
+            'Comprimir el archivo con contraseña en el escritorio sin copiarlo a soportes externos',
           ],
           correcta: 1,
           explicacion:
@@ -1176,10 +1183,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-5',
           pregunta: 'Si una app de calculadora pide permiso para leer tus mensajes SMS y cámara, ¿qué debes hacer?',
           opciones: [
-            'Aceptar todos los permisos para que abra rápido',
-            'Denegar esos permisos innecesarios y desinstalar la app si no es confiable',
-            'Reiniciar el router Wi-Fi',
-            'Compartir la app con todo el grupo',
+            'Conceder los permisos de forma temporal y revocarlos manualmente al cerrar la aplicación',
+            'Denegar esos permisos innecesarios y desinstalar la app si no proviene de fuente confiable',
+            'Permitir el acceso únicamente a los SMS manteniendo bloqueada la cámara del teléfono',
+            'Instalar la aplicación en modo sin conexión para evitar que lea notificaciones previas',
           ],
           correcta: 1,
           explicacion:
@@ -1189,10 +1196,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-6',
           pregunta: 'ANÁLISIS CRÍTICO: Un estudiante guarda 3 copias de su proyecto final en tres carpetas distintas dentro del MISMO teléfono. ¿Cumple la regla 3-2-1?',
           opciones: [
-            'Sí, porque hay 3 copias distintas',
-            'No, porque están en 1 solo soporte físico y 0 copias fuera del equipo: si falla o entra ransomware pierde las 3',
-            'Sí, siempre que cada carpeta tenga nombre distinto',
-            'Sí, si reinicia el teléfono cada noche',
+            'Sí, porque conserva tres archivos independientes que permiten restaurar versiones previas',
+            'No, porque usa un único soporte sin copia externa y un fallo o ransomware borra todo',
+            'Sí, siempre que una de las carpetas permanezca comprimida y protegida con contraseña local',
+            'No, porque la regla exige obligatoriamente cuatro copias distribuidas en nubes comerciales',
           ],
           correcta: 1,
           explicacion:
@@ -1202,10 +1209,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-7',
           pregunta: 'Si reutilizabas la misma contraseña en el correo y en una red social filtrada, al enterarte de la brecha debes:',
           opciones: [
-            'Cambiar solo la de la red social',
-            'Cambiar las contraseñas de TODAS las cuentas donde usabas esa clave, poniéndoles claves únicas y 2FA',
-            'Borrar tu foto de perfil',
-            'Esperar un mes para comprobar si alguien entra',
+            'Cambiar únicamente la clave de la red social afectada para mantener acceso en las demás',
+            'Cambiar todas las cuentas donde repetías esa clave usando frases únicas y 2FA activo',
+            'Activar la autenticación en dos pasos manteniendo la contraseña original en el correo',
+            'Esperar a recibir alertas de inicio de sesión antes de modificar cuentas secundarias',
           ],
           correcta: 1,
           explicacion:
@@ -1215,10 +1222,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-8',
           pregunta: '¿Por qué es importante ocultar la vista previa de mensajes SMS cuando la pantalla del teléfono está bloqueada?',
           opciones: [
-            'Porque ahorra almacenamiento interno',
-            'Porque impide que alguien cercano lea códigos temporales de 2FA sin desbloquear el teléfono',
-            'Porque acelera la carga inalámbrica',
-            'Porque aumenta la calidad de las fotografías',
+            'Porque reduce el consumo en segundo plano de las aplicaciones de mensajería y datos',
+            'Porque evita que terceros lean códigos OTP temporales sin desbloquear el dispositivo',
+            'Porque cifra automáticamente los mensajes entrantes antes de guardarlos en la tarjeta SIM',
+            'Porque impide que aplicaciones externas soliciten permisos de lectura sobre el historial SMS',
           ],
           correcta: 1,
           explicacion:
@@ -1228,10 +1235,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-9',
           pregunta: '¿Cuál es el primer paso de contención técnica si notas que instalaste un archivo APK malicioso en tu teléfono?',
           opciones: [
-            'Desconectar Wi-Fi y datos móviles para frenar el envío de información hacia el exterior',
-            'Reenviar el archivo a un compañero para probar',
-            'Subir el brillo al máximo',
-            'Abrir la banca móvil inmediatamente desde el mismo equipo infectado',
+            'Desconectar Wi-Fi y datos móviles para cortar el envío oculto de información al exterior',
+            'Abrir la banca móvil y el correo desde ese equipo para verificar si hubo transferencias',
+            'Reiniciar el navegador web y limpiar cookies manteniendo activas las redes disponibles',
+            'Compartir el instalador con otro dispositivo del grupo para analizar si pide los mismos permisos',
           ],
           correcta: 0,
           explicacion:
@@ -1241,10 +1248,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q4-10',
           pregunta: '¿Qué hábito garantiza que un respaldo del Proyecto Final realmente servirá si falla tu computadora?',
           opciones: [
-            'Guardar el archivo sin volverlo a abrir jamás',
-            'Probar que la copia en la USB o nube abre completa en otro dispositivo antes del día de la entrega',
-            'Cambiarle la extensión .docx a .txt',
-            'Comprimirlo sin verificar su contenido',
+            'Copiar el archivo en dos carpetas locales distintas manteniendo el mismo nombre original',
+            'Comprobar que la copia en USB o nube abre íntegra en otro dispositivo antes de entregar',
+            'Comprimir el documento en formato ZIP sin verificar si el archivo interno quedó dañado',
+            'Guardar el enlace web del borrador en el historial del navegador del equipo principal',
           ],
           correcta: 1,
           explicacion:
@@ -1256,10 +1263,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Tres horas antes de defender su Proyecto Final, una estudiante nota en el laboratorio escolar que abrió un enlace phishing en su teléfono, dejó su sesión del correo abierta en la PC compartida y solo tiene su informe en una memoria USB que aún no ha probado. ¿Cuál secuencia de respuesta protege simultáneamente sus cuentas y su proyecto?',
           opciones: [
-            'Borrar el historial del navegador, enviar la contraseña vieja por SMS a un amigo y formatear la USB sin revisar',
-            'Cerrar sesión en la PC del laboratorio, desde un equipo limpio cambiar claves y activar 2FA revocando sesiones abiertas, y comprobar cuanto antes la apertura del informe en otro equipo creando copia adicional en nube/teléfono (3-2-1)',
-            'Apagar el monitor de la PC sin cerrar sesión y copiar el mismo archivo en tres carpetas dentro de la misma USB',
-            'Esperar a terminar la defensa oral de la tarde antes de cambiar contraseñas o revocar sesiones activas',
+            'Limpiar el historial del navegador compartido, desconectar la USB y cambiar la clave al terminar el día',
+            'Cerrar la PC, cambiar claves y activar 2FA desde equipo limpio, y probar/duplicar la USB',
+            'Apagar el monitor del laboratorio y copiar el informe en tres carpetas diferentes dentro de la misma USB',
+            'Cambiar únicamente la clave del teléfono manteniendo abierta la sesión del correo en la PC escolar',
           ],
           correcta: 1,
           explicacion:
@@ -1357,10 +1364,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-1',
           pregunta: '¿Qué define con mayor precisión a Moodle dentro del ámbito educativo?',
           opciones: [
-            'Un editor de texto sin conexión como Bloc de notas',
-            'Un sistema de gestión del aprendizaje (LMS) de código abierto diseñado para aulas virtuales interactivas basadas en el constructivismo social',
-            'Una red social de entretenimiento exclusivamente para subir videos',
-            'Un antivirus para teléfonos Android',
+            'Un repositorio documental para almacenar archivos PDF compartidos sin seguimiento',
+            'Un sistema LMS de código abierto orientado a aulas virtuales y constructivismo social',
+            'Una plataforma de videoconferencias sincrónicas pensada para sustituir libros impresos',
+            'Un gestor administrativo de expedientes escolares desconectado de evaluaciones en línea',
           ],
           correcta: 1,
           explicacion:
@@ -1370,10 +1377,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-2',
           pregunta: '¿Por qué es incompleto decir que los métodos interactivos de Moodle son "solo foro y quiz"?',
           opciones: [
-            'Porque Moodle no permite hacer cuestionarios',
-            'Porque cada herramienta cumple una función pedagógica distinta: debate asincrónico (foro), comprobación cronometrada (quiz), entregas con rúbrica (tareas) y práctica activa',
-            'Porque únicamente los profesores pueden escribir en la plataforma',
-            'Porque los métodos interactivos sirven solo para cambiar colores de pantalla',
+            'Porque en Moodle todas las actividades utilizan exactamente el mismo tipo de calificación fija',
+            'Porque articula debate (foro), medición cronometrada (quiz), tareas con rúbrica y práctica',
+            'Porque únicamente el profesor puede iniciar hilos de debate y modificar entregas enviadas',
+            'Porque los cuestionarios cumplen una función meramente recreativa sin peso en el curso',
           ],
           correcta: 1,
           explicacion:
@@ -1383,10 +1390,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-3',
           pregunta: '¿Qué abarca realmente el concepto de "brecha digital" en el contexto educativo?',
           opciones: [
-            'Únicamente el tamaño de la pantalla del teléfono',
-            'Las desigualdades en acceso a conectividad/dispositivos y también en habilidades digitales para aprovechar las TIC de forma segura y formativa',
-            'El color de la portada de un documento de Word',
-            'La velocidad de escritura en teclado mecánico',
+            'Únicamente las diferencias de velocidad de procesador entre teléfonos y computadoras',
+            'Desigualdades en acceso físico, costo de datos y competencias digitales formativas',
+            'Solo la distancia geográfica entre los centros escolares y las torres de telefonía móvil',
+            'El contraste entre quienes utilizan software propietario y quienes usan aplicaciones móviles',
           ],
           correcta: 1,
           explicacion:
@@ -1396,10 +1403,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-4',
           pregunta: '¿Por qué Moodle resulta estratégico para escuelas e institutos preuniversitarios en Cuba?',
           opciones: [
-            'Porque exige obligatoriamente internet de fibra óptica de 1 Gbps en cada casa',
-            'Porque es software libre sin costo de licencia, adaptable a redes nacionales y teléfonos con bajo consumo de datos',
-            'Porque reemplaza por completo la presencia y guía del profesor',
-            'Porque impide descargar documentos para leer offline',
+            'Porque exige servidores comerciales externos con licencias pagadas por matrícula anual',
+            'Porque es software libre sin costo de licencia, adaptable a redes locales y móviles ligeros',
+            'Porque sustituye el acompañamiento pedagógico del docente por respuestas automáticas fijas',
+            'Porque obliga a transmitir clases en video HD continuo como requisito de acreditación',
           ],
           correcta: 1,
           explicacion:
@@ -1409,10 +1416,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-5',
           pregunta: '¿Qué principio de seguridad justifica que en un aula virtual solo el profesor pueda reiniciar intentos o recalificar entregas?',
           opciones: [
-            'Integridad evaluativa y separación de roles (control de acceso basado en rol)',
-            'Reducción del brillo de pantalla',
-            'Compresión ZIP automática',
-            'Publicidad dirigida',
+            'Integridad evaluativa y control de acceso basado en roles (RBAC)',
+            'Redundancia de copias locales mediante sincronización asíncrona',
+            'Cifrado simétrico de sesiones entre navegadores móviles del grupo',
+            'Compresión de recursos multimedia en caché sin conexión permanente',
           ],
           correcta: 0,
           explicacion:
@@ -1422,10 +1429,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-6',
           pregunta: 'ANÁLISIS CRÍTICO: En un grupo de 12mo grado, varios equipos tienen pocos datos móviles y comparten un teléfono por equipo. ¿Cuál combinación en Moodle ayuda más a reducir la brecha digital?',
           opciones: [
-            'Publicar únicamente videos 4K de 2 horas para ver en vivo',
-            'Combinar guías PDF descargables offline con trabajo colaborativo por equipos y envíos ligeros sincronizados',
-            'Eliminar todas las evaluaciones del curso',
-            'Pedir contraseñas de 4 números iguales para todos los grupos',
+            'Transmitir sesiones diarias de video en vivo manteniendo los textos solo en línea',
+            'Combinar guías descargables offline con trabajo en equipos y envíos ligeros',
+            'Sustituir todas las tareas evaluadas por lecturas extensas sin interacción grupal',
+            'Permitir compartir una misma contraseña única entre los distintos equipos del aula',
           ],
           correcta: 1,
           explicacion:
@@ -1435,10 +1442,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-7',
           pregunta: 'En el Proyecto Final de este curso, la Pregunta 4 vale 20 puntos exactos. ¿Cómo se distribuyen esos 20 puntos en Moodle?',
           opciones: [
-            'De copiar la portada de otro equipo',
-            'De Quizzes (8 pts máx.), Tareas (8 pts máx.) y Foro (4 pts máx., 2 pts por aporte)',
-            'De instalar cualquier juego en el teléfono',
-            'Exclusivamente de la nota de asistencia física',
+            'De Portada (4 pts), Introducción (8 pts) y Bibliografía formal (8 pts)',
+            'De Quizzes (8 pts), Tareas (8 pts) y Foro evaluado por parámetros (4 pts)',
+            'De Defensa oral (10 pts), Anexos visuales (6 pts) y Asistencia (4 pts)',
+            'De Laboratorio de claves (10 pts), Foro (5 pts) y Portada creativa (5 pts)',
           ],
           correcta: 1,
           explicacion:
@@ -1448,10 +1455,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-8',
           pregunta: '¿En qué se apoya el enfoque pedagógico del "constructivismo social" sobre el que está diseñado Moodle?',
           opciones: [
-            'En memorizar textos en silencio sin interactuar jamás',
-            'En aprender activamente construyendo conocimiento junto a otros mediante debate, retroalimentación y resolución de tareas reales',
-            'En impedir que el profesor responda dudas',
-            'En ocultar todos los materiales de estudio',
+            'En estudiar lecturas de manera individual y memorizar definiciones sin intervención grupal',
+            'En construir conocimiento debatiendo con pares, aplicando conceptos y recibiendo guía',
+            'En limitar la interacción al envío unilateral de cuestionarios de opción múltiple',
+            'En reemplazar el seguimiento del docente por evaluaciones totalmente anónimas',
           ],
           correcta: 1,
           explicacion:
@@ -1461,10 +1468,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-9',
           pregunta: 'Si en el Proyecto Final entregas un informe con portada en hoja blanca sin estética ni datos completos, ¿qué ocurre según la rúbrica oficial?',
           opciones: [
-            'Obtienes 10 puntos extra',
-            'Se aplican descuentos directos en Portada (-3 pts por hoja blanca) y faltan criterios obligatorios',
-            'No influye en absoluto en el informe',
-            'Aumenta la nota de la defensa oral',
+            'Se evalúa únicamente el desarrollo teórico sin afectar el puntaje de estructura',
+            'Se aplican descuentos directos en Portada (-3 pts por hoja blanca) y faltan criterios',
+            'Se transfiere automáticamente la penalización al bloque de la defensa oral de 60 pts',
+            'No recibe descuento siempre que las conclusiones y anexos estén correctamente ordenados',
           ],
           correcta: 1,
           explicacion:
@@ -1474,10 +1481,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q5-10',
           pregunta: '¿Qué valor real tienen los "Anexos propuestos" dentro del informe del Proyecto Final?',
           opciones: [
-            'Valen lo mismo que Introducción o Conclusiones (10/100) y demuestran con capturas reales el trabajo del equipo en el simulador',
-            'Son opcionales y no llevan capturas',
-            'Solo sirven para pegar memes',
-            'Sustituyen la defensa oral de 60 puntos',
+            'Valen igual que Introducción o Conclusiones (10/100) y demuestran el trabajo con capturas',
+            'Son opcionales dentro de la rúbrica y solo suman puntos si faltan respuestas teóricas',
+            'Tienen un valor simbólico de 2 puntos y no requieren evidencias de quizzes ni foro',
+            'Sustituyen la calificación obtenida en la Pregunta 4 cuando el documento se envía en PDF',
           ],
           correcta: 0,
           explicacion:
@@ -1489,10 +1496,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Un departamento docente evalúa dos estrategias para su aula virtual de 12mo grado: la Estrategia X distribuye únicamente archivos PDF por un canal de mensajería sin separación de roles ni control de copias; la Estrategia Y implementa un entorno modular tipo Moodle con acceso ligero offline, aislamiento entre consola docente y aula estudiantil, foro en hilos con anti-copia y cuestionarios cronometrados. ¿Qué diagnóstico académico-técnico es rigurosamente cierto?',
           opciones: [
-            'La Estrategia X cumple íntegramente con el constructivismo social porque los chats ordenan mejor las notas oficiales',
-            'La Estrategia Y consolida trazabilidad, integridad evaluativa y aprendizaje activo reduciendo la brecha de acceso y competencias, mientras la Estrategia X queda en simple repositorio pasivo vulnerable',
-            'Ambas estrategias ofrecen exactamente la misma seguridad sobre calificaciones y autoría de entregas',
-            'La Estrategia Y amplía la brecha digital al utilizar materiales ligeros accesibles sin conexión constante',
+            'La Estrategia X cumple mejor el constructivismo social porque los chats ordenan entregas por fecha',
+            'La Estrategia Y asegura trazabilidad, integridad y aprendizaje activo mitigando brechas digitales',
+            'Ambas estrategias ofrecen equivalente integridad sobre calificaciones y autoría estudiantil real',
+            'La Estrategia Y amplía la brecha digital al habilitar lectura offline y límite de intentos',
           ],
           correcta: 1,
           explicacion:
@@ -1589,10 +1596,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-1',
           pregunta: '¿Qué describe con mayor exactitud el concepto de "huella digital"?',
           opciones: [
-            'Únicamente el lector de huellas dactilares en la pantalla del teléfono',
-            'El rastro permanente de datos, publicaciones, metadatos e interacciones que dejas al usar Internet y redes sociales',
-            'Un archivo temporal que se borra solo al apagar el teléfono',
-            'El tamaño de almacenamiento de tu tarjeta microSD',
+            'Los datos biométricos almacenados localmente para desbloquear aplicaciones bancarias',
+            'El rastro permanente de publicaciones, metadatos y actividad al navegar e interactuar',
+            'El historial temporal de navegación que desaparece al cerrar una ventana privada',
+            'La dirección IP asignada por el router mientras el equipo permanece conectado al Wi-Fi',
           ],
           correcta: 1,
           explicacion:
@@ -1602,10 +1609,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-2',
           pregunta: '¿Por qué es riesgoso publicar historias en tiempo real mostrando el frente de tu escuela, tu horario fijo o documentos personales (oversharing)?',
           opciones: [
-            'Porque reduce la memoria RAM del teléfono',
-            'Porque expone tus rutinas, ubicación física y datos personales a desconocidos para suplantación o acoso',
-            'Porque hace que Internet funcione más lento',
-            'Porque cambia automáticamente el idioma de tu cuenta',
+            'Porque permite que las aplicaciones indexen tus contactos locales en buscadores públicos',
+            'Porque revela tus rutinas, ubicación física y datos privados facilitando suplantación o acoso',
+            'Porque desactiva automáticamente el cifrado de extremo a extremo en los chats vinculados',
+            'Porque incrementa la recopilación de metadatos EXIF cuando el video supera los 30 segundos',
           ],
           correcta: 1,
           explicacion:
@@ -1615,10 +1622,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-3',
           pregunta: '¿Qué ajuste básico en WhatsApp o Telegram impide que un atacante secuestre tu cuenta aunque logre leer tu SMS de activación?',
           opciones: [
-            'Poner un fondo de chat oscuro',
-            'Activar la Verificación en dos pasos (PIN propio dentro de la app de mensajería)',
-            'Silenciar todos los grupos escolares',
-            'Cambiar el tono de llamada',
+            'Restringir la visibilidad de foto de perfil y última conexión a "Solo mis contactos"',
+            'Activar la verificación en dos pasos mediante un PIN propio dentro de la aplicación',
+            'Desactivar las notificaciones emergentes cuando la pantalla del equipo está bloqueada',
+            'Cerrar manualmente los chats recientes antes de conectarse a redes Wi-Fi compartidas',
           ],
           correcta: 1,
           explicacion:
@@ -1627,7 +1634,7 @@ export const CYBERSECURITY_COURSE: Course = {
         {
           id: 'q6-4',
           pregunta: '¿Cómo se llama la práctica maliciosa de investigar y publicar en redes datos privados de una persona (dirección, teléfono real, familia) para intimidarla?',
-          opciones: ['Cifrado simétrico', 'Doxing', 'Copia 3-2-1', 'Actualización OTA'],
+          opciones: ['Oversharing', 'Doxing', 'Typosquatting', 'Sextorsión'],
           correcta: 1,
           explicacion:
             'El doxing consiste en exponer públicamente información privada de alguien sin su consentimiento para acosar o extorsionar.',
@@ -1636,10 +1643,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-5',
           pregunta: 'Si en un grupo estudiantil circula un video o captura humillante de un compañero, ¿cuál es la conducta ética y segura?',
           opciones: [
-            'Reenviarlo rápido a otros grupos para opinar',
-            'No reenviarlo, rechazar el ciberacoso, reportar el contenido y apoyar o informar a un adulto/docente',
-            'Descargarlo como estado de WhatsApp',
-            'Cambiarle el título y subirlo a otra red',
+            'Consultar en el mismo grupo quién originó la imagen para advertirle en privado',
+            'No reenviarlo, rechazar el ciberacoso, reportar el contenido y avisar a un docente o adulto',
+            'Guardar la captura sin comentarla y silenciar el chat hasta que los demás la eliminen',
+            'Reenviar el aviso a otro grupo cercano alertando sobre el perfil que publicó la imagen',
           ],
           correcta: 1,
           explicacion:
@@ -1649,10 +1656,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-6',
           pregunta: '¿Por qué conviene configurar en tus redes quién puede agregarte a grupos y ver tu foto de perfil como "Solo mis contactos"?',
           opciones: [
-            'Para evitar que números desconocidos te metan en grupos de estafas o usen tu foto para suplantarte',
-            'Para ahorrar espacio en la galería',
-            'Para que tus contactos no puedan leer tareas',
-            'Para desactivar el Bluetooth automáticamente',
+            'Para impedir que desconocidos te agreguen a grupos maliciosos o usen tu foto para clonar',
+            'Para cifrar de extremo a extremo los metadatos EXIF de todas las imágenes enviadas',
+            'Para evitar que las aplicaciones externas soliciten permisos sobre tu correo electrónico',
+            'Para bloquear automáticamente enlaces acortados enviados desde números agendados',
           ],
           correcta: 0,
           explicacion:
@@ -1662,10 +1669,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-7',
           pregunta: 'Un "test de personalidad" en una red social te pide iniciar sesión con tu cuenta principal y conceder permiso para ver correo, amigos y publicaciones privadas. ¿Qué debes hacer?',
           opciones: [
-            'Aceptar todo porque el test parece divertido',
-            'Rechazar los permisos: las apps virales suelen recolectar datos personales y contactos para spam o ingeniería social',
-            'Compartir tu contraseña del correo en el formulario',
-            'Usar la cuenta del profesor',
+            'Conceder el acceso de lectura y revocar el permiso al finalizar el test en unos minutos',
+            'Rechazar los permisos porque esas apps recolectan datos y contactos para spam o engaños',
+            'Iniciar sesión con modo incógnito para impedir que la plataforma registre tu correo real',
+            'Aceptar únicamente el acceso a tu lista de amigos manteniendo oculto el correo principal',
           ],
           correcta: 1,
           explicacion:
@@ -1675,10 +1682,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-8',
           pregunta: 'ANÁLISIS CRÍTICO: Un estudiante borra hoy de Instagram una foto comprometedora que subió hace 10 minutos, convencido de que desapareció de Internet. ¿Por qué esa idea es falsa?',
           opciones: [
-            'Porque Instagram borra las cuentas automáticamente',
-            'Porque durante esos 10 minutos otros pudieron capturar pantalla, reenviar la imagen o guardarla en caché, perdiendo el control tras publicarla',
-            'Porque las fotos borradas se imprimen automáticamente',
-            'Porque solo desaparecen si apagas el router Wi-Fi',
+            'Porque las plataformas conservan copias públicas visibles en buscadores por 30 días',
+            'Porque terceros pudieron capturar pantalla o reenviar la imagen perdiendo el control',
+            'Porque al eliminar una publicación solo se oculta el texto manteniendo la imagen visible',
+            'Porque los metadatos EXIF replican la fotografía original dentro de la galería del grupo',
           ],
           correcta: 1,
           explicacion:
@@ -1688,10 +1695,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-9',
           pregunta: '¿Qué información oculta suelen contener los metadatos EXIF cuando envías una foto original tomada con el teléfono como "Documento"?',
           opciones: [
-            'Únicamente el color del borde de la foto',
-            'Fecha, hora, modelo exacto del dispositivo y en ocasiones coordenadas GPS del lugar donde se tomó',
-            'La contraseña de tu cuenta de correo',
-            'La lista de materias aprobadas',
+            'El historial de ediciones recientes y el listado de dispositivos vinculados a tu cuenta',
+            'Fecha, hora, modelo exacto de dispositivo y posibles coordenadas GPS de la toma',
+            'Los contactos etiquetados en la imagen junto al número telefónico del propietario',
+            'Las contraseñas guardadas en caché y el identificador de red Wi-Fi del laboratorio',
           ],
           correcta: 1,
           explicacion:
@@ -1701,10 +1708,10 @@ export const CYBERSECURITY_COURSE: Course = {
           id: 'q6-10',
           pregunta: 'Si alguien sufre extorsión en redes sociales bajo amenaza de difundir una foto si no entrega dinero o más fotos (sextorsión), ¿qué debe hacer primero?',
           opciones: [
-            'Ceder inmediatamente y enviar lo que pide el agresor',
-            'No ceder ni pagar, guardar capturas de prueba, bloquear y pedir ayuda inmediata a familia o docentes para denunciar',
-            'Borrar todas las pruebas y guardar silencio por vergüenza',
-            'Crear otro perfil falso para pelear con el agresor',
+            'Responder pidiendo una prórroga mientras borra inmediatamente toda la conversación previa',
+            'No ceder ni pagar, guardar capturas de prueba, bloquear y buscar apoyo adulto para denunciar',
+            'Cambiar su foto de perfil y nombre de usuario sin conservar capturas del agresor',
+            'Crear una cuenta secundaria para intentar negociar la eliminación definitiva del archivo',
           ],
           correcta: 1,
           explicacion:
@@ -1716,10 +1723,10 @@ export const CYBERSECURITY_COURSE: Course = {
           pregunta:
             'DESAFÍO INTEGRADOR: Un estudiante envía por chat como "Documento" sin comprimir una fotografía con uniforme escolar tomada frente a su edificio; además tiene la foto de perfil abierta a "Todos" y no activó el PIN interno de 2FA en WhatsApp. Semanas después un desconocido crea un perfil clonado con su foto, deduce su horario y exige dinero amenazando con difundir datos familiares (doxing). ¿Qué cadena de fallos y respuesta correcta explica el caso?',
           opciones: [
-            'El problema ocurrió únicamente por usar modo oscuro; la solución es borrar de inmediato todos los mensajes recibidos y pagar una pequeña suma',
-            'Los metadatos EXIF del archivo sin comprimir, el oversharing del uniforme y el perfil abierto facilitaron el doxing y la suplantación; debe preservar capturas sin ceder ni pagar, bloquear, activar PIN 2FA y denunciar con respaldo adulto',
-            'Enviar imágenes como "Documento" elimina automáticamente las coordenadas GPS y oculta el modelo de dispositivo',
-            'Basta con borrar la foto original del teléfono para que desaparezcan todas las copias guardadas por terceros',
+            'El envío como documento eliminó el GPS, pero el modo público habilitó la suplantación; debe borrar el chat y cambiar número',
+            'Los EXIF intactos, el oversharing y el perfil abierto facilitaron doxing y clonación; debe guardar pruebas, no pagar, activar PIN 2FA y denunciar',
+            'La falta de 2FA permitió leer su historial EXIF; basta configurar los grupos en "Mis contactos" y responder una advertencia formal',
+            'Al borrar la foto original desaparecen los metadatos difundidos; luego conviene cerrar sesiones y negociar sin bloquear la cuenta',
           ],
           correcta: 1,
           explicacion:
