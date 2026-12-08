@@ -5,12 +5,15 @@ import {
   LogIn,
   Loader2,
   BookOpen,
-  UserCheck,
   AlertCircle,
   RefreshCw,
   GraduationCap,
   SlidersHorizontal,
   Users,
+  X,
+  ArrowRight,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -78,6 +81,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         : 'estudiante';
     } catch {
       return 'estudiante';
+    }
+  });
+  const [isAccessModalOpen, setIsAccessModalOpen] = useState<boolean>(() => {
+    if (IS_ADMIN_ONLY || IS_STUDENT_ONLY) return false;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('docente') === '1' || sp.get('modo') === 'docente';
+    } catch {
+      return false;
     }
   });
   const [gradeLevel, setGradeLevel] = useState<GradeLevelId>('12mo');
@@ -167,12 +179,48 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     return () => window.clearTimeout(timer);
   }, [cooldownSeconds]);
 
+  useEffect(() => {
+    if (!isAccessModalOpen || IS_ADMIN_ONLY) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsAccessModalOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isAccessModalOpen]);
+
+  const openStudentModal = (targetGrade?: GradeLevelId) => {
+    if (targetGrade) {
+      setGradeLevel(targetGrade);
+    }
+    if (!IS_ADMIN_ONLY) {
+      setMode('estudiante');
+    }
+    setError(null);
+    setIsAccessModalOpen(true);
+  };
+
   const handleCamouflagedAdminTap = () => {
     if (!ALLOW_ADMIN_UI || IS_ADMIN_ONLY) return;
     const next = adminTapCount + 1;
     if (next >= 4) {
       setAdminTapCount(0);
-      setMode((prev) => (prev === 'estudiante' ? 'profesor' : 'estudiante'));
+      setMode((prev) => {
+        const nextMode = prev === 'estudiante' ? 'profesor' : 'estudiante';
+        if (nextMode === 'profesor') {
+          setIsAccessModalOpen(true);
+        }
+        return nextMode;
+      });
       setClave('');
       setError(null);
     } else {
@@ -453,30 +501,463 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const isGradeActive = mode === 'profesor' || (selectedGradeInfo.active && !serverClosedForStudents);
   const liveRosterPreview = parseAndValidateTeamRoster(jefeEquipo, integrantes);
 
+  const renderAccessFormBody = () => (
+    <>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {mode === 'estudiante' || IS_STUDENT_ONLY ? (
+          serverClosedForStudents ? (
+            <div className="rounded-xl border border-red-200 bg-red-50/90 p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold text-red-950">
+                    Aula Virtual desconectada del servidor
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-red-900">
+                    El docente cerró este curso y anuló todas las sesiones estudiantiles en
+                    cualquier dispositivo. No es posible iniciar sesión ni subir tareas o proyectos
+                    con credenciales anteriores.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={checkingServerStatus}
+                onClick={() => void refreshServerAvailability()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {checkingServerStatus
+                    ? 'Verificando estado...'
+                    : 'Comprobar si el profesor abrió un nuevo curso'}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Bloque 1: Grado, grupo y credencial */}
+              <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F6CBF]">
+                    1 · Ubicación escolar y clave
+                  </span>
+                  <span className="text-[11px] text-[#6A737B]">
+                    {selectedGradeInfo.active ? 'Curso abierto' : 'Espacio reservado'}
+                  </span>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="login-grado"
+                    className="block text-xs font-semibold text-[#1D2125]"
+                  >
+                    Grado escolar
+                  </label>
+                  <ModernSelect
+                    id="login-grado"
+                    ariaLabel="Grado escolar"
+                    value={gradeLevel}
+                    onChange={(val) => {
+                      setGradeLevel(val as GradeLevelId);
+                      setError(null);
+                    }}
+                    options={GRADE_LEVELS.map((g) => ({
+                      value: g.id,
+                      label: g.label,
+                    }))}
+                    className="mt-1.5"
+                  />
+                </div>
+
+                {!selectedGradeInfo.active ? (
+                  <div className="rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Clock className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" aria-hidden="true" />
+                      <div>
+                        <p className="text-sm font-bold text-[#1D2125]">
+                          {gradeLevel} grado aún no tiene cursos activos
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-[#495057]">
+                          {selectedGradeInfo.description} Mientras tanto, puedes ingresar en{' '}
+                          <strong>12mo grado</strong> para participar en el curso activo de{' '}
+                          <strong>Ciberseguridad</strong>.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGradeLevel('12mo');
+                        setError(null);
+                      }}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
+                    >
+                      <span>Cambiar a 12mo grado</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label
+                        htmlFor="login-grupo"
+                        className="block text-xs font-semibold text-[#1D2125]"
+                      >
+                        Grupo
+                      </label>
+                      <ModernSelect
+                        id="login-grupo"
+                        ariaLabel="Grupo de 12mo grado"
+                        value={grupo}
+                        onChange={(val) => {
+                          setGrupo(val);
+                          setError(null);
+                        }}
+                        options={STUDENT_GROUPS.map((g) => ({
+                          value: g,
+                          label: g,
+                        }))}
+                        className="mt-1.5"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="login-equipo"
+                        className="block text-xs font-semibold text-[#1D2125]"
+                      >
+                        Equipo
+                      </label>
+                      <ModernSelect
+                        id="login-equipo"
+                        ariaLabel="Equipo"
+                        value={equipo}
+                        onChange={setEquipo}
+                        options={TEAM_OPTIONS.map((eq) => ({
+                          value: eq,
+                          label: eq,
+                        }))}
+                        className="mt-1.5"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="login-clave"
+                        className="block text-xs font-semibold text-[#1D2125]"
+                      >
+                        Clave ({grupo})
+                      </label>
+                      <input
+                        id="login-clave"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={clave}
+                        onChange={(e) => setClave(e.target.value)}
+                        placeholder="Clave de clase"
+                        className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#CED4DA] bg-white px-3 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Bloque 2: Registro nominal del equipo */}
+              {selectedGradeInfo.active && (
+                <div className="rounded-xl border border-[#DEE2E6] bg-white p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F6CBF]">
+                      2 · Integrantes del equipo
+                    </span>
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        liveRosterPreview.ok
+                          ? 'text-emerald-700'
+                          : liveRosterPreview.totalCount > TEAM_MAX_MEMBERS
+                          ? 'text-red-700'
+                          : 'text-[#6A737B]'
+                      }`}
+                    >
+                      {liveRosterPreview.totalCount}/{TEAM_STANDARD_MEMBERS} (mín.{' '}
+                      {TEAM_MIN_MEMBERS} · máx. {TEAM_MAX_MEMBERS})
+                    </span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-jefe"
+                      className="block text-xs font-semibold text-[#1D2125]"
+                    >
+                      Jefe de Equipo (cuenta como integrante #1) *
+                    </label>
+                    <input
+                      id="login-jefe"
+                      type="text"
+                      value={jefeEquipo}
+                      onChange={(e) => setJefeEquipo(e.target.value)}
+                      placeholder="Nombre y apellidos completos (Ej. Laura Martínez Pérez)"
+                      className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-integrantes"
+                      className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
+                    >
+                      <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                      <span>Compañeros del equipo (separados por coma) *</span>
+                    </label>
+                    <textarea
+                      id="login-integrantes"
+                      rows={2}
+                      value={integrantes}
+                      onChange={(e) => setIntegrantes(e.target.value)}
+                      placeholder="Ej. Carlos Pérez Ruiz, Ana Gómez Díaz, Luis Morales Sosa, Sofía Ruiz León"
+                      className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                    />
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#6A737B]">
+                      El Jefe ya cuenta como #1. Equipos de {TEAM_STANDARD_MEMBERS} estudiantes
+                      (mínimo {TEAM_MIN_MEMBERS}, o hasta {TEAM_MAX_MEMBERS} si queda alguien sin
+                      equipo). Al registrarse queda bloqueado hasta el cierre del curso.
+                    </p>
+                  </div>
+
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
+                    <ShieldAlert
+                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                      aria-hidden="true"
+                    />
+                    <p>
+                      <strong>Evaluación oficial activa (20 pts de Pregunta 4):</strong> no abras
+                      cuestionarios solo por curiosear. En el 1.er intento cada error pierde{' '}
+                      <strong>1 pt</strong> y solo existe <strong>1 reintento</strong> con
+                      penalización de <strong>-0.5 pts</strong>. Únicamente el profesor puede
+                      reiniciar un registro o avance.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </>
+          )
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => void handleProfessorGoogleLogin()}
+              disabled={googleLoading || loading || cooldownSeconds > 0}
+              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#CED4DA] bg-white px-4 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#F8F9FA] disabled:opacity-60"
+            >
+              {googleLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-[#0F6CBF]" aria-hidden="true" />
+                  <span>Verificando cuenta Google...</span>
+                </>
+              ) : (
+                <>
+                  <Shield className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
+                  <span>Entrar con Google (Docente)</span>
+                </>
+              )}
+            </button>
+
+            <p className="text-[11px] leading-relaxed text-[#6A737B]">
+              Si la ventana emergente de Google no abre (sin VPN o dentro de vista previa), entra
+              directo abajo sin VPN con usuario{' '}
+              <strong className="text-[#1D2125]">enrique</strong> o{' '}
+              <strong className="text-[#1D2125]">profesor</strong>.
+            </p>
+
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-[#DEE2E6]" />
+              <span className="mx-3 shrink-0 text-[11px] font-medium text-[#6A737B]">
+                o con tu usuario del aula
+              </span>
+              <div className="flex-grow border-t border-[#DEE2E6]" />
+            </div>
+
+            <div>
+              <label
+                htmlFor="login-usuario"
+                className="block text-xs font-semibold text-[#1D2125]"
+              >
+                Usuario
+              </label>
+              <input
+                ref={usuarioProfRef}
+                id="login-usuario"
+                type="text"
+                autoComplete="username"
+                value={usuarioProf}
+                onChange={(e) => setUsuarioProf(e.target.value)}
+                placeholder="Ej. enrique o profesor"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="login-clave-prof"
+                className="block text-xs font-semibold text-[#1D2125]"
+              >
+                Contraseña
+              </label>
+              <input
+                ref={claveProfRef}
+                id="login-clave-prof"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={clave}
+                onChange={(e) => setClave(e.target.value)}
+                placeholder="Contraseña"
+                className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+              />
+            </div>
+          </>
+        )}
+
+        {isGradeActive && (
+          <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-[#495057] select-none">
+            <input
+              type="checkbox"
+              checked={showPassword}
+              onChange={(e) => setShowPassword(e.target.checked)}
+              className="h-4 w-4 rounded border-[#CED4DA] accent-[#0F6CBF]"
+            />
+            <span>Ver contraseña</span>
+          </label>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {isGradeActive && (
+          <button
+            type="submit"
+            disabled={loading || cooldownSeconds > 0}
+            className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] active:scale-[0.99] disabled:opacity-60"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Verificando acceso...</span>
+              </>
+            ) : cooldownSeconds > 0 ? (
+              <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
+            ) : (
+              <>
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span>Entrar al Aula Virtual</span>
+              </>
+            )}
+          </button>
+        )}
+      </form>
+
+      <div className="mt-5 border-t border-[#DEE2E6] pt-4 text-xs text-[#6A737B]">
+        {mode === 'estudiante' || IS_STUDENT_ONLY ? (
+          <p>
+            {selectedGradeInfo.active
+              ? 'Solo un teléfono por equipo registra al Jefe de Equipo y sus integrantes. Solicita la clave de tu grupo al docente.'
+              : `Espacio reservado para ${gradeLevel} grado. El profesor publicará aquí las asignaturas futuras.`}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>Acceso restringido ({PROFESSOR_NAME}).</span>
+            {!IS_ADMIN_ONLY && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('estudiante');
+                  setClave('');
+                  setError(null);
+                }}
+                className="font-semibold text-[#0F6CBF] hover:underline"
+              >
+                ← Volver a acceso estudiantil
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  const grade12 = GRADE_LEVELS.find((g) => g.id === '12mo') || GRADE_LEVELS[0];
+  const grade11 = GRADE_LEVELS.find((g) => g.id === '11no') || GRADE_LEVELS[1];
+  const grade10 = GRADE_LEVELS.find((g) => g.id === '10mo') || GRADE_LEVELS[2];
+
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col">
-      {/* Top Institutional Moodle Bar */}
+      {/* Top Institutional Bar */}
       <div className="h-1.5 w-full bg-[#F98012]" />
-      <header className="border-b border-[#DEE2E6] bg-white">
+      <header className="sticky top-0 z-30 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0 select-none">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white shadow-xs">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F98012] text-white">
               <GraduationCap className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg">
+              <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg whitespace-nowrap">
                 {INSTITUTION_NAME}
               </span>
-              <span className="hidden sm:block text-[11px] font-medium text-[#6A737B]">
+              <span className="hidden sm:block text-[11px] font-medium text-[#6A737B] whitespace-nowrap">
                 {IS_ADMIN_ONLY
                   ? 'Consola Administrativa · Gestión Docente'
-                  : 'Plataforma Moodle · Aula Virtual'}
+                  : 'Plataforma de Teleformación Escolar'}
               </span>
             </div>
           </div>
 
+          {!IS_ADMIN_ONLY && (
+            <nav
+              aria-label="Secciones de la plataforma"
+              className="hidden md:flex items-center gap-6 text-xs font-semibold text-[#495057]"
+            >
+              <a
+                href="#grados"
+                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
+              >
+                Grados
+              </a>
+              <a
+                href="#como-funciona"
+                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
+              >
+                Cómo funciona
+              </a>
+              <a
+                href="#evaluacion"
+                className="whitespace-nowrap shrink-0 transition-colors hover:text-[#0F6CBF]"
+              >
+                Evaluación
+              </a>
+            </nav>
+          )}
+
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="primary" />
+            {!IS_ADMIN_ONLY && (
+              <button
+                type="button"
+                onClick={() => openStudentModal()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0F6CBF] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0B5699] active:scale-[0.98] whitespace-nowrap shrink-0"
+              >
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Acceder</span>
+              </button>
+            )}
             {ALLOW_ADMIN_UI && !IS_ADMIN_ONLY && (
               <button
                 type="button"
@@ -497,7 +978,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
       {/* Main Content */}
       <main className="flex flex-1 flex-col">
-        {/* Full-Width Modern Teleformación Campus Hero Cover */}
+        {/* Full-Width School-Wide Teleformación Hero Cover */}
         <section
           aria-label="Portada institucional"
           className="relative w-full overflow-hidden border-b border-[#DEE2E6] bg-[#08172C]"
@@ -517,29 +998,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             />
           )}
 
-          {/* Measured directional scrim: strong contrast behind left copy, transparent enough on right for real IPU sign */}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#071529]/95 via-[#0A203E]/78 to-[#0A203E]/15"
+            className="absolute inset-0 bg-gradient-to-r from-[#071529]/95 via-[#0A203E]/82 to-[#0A203E]/20"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#061224]/88 via-transparent to-[#071529]/25"
+            className="absolute inset-0 bg-gradient-to-t from-[#061224]/90 via-transparent to-[#071529]/30"
           />
 
-          <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-11 lg:py-14">
+          <div className="relative z-10 mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:py-16">
             <div className="max-w-2xl">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFB870]">
                 {IS_ADMIN_ONLY
                   ? 'Consola de Administración · Aula Virtual IPU'
-                  : 'Plataforma de Teleformación · Moodle IPU'}
+                  : `Plataforma de Teleformación · ${INSTITUTION_NAME}`}
               </p>
-              <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.5rem] lg:leading-[1.12] text-balance">
+              <h1 className="mt-2.5 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12] text-balance">
                 {IS_ADMIN_ONLY
                   ? `Gestión Docente del ${INSTITUTION_NAME}`
-                  : `Aula Virtual del ${INSTITUTION_NAME}`}
+                  : `Campus Digital del ${INSTITUTION_NAME}`}
               </h1>
-              <p className="mt-3 max-w-xl text-xs leading-relaxed text-slate-100/95 sm:text-sm">
+              <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-slate-100/95 sm:text-[15px]">
                 {IS_ADMIN_ONLY ? (
                   <>
                     Panel privado de administración para el <strong>{PROFESSOR_NAME}</strong>.
@@ -548,15 +1028,34 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   </>
                 ) : (
                   <>
-                    Entorno digital de aprendizaje dirigido por el <strong>{PROFESSOR_NAME}</strong>.
-                    Accede a clases interactivas, guías PDF, cuestionarios evaluativos y gestión de
-                    proyectos por equipo.
+                    Entorno virtual del centro escolar para cursos por grado, guías descargables,
+                    evaluaciones prácticas, foro colaborativo y entrega de proyectos por equipo,
+                    online y sin conexión.
                   </>
                 )}
               </p>
 
-              {/* Quiet architectural metrics along top hairline rule */}
-              <div className="mt-6 grid grid-cols-3 gap-4 border-t border-white/15 pt-4 max-w-xl">
+              {!IS_ADMIN_ONLY && (
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openStudentModal('12mo')}
+                    className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#F98012] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0"
+                  >
+                    <span>Registrarse y entrar al Aula</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <a
+                    href="#grados"
+                    className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-white/20 whitespace-nowrap shrink-0"
+                  >
+                    <span>Explorar grados del centro</span>
+                  </a>
+                </div>
+              )}
+
+              {/* Quiet architectural metrics along hairline rule */}
+              <div className="mt-8 grid grid-cols-3 gap-4 border-t border-white/15 pt-4 max-w-xl">
                 {IS_ADMIN_ONLY ? (
                   <>
                     <div>
@@ -566,7 +1065,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       <p className="text-[11px] text-slate-300">Cierre y claves grupales</p>
                     </div>
                     <div>
-                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                      <p className="font-display text-sm font-bold text-white sm:text-base tabular-nums">
                         Rúbrica /100
                       </p>
                       <p className="text-[11px] text-slate-300">Entregas y Proyecto Final</p>
@@ -581,22 +1080,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 ) : (
                   <>
                     <div>
-                      <p className="font-display text-sm font-bold text-white sm:text-base">
-                        6 Clases
+                      <p className="font-display text-sm font-bold text-white sm:text-base tabular-nums">
+                        3 Grados
                       </p>
-                      <p className="text-[11px] text-slate-300">Curso Ciberseguridad</p>
-                    </div>
-                    <div>
-                      <p className="font-display text-sm font-bold text-white sm:text-base">
-                        Evaluación Real
-                      </p>
-                      <p className="text-[11px] text-slate-300">Quizzes, Tareas y Foro</p>
+                      <p className="text-[11px] text-slate-300">10mo · 11no · 12mo grado</p>
                     </div>
                     <div>
                       <p className="font-display text-sm font-bold text-white sm:text-base">
                         Modo Offline
                       </p>
-                      <p className="text-[11px] text-slate-300">Sincronización segura</p>
+                      <p className="text-[11px] text-slate-300">Sincroniza al reconectar</p>
+                    </div>
+                    <div>
+                      <p className="font-display text-sm font-bold text-white sm:text-base">
+                        Por Equipos
+                      </p>
+                      <p className="text-[11px] text-slate-300">Quizzes, Tareas y Foro</p>
                     </div>
                   </>
                 )}
@@ -605,12 +1104,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           </div>
         </section>
 
-        {/* Workspace: Overview + Access Card */}
-        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9">
-          <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-            {/* Left Overview Card */}
-            <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
-              {IS_ADMIN_ONLY ? (
+        {IS_ADMIN_ONLY ? (
+          /* Admin Console Direct Workspace (unchanged direct access for teacher) */
+          <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9">
+            <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+              <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
                 <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -625,7 +1123,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                       type="button"
                       disabled={checkingServerStatus}
                       onClick={() => void refreshServerAvailability()}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-1.5 text-xs font-semibold text-[#1D2125] hover:bg-[#E9ECEF] disabled:opacity-60"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-1.5 text-xs font-semibold text-[#1D2125] hover:bg-[#E9ECEF] disabled:opacity-60 whitespace-nowrap"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
@@ -682,465 +1180,338 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     </ol>
                   </div>
                 </div>
-              ) : (
-                <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
+              </section>
+
+              <section className="order-1 lg:order-2 lg:col-span-6">
+                <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 sm:p-7">
+                  <h2 className="font-display text-xl font-bold text-[#1D2125]">
+                    Acceso Administrativo
+                  </h2>
+                  <p className="mt-1 mb-5 text-xs text-[#6A737B]">
+                    Acceso protegido sin VPN con credenciales del docente o cuenta Google
+                  </p>
+                  {renderAccessFormBody()}
+                </div>
+              </section>
+            </div>
+          </div>
+        ) : (
+          /* Clean, Modern School-Wide Public Landing for Aula IPU */
+          <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10 space-y-10">
+            {/* Server Closed Banner when the teacher closed student access */}
+            {serverClosedForStudents && (
+              <div
+                role="status"
+                className="rounded-2xl border border-red-200 bg-red-50/90 p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-start gap-3">
+                  <ShieldAlert className="h-5 w-5 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
-                      Ecosistema Académico
+                    <p className="text-sm font-bold text-red-950">
+                      El Aula Virtual está cerrada temporalmente por el docente
                     </p>
-                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
-                      Oferta formativa y dinámica del aula
-                    </h2>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#495057]">
-                      Organización modular diseñada para trabajar en equipo desde cualquier teléfono o
-                      computadora dentro y fuera del centro.
+                    <p className="mt-0.5 text-xs leading-relaxed text-red-900">
+                      No se admiten registros ni entregas hasta que el profesor habilite un nuevo
+                      período de trabajo.
                     </p>
-                  </div>
-
-                  {/* Grade Offerings */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                      <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                        <BookOpen className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                        <span>12mo Grado Activo</span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                        Ciberseguridad · 6 clases ampliadas, guías PDF, quizzes evaluados y Proyecto
-                        Final.
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4">
-                      <div className="flex items-center gap-2 text-sm font-bold text-[#1D2125]">
-                        <UserCheck className="h-4 w-4 text-[#F98012]" aria-hidden="true" />
-                        <span>10mo y 11no Grado</span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#6A737B]">
-                        Estructura preparada para sumar nuevas asignaturas y grupos en próximas etapas.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* 3-Step Teleformación Workflow */}
-                  <div className="border-t border-[#DEE2E6] pt-4 space-y-3">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#6A737B]">
-                      Cómo funciona la plataforma
-                    </h3>
-                    <ol className="space-y-2.5 text-xs text-[#495057]">
-                      <li className="flex items-start gap-3">
-                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">01</span>
-                        <span>
-                          <strong className="text-[#1D2125]">Identifica tu equipo:</strong> elige tu
-                          grado, grupo, equipo e integrantes con la clave entregada en clase.
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">02</span>
-                        <span>
-                          <strong className="text-[#1D2125]">Estudia y debate:</strong> consulta las
-                          clases y guías PDF, y participa en el foro compartido del curso.
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5">03</span>
-                        <span>
-                          <strong className="text-[#1D2125]">Acumula tu evaluación:</strong> los
-                          quizzes, tareas y aportes al foro suman automáticamente hasta 20 puntos en
-                          la Pregunta 4 del Proyecto Final.
-                        </span>
-                      </li>
-                    </ol>
                   </div>
                 </div>
-              )}
+                <button
+                  type="button"
+                  disabled={checkingServerStatus}
+                  onClick={() => void refreshServerAvailability()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {checkingServerStatus
+                      ? 'Verificando...'
+                      : 'Comprobar si el profesor abrió un nuevo curso'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Section 1: School-wide Grade Showcase */}
+            <section id="grados" aria-labelledby="grados-heading" className="scroll-mt-20 space-y-5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                    Estructura Académica Escolar
+                  </p>
+                  <h2
+                    id="grados-heading"
+                    className="mt-1 font-display text-xl font-bold text-[#1D2125] sm:text-2xl text-balance"
+                  >
+                    Oferta por Grados del Centro
+                  </h2>
+                </div>
+                <p className="max-w-md text-xs leading-relaxed text-[#6A737B]">
+                  Plataforma diseñada para todo el preuniversitario. Actualmente se encuentra activo{' '}
+                  <strong className="text-[#1D2125]">12mo grado</strong>, mientras 10mo y 11no
+                  conservan sus aulas listas para próximas asignaturas.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* 12mo Grado (Active Course Featured Card) */}
+                <article className="lg:col-span-6 rounded-2xl border border-[#B8D7F4] bg-white p-6 flex flex-col justify-between space-y-5">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
+                      <span className="text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>12mo Grado · Curso Activo</span>
+                      </span>
+                      <span className="text-[#6A737B]">{PROFESSOR_NAME}</span>
+                    </div>
+
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                        Ciberseguridad y Evaluación Final
+                      </h3>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#495057] sm:text-sm">
+                        {grade12.description} Incluye laboratorio interactivo de phishing, foro
+                        tipo chat con hilos moderados y entrega de Proyecto Final.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3 border-t border-[#E9ECEF] pt-3.5">
+                      <div>
+                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
+                          12mo 1 – 4
+                        </p>
+                        <p className="text-[11px] text-[#6A737B]">Grupos activos</p>
+                      </div>
+                      <div>
+                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
+                          6 Clases
+                        </p>
+                        <p className="text-[11px] text-[#6A737B]">Guías PDF y Quizzes</p>
+                      </div>
+                      <div>
+                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
+                          100 pts
+                        </p>
+                        <p className="text-[11px] text-[#6A737B]">Evaluación Final</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E9ECEF] pt-4">
+                    <span className="text-[11px] font-medium text-[#6A737B]">
+                      Equipos de 4 a 6 integrantes (Jefe #1)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openStudentModal('12mo')}
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0B5699] whitespace-nowrap shrink-0"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Registrar equipo de 12mo</span>
+                    </button>
+                  </div>
+                </article>
+
+                {/* 11no Grado (Upcoming / Reserved) */}
+                <article className="lg:col-span-3 rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#C85A00] flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>11no Grado · En preparación</span>
+                    </p>
+                    <h3 className="font-display text-base font-bold text-[#1D2125]">
+                      Espacio reservado
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[#6A737B]">
+                      {grade11.description}
+                    </p>
+                  </div>
+                  <div className="border-t border-[#E9ECEF] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => openStudentModal('11no')}
+                      className="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
+                    >
+                      Ver estado del grado
+                    </button>
+                  </div>
+                </article>
+
+                {/* 10mo Grado (Upcoming / Reserved) */}
+                <article className="lg:col-span-3 rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between space-y-4">
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#C85A00] flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>10mo Grado · En preparación</span>
+                    </p>
+                    <h3 className="font-display text-base font-bold text-[#1D2125]">
+                      Espacio reservado
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[#6A737B]">
+                      {grade10.description}
+                    </p>
+                  </div>
+                  <div className="border-t border-[#E9ECEF] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => openStudentModal('10mo')}
+                      className="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
+                    >
+                      Ver estado del grado
+                    </button>
+                  </div>
+                </article>
+              </div>
             </section>
 
-            {/* Right Login Card */}
-            <section className="order-1 lg:order-2 lg:col-span-6">
-              <div className="rounded-2xl border border-[#DEE2E6] bg-white p-6 shadow-xs sm:p-7">
-                <h2 className="font-display text-xl font-bold text-[#1D2125]">
+            {/* Section 2: Universal Workflow + Evaluation Summary */}
+            <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+              <div
+                id="como-funciona"
+                className="scroll-mt-20 lg:col-span-7 rounded-2xl border border-[#DEE2E6] bg-white p-6 space-y-4"
+              >
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                    Dinámica del Campus Virtual
+                  </p>
+                  <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
+                    Cómo funciona la teleformación en el IPU
+                  </h2>
+                </div>
+
+                <ol className="space-y-3.5 border-t border-[#E9ECEF] pt-4 text-xs leading-relaxed text-[#495057]">
+                  <li className="flex items-start gap-3">
+                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
+                      01
+                    </span>
+                    <span>
+                      <strong className="text-[#1D2125]">Registro único por equipo:</strong> pulsa{' '}
+                      <em>Acceder</em>, selecciona tu grado, grupo, equipo e integrantes (4 a 6
+                      estudiantes con el Jefe como #1) usando la clave entregada por tu profesor.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
+                      02
+                    </span>
+                    <span>
+                      <strong className="text-[#1D2125]">Estudio sin gasto oculto de datos:</strong>{' '}
+                      consulta las clases, descarga guías PDF y resuelve cuestionarios o tareas
+                      incluso sin conexión; el aula nunca sincroniza en segundo plano cuando sales.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="font-mono text-xs font-bold text-[#0F6CBF] pt-0.5 tabular-nums">
+                      03
+                    </span>
+                    <span>
+                      <strong className="text-[#1D2125]">Foro moderado y entrega protegida:</strong>{' '}
+                      debate con tu equipo mediante hilos en el foro estilo chat y entrega el
+                      Proyecto Final original (con verificación antiduplicados entre equipos).
+                    </span>
+                  </li>
+                </ol>
+              </div>
+
+              <div
+                id="evaluacion"
+                className="scroll-mt-20 lg:col-span-5 rounded-2xl border border-[#DEE2E6] bg-white p-6 flex flex-col justify-between space-y-5"
+              >
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F98012]">
+                      Convocatoria Vigente · 12mo Grado
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125]">
+                      Evaluación Final sobre 100 pts
+                    </h2>
+                  </div>
+
+                  <dl className="divide-y divide-[#E9ECEF] border-y border-[#E9ECEF] text-xs">
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-[#495057]">Teoría y desarrollo del proyecto</dt>
+                      <dd className="font-mono font-bold text-[#1D2125] tabular-nums">40 pts</dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-[#495057]">Defensa oral del equipo</dt>
+                      <dd className="font-mono font-bold text-[#1D2125] tabular-nums">60 pts</dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 py-2.5">
+                      <dt className="text-[#495057]">
+                        Pregunta 4 integrada (Quizzes, Tareas y Foro)
+                      </dt>
+                      <dd className="font-mono font-bold text-[#0F6CBF] tabular-nums">
+                        hasta 20 pts
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openStudentModal('12mo')}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] whitespace-nowrap"
+                >
+                  <LogIn className="h-4 w-4" aria-hidden="true" />
+                  <span>Abrir Acceso Estudiantil</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+      </main>
+
+      {/* Ventana Emergente (Modal) de Acceso Estudiantil / Docente camuflado */}
+      {!IS_ADMIN_ONLY && isAccessModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="access-modal-title"
+          onClick={() => setIsAccessModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#071529]/70 p-3 sm:p-5 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-[#DEE2E6] bg-white shadow-2xl"
+          >
+            <div className="sticky top-0 z-20 flex items-start justify-between gap-4 border-b border-[#DEE2E6] bg-white px-5 py-4 sm:px-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                  {mode === 'estudiante' || IS_STUDENT_ONLY
+                    ? INSTITUTION_NAME
+                    : 'Acceso Privado'}
+                </p>
+                <h2
+                  id="access-modal-title"
+                  className="mt-0.5 font-display text-lg font-bold text-[#1D2125] sm:text-xl"
+                >
                   {mode === 'estudiante' || IS_STUDENT_ONLY
                     ? 'Acceso Estudiantil'
                     : 'Acceso Administrativo'}
                 </h2>
-                <p className="mt-1 text-xs text-[#6A737B]">
+                <p className="mt-0.5 text-xs text-[#6A737B]">
                   {mode === 'estudiante' || IS_STUDENT_ONLY
-                    ? 'Identifica a tu grado, grupo y equipo de trabajo antes de iniciar'
+                    ? 'Registra o identifica tu grado, grupo y equipo de trabajo'
                     : 'Acceso protegido sin VPN con credenciales del docente o cuenta Google'}
                 </p>
-
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-                {mode === 'estudiante' || IS_STUDENT_ONLY ? (
-                  serverClosedForStudents ? (
-                    <div className="rounded-xl border border-red-200 bg-red-50/90 p-5 space-y-3">
-                      <div className="flex items-start gap-3">
-                        <ShieldAlert className="h-5 w-5 shrink-0 text-red-700 mt-0.5" aria-hidden="true" />
-                        <div>
-                          <p className="text-sm font-bold text-red-950">
-                            Aula Virtual desconectada del servidor
-                          </p>
-                          <p className="mt-1 text-xs leading-relaxed text-red-900">
-                            El docente cerró este curso y anuló todas las sesiones estudiantiles en
-                            cualquier dispositivo. No es posible iniciar sesión ni subir tareas o
-                            proyectos con credenciales anteriores.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={checkingServerStatus}
-                        onClick={() => void refreshServerAvailability()}
-                        className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-60"
-                      >
-                        <RefreshCw
-                          className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {checkingServerStatus
-                            ? 'Verificando estado...'
-                            : 'Comprobar si el profesor abrió un nuevo curso'}
-                        </span>
-                      </button>
-                    </div>
-                  ) : (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="login-grado"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Grado escolar
-                      </label>
-                      <ModernSelect
-                        id="login-grado"
-                        ariaLabel="Grado escolar"
-                        value={gradeLevel}
-                        onChange={(val) => {
-                          setGradeLevel(val as GradeLevelId);
-                          setError(null);
-                        }}
-                        options={GRADE_LEVELS.map((g) => ({
-                          value: g.id,
-                          label: g.label,
-                        }))}
-                        className="mt-1.5"
-                      />
-                    </div>
-
-                    {!selectedGradeInfo.active ? (
-                      <div className="rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] p-4 space-y-3">
-                        <div className="flex items-start gap-2.5">
-                          <Shield className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" />
-                          <div>
-                            <p className="text-sm font-bold text-[#1D2125]">
-                              {gradeLevel} grado aún no tiene cursos activos
-                            </p>
-                            <p className="mt-1 text-xs leading-relaxed text-[#495057]">
-                              {selectedGradeInfo.description} Mientras tanto, puedes ingresar en{' '}
-                              <strong>12mo grado</strong> para usar el curso activo de{' '}
-                              <strong>Ciberseguridad</strong>.
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGradeLevel('12mo');
-                            setError(null);
-                          }}
-                          className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#0F6CBF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
-                        >
-                          Cambiar a 12mo grado
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <label
-                            htmlFor="login-grupo"
-                            className="block text-xs font-semibold text-[#1D2125]"
-                          >
-                            Grupo de 12mo grado
-                          </label>
-                          <ModernSelect
-                            id="login-grupo"
-                            ariaLabel="Grupo de 12mo grado"
-                            value={grupo}
-                            onChange={(val) => {
-                              setGrupo(val);
-                              setError(null);
-                            }}
-                            options={STUDENT_GROUPS.map((g) => ({
-                              value: g,
-                              label: g,
-                            }))}
-                            className="mt-1.5"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor="login-equipo"
-                              className="block text-xs font-semibold text-[#1D2125]"
-                            >
-                              Equipo
-                            </label>
-                            <ModernSelect
-                              id="login-equipo"
-                              ariaLabel="Equipo"
-                              value={equipo}
-                              onChange={setEquipo}
-                              options={TEAM_OPTIONS.map((eq) => ({
-                                value: eq,
-                                label: eq,
-                              }))}
-                              className="mt-1.5"
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="login-clave"
-                              className="block text-xs font-semibold text-[#1D2125]"
-                            >
-                              Contraseña ({grupo})
-                            </label>
-                            <input
-                              id="login-clave"
-                              type={showPassword ? 'text' : 'password'}
-                              autoComplete="current-password"
-                              value={clave}
-                              onChange={(e) => setClave(e.target.value)}
-                              placeholder="Clave de clase"
-                              className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="login-jefe"
-                            className="block text-xs font-semibold text-[#1D2125]"
-                          >
-                            Jefe de Equipo (cuenta como integrante #1) *
-                          </label>
-                          <input
-                            id="login-jefe"
-                            type="text"
-                            value={jefeEquipo}
-                            onChange={(e) => setJefeEquipo(e.target.value)}
-                            placeholder="Nombre y apellidos completos (Ej. Laura Martínez Pérez)"
-                            className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label
-                              htmlFor="login-integrantes"
-                              className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
-                            >
-                              <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
-                              <span>Compañeros del equipo (separados por coma) *</span>
-                            </label>
-                            <span
-                              className={`text-[11px] font-semibold tabular-nums ${
-                                liveRosterPreview.ok
-                                  ? 'text-emerald-700'
-                                  : liveRosterPreview.totalCount > TEAM_MAX_MEMBERS
-                                  ? 'text-red-700'
-                                  : 'text-[#6A737B]'
-                              }`}
-                            >
-                              {liveRosterPreview.totalCount}/{TEAM_STANDARD_MEMBERS} (mín.{' '}
-                              {TEAM_MIN_MEMBERS} · máx. {TEAM_MAX_MEMBERS})
-                            </span>
-                          </div>
-                          <textarea
-                            id="login-integrantes"
-                            rows={2}
-                            value={integrantes}
-                            onChange={(e) => setIntegrantes(e.target.value)}
-                            placeholder="Ej. Carlos Pérez Ruiz, Ana Gómez Díaz, Luis Morales Sosa, Sofía Ruiz León"
-                            className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                          />
-                          <p className="mt-1 text-[11px] text-[#6A737B]">
-                            El Jefe ya cuenta como #1. Equipos de {TEAM_STANDARD_MEMBERS}{' '}
-                            estudiantes (mínimo {TEAM_MIN_MEMBERS}, o hasta {TEAM_MAX_MEMBERS} si
-                            queda alguien sin equipo). Al registrarse queda bloqueado hasta el cierre
-                            del curso.
-                          </p>
-                        </div>
-
-                        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
-                          <ShieldAlert
-                            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
-                            aria-hidden="true"
-                          />
-                          <p>
-                            <strong>Evaluación oficial activa (20 pts de Pregunta 4):</strong> no
-                            abras cuestionarios solo por curiosear. En el 1.er intento cada error
-                            pierde <strong>1 pt</strong> y solo existe <strong>1 reintento</strong>{' '}
-                            con penalización de <strong>-0.5 pts</strong>. Únicamente el profesor
-                            puede reiniciar un registro o avance.
-                          </p>
-                        </div>
-                      </>
-                    )}
-                  </>
-                  )
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleProfessorGoogleLogin()}
-                      disabled={googleLoading || loading || cooldownSeconds > 0}
-                      className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#CED4DA] bg-white px-4 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#F8F9FA] disabled:opacity-60"
-                    >
-                      {googleLoading ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin text-[#0F6CBF]" aria-hidden="true" />
-                          <span>Verificando cuenta Google...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Shield className="h-4 w-4 text-[#0F6CBF]" aria-hidden="true" />
-                          <span>Entrar con Google (Docente)</span>
-                        </>
-                      )}
-                    </button>
-
-                    <p className="text-[11px] leading-relaxed text-[#6A737B]">
-                      Si la ventana emergente de Google no abre (sin VPN o dentro de vista previa), entra directo abajo sin VPN con usuario{' '}
-                      <strong className="text-[#1D2125]">enrique</strong> o{' '}
-                      <strong className="text-[#1D2125]">profesor</strong>.
-                    </p>
-
-                    <div className="relative flex items-center py-1">
-                      <div className="flex-grow border-t border-[#DEE2E6]" />
-                      <span className="mx-3 shrink-0 text-[11px] font-medium text-[#6A737B]">
-                        o con tu usuario del aula
-                      </span>
-                      <div className="flex-grow border-t border-[#DEE2E6]" />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="login-usuario"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Usuario
-                      </label>
-                      <input
-                        ref={usuarioProfRef}
-                        id="login-usuario"
-                        type="text"
-                        autoComplete="username"
-                        value={usuarioProf}
-                        onChange={(e) => setUsuarioProf(e.target.value)}
-                        placeholder="Ej. enrique o profesor"
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="login-clave-prof"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Contraseña
-                      </label>
-                      <input
-                        ref={claveProfRef}
-                        id="login-clave-prof"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={clave}
-                        onChange={(e) => setClave(e.target.value)}
-                        placeholder="Contraseña"
-                        className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {isGradeActive && (
-                  <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-[#495057] select-none">
-                    <input
-                      type="checkbox"
-                      checked={showPassword}
-                      onChange={(e) => setShowPassword(e.target.checked)}
-                      className="h-4 w-4 rounded border-[#CED4DA] accent-[#0F6CBF]"
-                    />
-                    <span>Ver contraseña</span>
-                  </label>
-                )}
-
-                {error && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                {isGradeActive && (
-                  <button
-                    type="submit"
-                    disabled={loading || cooldownSeconds > 0}
-                    className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] active:scale-[0.99] disabled:opacity-60"
-                  >
-                    {loading ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        <span>Verificando acceso...</span>
-                      </>
-                    ) : cooldownSeconds > 0 ? (
-                      <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
-                    ) : (
-                      <>
-                        <LogIn className="h-4 w-4" aria-hidden="true" />
-                        <span>Entrar al Aula Virtual</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </form>
-
-              <div className="mt-5 border-t border-[#DEE2E6] pt-4 text-xs text-[#6A737B]">
-                {mode === 'estudiante' || IS_STUDENT_ONLY ? (
-                  <p>
-                    {selectedGradeInfo.active
-                      ? 'Solo un teléfono por equipo registra al Jefe de Equipo y sus integrantes. Solicita la clave de tu grupo al docente.'
-                      : `Espacio reservado para ${gradeLevel} grado. El profesor publicará aquí las asignaturas futuras.`}
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>Acceso restringido ({PROFESSOR_NAME}).</span>
-                    {!IS_ADMIN_ONLY && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode('estudiante');
-                          setClave('');
-                          setError(null);
-                        }}
-                        className="font-semibold text-[#0F6CBF] hover:underline"
-                      >
-                        ← Volver a acceso estudiantil
-                      </button>
-                    )}
-                  </div>
-                )}
               </div>
-              </div>
-            </section>
+              <button
+                type="button"
+                aria-label="Cerrar ventana de acceso"
+                onClick={() => setIsAccessModalOpen(false)}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="px-5 py-5 sm:px-6">{renderAccessFormBody()}</div>
           </div>
         </div>
-      </main>
+      )}
 
       {/* Initial Screen Footer: Professor Logo + Check for Updates */}
       <footer className="border-t border-[#DEE2E6] bg-white">
@@ -1177,7 +1548,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               type="button"
               onClick={() => void handleCheckUpdate(false)}
               disabled={checkingUpdate}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition disabled:opacity-60 ${
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition disabled:opacity-60 whitespace-nowrap ${
                 updateAvailableVer
                   ? 'border-[#F98012] bg-[#FFF8F0] text-[#C85A00] hover:bg-[#FFEBD6]'
                   : 'border-[#CED4DA] bg-[#F8F9FA] text-[#1D2125] hover:bg-[#E9ECEF]'
@@ -1201,4 +1572,3 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     </div>
   );
 };
-
