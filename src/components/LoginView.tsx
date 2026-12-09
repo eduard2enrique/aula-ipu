@@ -1018,30 +1018,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col">
-      {/* Top Institutional Bar (only shown in Admin Console; in Aula IPU the emblem & Acceder sit inside the hero image) */}
-      <div className="h-1.5 w-full bg-[#F98012]" />
       {IS_ADMIN_ONLY && (
-        <header className="sticky top-0 z-30 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-xs">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-3 min-w-0 select-none">
+        <header className="sticky top-0 z-30 border-b border-[#E4E6EB] bg-white pt-safe shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 min-w-0 select-none">
               <img
                 src={appBadgeIcon}
                 alt="Logo Admin IPU"
                 referrerPolicy="no-referrer"
-                className="h-9 w-9 shrink-0 rounded-lg object-cover shadow-xs"
+                className="h-9 w-9 shrink-0 rounded-full object-cover shadow-xs ring-1 ring-slate-200/80"
               />
               <div className="min-w-0">
-                <span className="block truncate font-display text-base font-bold text-[#1D2125] sm:text-lg whitespace-nowrap">
-                  {INSTITUTION_NAME}
+                <span className="block truncate font-display text-lg font-extrabold tracking-tight text-[#0F6CBF] whitespace-nowrap">
+                  Admin IPU
                 </span>
-                <span className="hidden sm:block text-[11px] font-medium text-[#6A737B] whitespace-nowrap">
-                  Consola Administrativa · Gestión Docente
+                <span className="hidden sm:block text-[11px] font-medium text-[#65676B] whitespace-nowrap">
+                  {INSTITUTION_NAME} · Gestión Docente
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <PWAInstallButton variant="primary" />
+              <PWAInstallButton variant="icon" />
             </div>
           </div>
         </header>
@@ -1078,63 +1076,65 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             className="absolute inset-0 bg-gradient-to-b from-[#061326]/75 via-transparent to-[#061224]/92"
           />
 
-          {/* Integrated Top Bar Inside Hero Image for Aula IPU (no duplicate school name) */}
+          {/* Integrated Top Bar Inside Hero Image for Aula IPU */}
           {!IS_ADMIN_ONLY && (
-            <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:gap-3 sm:px-6 sm:pt-5">
-              <div className="flex items-center gap-2.5 select-none shrink-0">
-                <img
-                  src={appBadgeIcon}
-                  alt="Icono Aula IPU"
-                  referrerPolicy="no-referrer"
-                  className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl object-cover shadow-md ring-1 ring-white/25"
-                />
-                <span className="hidden sm:inline font-display text-sm font-bold text-white whitespace-nowrap drop-shadow-xs">
-                  Aula Virtual
-                </span>
-              </div>
+            <div className="relative z-10 pt-safe">
+              <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pt-3.5 sm:gap-3 sm:px-6 sm:pt-5">
+                <div className="flex items-center gap-2.5 select-none shrink-0">
+                  <img
+                    src={appBadgeIcon}
+                    alt="Icono Aula IPU"
+                    referrerPolicy="no-referrer"
+                    className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-full object-cover shadow-md ring-1 ring-white/30"
+                  />
+                  <span className="font-display text-base font-extrabold tracking-tight text-white whitespace-nowrap drop-shadow-xs">
+                    Aula IPU
+                  </span>
+                </div>
 
-              <nav
-                aria-label="Secciones de la plataforma"
-                className="hidden md:flex items-center gap-6 rounded-xl border border-white/15 bg-[#081A36]/55 px-4 py-2 text-xs font-semibold text-slate-100 backdrop-blur-md"
-              >
-                <a
-                  href="#como-funciona"
-                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                <nav
+                  aria-label="Secciones de la plataforma"
+                  className="hidden md:flex items-center gap-6 rounded-full border border-white/15 bg-[#081A36]/55 px-5 py-2 text-xs font-semibold text-slate-100 backdrop-blur-md"
                 >
-                  Cómo funciona
-                </a>
-                <a
-                  href="#grados"
-                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
-                >
-                  Grados
-                </a>
-              </nav>
+                  <a
+                    href="#como-funciona"
+                    className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                  >
+                    Cómo funciona
+                  </a>
+                  <a
+                    href="#grados"
+                    className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
+                  >
+                    Grados
+                  </a>
+                </nav>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <PWAInstallButton variant="primary" />
-                <button
-                  type="button"
-                  onClick={() => openStudentModal()}
-                  className="inline-flex min-h-[42px] sm:min-h-[44px] items-center gap-1.5 rounded-lg bg-[#F98012] px-3 py-2 sm:px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0 sm:text-sm"
-                >
-                  <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Acceder</span>
-                </button>
-                {ALLOW_ADMIN_UI && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <PWAInstallButton variant="icon" />
                   <button
                     type="button"
-                    aria-label="Opciones"
-                    onClick={handleCamouflagedAdminTap}
-                    className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border transition backdrop-blur-xs shrink-0 ${
-                      mode === 'profesor'
-                        ? 'border-white/40 bg-white/20 text-white'
-                        : 'border-white/15 bg-black/25 text-white/60 hover:bg-white/15 hover:text-white'
-                    }`}
+                    onClick={() => openStudentModal()}
+                    className="inline-flex min-h-[40px] sm:min-h-[42px] items-center gap-1.5 rounded-full bg-[#F98012] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0 sm:text-sm"
                   >
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                    <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Acceder</span>
                   </button>
-                )}
+                  {ALLOW_ADMIN_UI && (
+                    <button
+                      type="button"
+                      aria-label="Opciones"
+                      onClick={handleCamouflagedAdminTap}
+                      className={`flex h-10 w-10 items-center justify-center rounded-full border transition backdrop-blur-xs shrink-0 ${
+                        mode === 'profesor'
+                          ? 'border-white/40 bg-white/25 text-white'
+                          : 'border-white/20 bg-white/15 text-white/85 hover:bg-white/25 hover:text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}

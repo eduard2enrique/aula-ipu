@@ -22,9 +22,9 @@ function readAppVersion(): string {
       path.resolve(__dirname, 'src/data/cybersecurityCourse.ts'),
       'utf-8'
     );
-    return courseFile.match(/export const APP_VERSION = '([^']+)'/)?.[1] || 'v2.3';
+    return courseFile.match(/export const APP_VERSION = '([^']+)'/)?.[1] || 'v2.6';
   } catch {
-    return 'v2.3';
+    return 'v2.6';
   }
 }
 
@@ -44,8 +44,8 @@ export default defineConfig(({ command }) => {
     description: isAdminBuild
       ? 'Consola privada de administración docente del Aula Virtual IPU Antonio López Fernández.'
       : 'Simulador educativo tipo Moodle del IPU Antonio López Fernández. Curso de Ciberseguridad del Prof. Eduardo Sanamé Durán.',
-    theme_color: isAdminBuild ? '#0F172A' : '#1E3A8A',
-    background_color: '#F8FAFC',
+    theme_color: '#FFFFFF',
+    background_color: '#F8F9FA',
     display: 'standalone' as const,
     orientation: 'portrait-primary' as const,
     start_url: './',
@@ -106,10 +106,6 @@ export default defineConfig(({ command }) => {
             .replace(
               'content="Aula IPU"',
               'content="Admin IPU"'
-            )
-            .replace(
-              'content="#0F6CBF"',
-              'content="#0F172A"'
             )
             .replace(
               /content="Simulador educativo tipo Moodle[^"]*"/g,

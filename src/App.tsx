@@ -442,6 +442,18 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const targetColor = !user && !IS_ADMIN_ONLY ? '#07162B' : '#FFFFFF';
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', targetColor);
+  }, [user]);
+
   const enqueuePendingSync = useCallback((item: PendingSyncItem) => {
     setPendingSyncQueue((prev) => {
       const next = [...prev.filter((p) => p.id !== item.id), item];
@@ -2293,109 +2305,202 @@ export default function App() {
     participantes: 'Participantes',
   };
 
+  const navItems: Array<{
+    id: MainView;
+    label: string;
+    mobileLabel: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }> = [
+    ...(!IS_ADMIN_ONLY || user.rol !== 'profesor'
+      ? [
+          {
+            id: 'inicio' as const,
+            label: 'Inicio',
+            mobileLabel: 'Inicio',
+            icon: <Home className="h-[22px] w-[22px]" aria-hidden="true" />,
+          },
+        ]
+      : []),
+    {
+      id: 'curso' as const,
+      label: 'Curso',
+      mobileLabel: 'Curso',
+      icon: <GraduationCap className="h-[22px] w-[22px]" aria-hidden="true" />,
+    },
+    {
+      id: 'foro' as const,
+      label: 'Foro',
+      mobileLabel: 'Foro',
+      icon: <MessageSquare className="h-[22px] w-[22px]" aria-hidden="true" />,
+      badge: unreadForumCount > 0 ? unreadForumCount : undefined,
+    },
+    ...(ALLOW_ADMIN_UI && user.rol === 'profesor'
+      ? [
+          {
+            id: 'docente' as const,
+            label: 'Docente',
+            mobileLabel: 'Docente',
+            icon: <Users className="h-[22px] w-[22px]" aria-hidden="true" />,
+          },
+        ]
+      : [
+          {
+            id: 'notas' as const,
+            label: 'Notas',
+            mobileLabel: 'Notas',
+            icon: <Award className="h-[22px] w-[22px]" aria-hidden="true" />,
+          },
+        ]),
+  ];
+
   return (
-    <div className="min-h-screen bg-[#F8F9FA] flex flex-col pb-20 md:pb-8">
-      <div className="h-1 w-full bg-[#F98012]" />
-      {/* Desktop Top Bar (3-Zone Contract) & Mobile Compact Header */}
-      <header className="sticky top-0 z-30 h-14 border-b border-[#DEE2E6] bg-white/95 backdrop-blur-md md:h-16">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 md:gap-8">
+    <div className="min-h-screen bg-[#F8F9FA] flex flex-col pb-8">
+      {/* Facebook-style Integrated Header synced with Phone Status Bar */}
+      <header className="sticky top-0 z-30 border-b border-[#E4E6EB] bg-white pt-safe shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
+        {/* Top Row: Brand Wordmark + Centered Desktop Tabs + Circular Action Icons */}
+        <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-3 px-3.5 sm:px-6 md:h-14">
           <button
             type="button"
             onClick={() => setMainView(IS_ADMIN_ONLY && user.rol === 'profesor' ? 'docente' : 'inicio')}
-            className="flex items-center gap-2.5 text-left font-display text-base font-bold tracking-tight text-[#1D2125] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 min-w-0"
           >
             <img
               src={appBadgeIcon}
               alt="Logo Aula IPU"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-xs"
+              className="h-9 w-9 shrink-0 rounded-full object-cover shadow-xs ring-1 ring-slate-200/80"
             />
-            <span className="truncate max-w-[190px] sm:max-w-none">{INSTITUTION_NAME}</span>
+            <span className="font-display text-lg font-extrabold tracking-tight text-[#0F6CBF] truncate max-w-[175px] sm:max-w-none">
+              <span className="lg:hidden">{IS_ADMIN_ONLY ? 'Admin IPU' : 'Aula IPU'}</span>
+              <span className="hidden lg:inline">{INSTITUTION_NAME}</span>
+            </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            {(!IS_ADMIN_ONLY || user.rol !== 'profesor') && (
-              <button
-                type="button"
-                onClick={() => setMainView('inicio')}
-                className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                  mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : ''
-                }`}
-              >
-                Área personal
-              </button>
-            )}
-            {ALLOW_ADMIN_UI && user.rol === 'profesor' && (
-              <button
-                type="button"
-                onClick={() => setMainView('docente')}
-                className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                  mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : ''
-                }`}
-              >
-                Panel Docente
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMainView('curso')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'curso' ? 'text-[#0F6CBF] font-semibold' : ''
-              }`}
-            >
-              Curso actual
-            </button>
-            <button
-              type="button"
-              onClick={() => setMainView('foro')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                mainView === 'foro' ? 'text-[#0F6CBF] font-semibold' : ''
-              }`}
-            >
-              {unreadForumCount > 0 ? `Foro (${unreadForumCount})` : 'Foro'}
-            </button>
-            {(!IS_ADMIN_ONLY || user.rol !== 'profesor') && (
-              <button
-                type="button"
-                onClick={() => setMainView('notas')}
-                className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                  mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : ''
-                }`}
-              >
-                Calificaciones
-              </button>
-            )}
+          {/* Desktop Centered Icon + Label Navigation Tabs */}
+          <nav
+            aria-label="Navegación principal"
+            className="hidden md:flex h-full items-stretch justify-center gap-1"
+          >
+            {navItems.map((item) => {
+              const active = mainView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMainView(item.id)}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex items-center gap-2 px-4 lg:px-6 my-1 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-[#0F6CBF]'
+                      : 'text-[#65676B] hover:bg-[#F0F2F5] hover:text-[#1D2125]'
+                  }`}
+                >
+                  <span className="relative inline-flex items-center justify-center">
+                    {item.icon}
+                    {item.badge !== undefined && (
+                      <span className="absolute -top-1.5 -right-2 inline-flex min-w-[16px] h-4 items-center justify-center rounded-full bg-[#E41E3F] px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
+                  </span>
+                  <span className="hidden lg:inline">{item.label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 -bottom-1 h-[3px] rounded-t-full bg-[#0F6CBF]"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
+          {/* Right Action Cluster (Facebook-style 40px circular icon buttons) */}
           <div className="flex items-center gap-2 shrink-0">
             {ALLOW_ADMIN_UI &&
               (returnableProfSession || (user.rol === 'profesor' && mainView !== 'docente')) && (
                 <button
                   type="button"
                   onClick={handleReturnProfessorWithoutLoss}
+                  aria-label="Retornar al Panel Docente"
                   title="Retornar sin pérdidas al Panel Docente"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0F6CBF] hover:bg-blue-100 whitespace-nowrap shrink-0"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#EBF4FD] text-[#0F6CBF] hover:bg-[#DCEBFA] active:scale-[0.96] transition shrink-0"
                 >
-                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Retornar</span>
+                  <Undo2 className="h-[18px] w-[18px]" aria-hidden="true" />
                 </button>
               )}
-            <PWAInstallButton variant="header" />
+            {user.source === 'sheets' && (
+              <button
+                type="button"
+                onClick={() => void syncFromSheets()}
+                disabled={syncing}
+                aria-label="Sincronizar aula"
+                title={syncing ? 'Sincronizando...' : 'Sincronizar aula'}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#F0F2F5] text-[#1D2125] hover:bg-[#E4E6EB] active:scale-[0.96] transition disabled:opacity-60 shrink-0"
+              >
+                <RefreshCw
+                  className={`h-[18px] w-[18px] ${syncing ? 'animate-spin text-[#0F6CBF]' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+            <PWAInstallButton variant="icon" />
             <button
               type="button"
               onClick={handleLogout}
               aria-label="Cerrar sesión"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+              title="Cerrar sesión"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#F0F2F5] text-[#1D2125] hover:bg-red-50 hover:text-red-700 active:scale-[0.96] transition shrink-0"
             >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Salir</span>
+              <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           </div>
         </div>
+
+        {/* Mobile Second Row: Facebook-style Integrated Top Icon Navigation Strip */}
+        <nav
+          aria-label="Navegación principal móvil"
+          className="grid border-t border-[#F0F2F5] md:hidden"
+          style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}
+        >
+          {navItems.map((item) => {
+            const active = mainView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMainView(item.id)}
+                aria-label={item.mobileLabel}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex h-11 min-h-[44px] items-center justify-center transition-colors active:bg-[#F0F2F5] ${
+                  active ? 'text-[#0F6CBF]' : 'text-[#65676B]'
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  {item.icon}
+                  {item.badge !== undefined && (
+                    <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[17px] h-[17px] items-center justify-center rounded-full bg-[#E41E3F] px-1 font-mono text-[10px] font-bold leading-none text-white ring-2 ring-white tabular-nums">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-1/2 h-[3px] w-12 -translate-x-1/2 rounded-t-full bg-[#0F6CBF]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {/* Main Container */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:py-8">
         {justUpdatedVer && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
             <span>
@@ -3856,73 +3961,6 @@ export default function App() {
           </p>
         </div>
       </footer>
-
-      {/* Mobile Bottom Tab Bar (Thumb Zone) */}
-      <nav
-        aria-label="Navegación principal móvil"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden pb-safe"
-      >
-        <div className="grid h-16 grid-cols-4 items-center">
-          <button
-            type="button"
-            onClick={() => setMainView('inicio')}
-            className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'inicio' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
-            }`}
-          >
-            <Home className="h-5 w-5" aria-hidden="true" />
-            <span className="text-[11px]">Inicio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMainView('curso')}
-            className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'curso' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
-            }`}
-          >
-            <GraduationCap className="h-5 w-5" aria-hidden="true" />
-            <span className="text-[11px]">Curso</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMainView('foro')}
-            className={`flex h-full flex-col items-center justify-center gap-1 ${
-              mainView === 'foro' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
-            }`}
-          >
-            <MessageSquare className="h-5 w-5" aria-hidden="true" />
-            <span className="text-[11px]">
-              {unreadForumCount > 0 ? `Foro (${unreadForumCount})` : 'Foro'}
-            </span>
-          </button>
-
-          {ALLOW_ADMIN_UI && user.rol === 'profesor' ? (
-            <button
-              type="button"
-              onClick={() => setMainView('docente')}
-              className={`flex h-full flex-col items-center justify-center gap-1 ${
-                mainView === 'docente' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
-              }`}
-            >
-              <Users className="h-5 w-5" aria-hidden="true" />
-              <span className="text-[11px]">Docente</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setMainView('notas')}
-              className={`flex h-full flex-col items-center justify-center gap-1 ${
-                mainView === 'notas' ? 'text-[#0F6CBF] font-semibold' : 'text-slate-500'
-              }`}
-            >
-              <Award className="h-5 w-5" aria-hidden="true" />
-              <span className="text-[11px]">Notas</span>
-            </button>
-          )}
-        </div>
-      </nav>
 
       <OfflineIndicator />
     </div>

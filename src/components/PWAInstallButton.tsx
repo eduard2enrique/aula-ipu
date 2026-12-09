@@ -3,7 +3,7 @@ import { Download, Share, MoreVertical, X, Smartphone, CheckCircle2 } from 'luci
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'primary' | 'header' | 'banner';
+  variant?: 'primary' | 'header' | 'banner' | 'icon';
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'header' }) => {
@@ -23,7 +23,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   };
 
   const buttonClasses =
-    variant === 'primary'
+    variant === 'icon'
+      ? 'inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#F0F2F5] text-[#1D2125] hover:bg-[#E4E6EB] active:scale-[0.96] transition shrink-0'
+      : variant === 'primary'
       ? 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-[#0B5699] active:scale-[0.98] transition whitespace-nowrap shrink-0'
       : variant === 'banner'
       ? 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#F98012] px-4 py-2 text-sm font-medium text-white hover:bg-[#E06D06] active:scale-[0.98] transition whitespace-nowrap shrink-0'
@@ -31,9 +33,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
 
   return (
     <>
-      <button type="button" onClick={handleClick} className={buttonClasses}>
-        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Instalar</span>
+      <button
+        type="button"
+        onClick={handleClick}
+        aria-label="Instalar aplicación"
+        title="Instalar aplicación en tu dispositivo"
+        className={buttonClasses}
+      >
+        <Download className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        {variant !== 'icon' && <span>Instalar</span>}
       </button>
 
       {showGuide && (
