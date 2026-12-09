@@ -89,16 +89,14 @@ import type {
   UserSession,
 } from './types/moodle';
 import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY, STORAGE_NS } from './config/appMode';
-import { FinalProjectSection } from './components/FinalProjectSection';
-import { ForumSection, type ForumSubmitPayload, type ForumSubmitResult } from './components/ForumSection';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { PasswordLab } from './components/PasswordLab';
 import { ProfessorLogo } from './components/ProfessorLogo';
 import { LessonDiagram } from './components/LessonDiagram';
 import { QuizPlayer } from './components/QuizPlayer';
 import { ModernSelect } from './components/ModernSelect';
+import type { ForumSubmitPayload, ForumSubmitResult } from './components/ForumSection';
 import {
   checkUpdateSilently,
   consumeJustUpdatedBanner,
@@ -107,6 +105,15 @@ import {
 
 declare const __APP_MODE__: 'student' | 'admin' | 'full' | undefined;
 
+const FinalProjectSection = React.lazy(() =>
+  import('./components/FinalProjectSection').then((m) => ({ default: m.FinalProjectSection }))
+);
+const ForumSection = React.lazy(() =>
+  import('./components/ForumSection').then((m) => ({ default: m.ForumSection }))
+);
+const PasswordLab = React.lazy(() =>
+  import('./components/PasswordLab').then((m) => ({ default: m.PasswordLab }))
+);
 const TeacherPanel =
   typeof __APP_MODE__ !== 'undefined' && __APP_MODE__ === 'student'
     ? null
@@ -856,19 +863,28 @@ export default function App() {
           setUser(null);
           return;
         }
-        setUser((prev) =>
-          prev
-            ? {
-                ...prev,
-                serverEpoch: res.serverEpoch || prev.serverEpoch,
-                fechaLimite: res.fechaLimite || prev.fechaLimite,
-                needsPasswordChange:
-                  typeof res.needsPasswordChange === 'boolean'
-                    ? res.needsPasswordChange
-                    : prev.needsPasswordChange,
-              }
-            : prev
-        );
+        setUser((prev) => {
+          if (!prev) return prev;
+          const nextEpoch = res.serverEpoch || prev.serverEpoch;
+          const nextDeadline = res.fechaLimite || prev.fechaLimite;
+          const nextNeedsPwd =
+            typeof res.needsPasswordChange === 'boolean'
+              ? res.needsPasswordChange
+              : prev.needsPasswordChange;
+          if (
+            nextEpoch === prev.serverEpoch &&
+            nextDeadline === prev.fechaLimite &&
+            nextNeedsPwd === prev.needsPasswordChange
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            serverEpoch: nextEpoch,
+            fechaLimite: nextDeadline,
+            needsPasswordChange: nextNeedsPwd,
+          };
+        });
       } else if (user.rol === 'estudiante' && !returnableProfSession && getLocalServerClosedFlag()) {
         destroyInvalidatedStudentSession();
       }
@@ -878,11 +894,14 @@ export default function App() {
     };
   }, [user?.id, user?.rol, user?.source, returnableProfSession, destroyInvalidatedStudentSession]);
 
+  const syncFromSheetsRef = useRef(syncFromSheets);
+  syncFromSheetsRef.current = syncFromSheets;
+
   useEffect(() => {
-    if (user) {
-      void syncFromSheets();
+    if (user?.id) {
+      void syncFromSheetsRef.current();
     }
-  }, [user, syncFromSheets]);
+  }, [user?.id, user?.rol, user?.usuario, studentTeam]);
 
   useEffect(() => {
     if (!user) return;
@@ -3269,10 +3288,18 @@ export default function App() {
 
                         {/* Interactive Cybersecurity Lab */}
                         {activeLesson.tieneLaboratorio && (
-                          <PasswordLab
-                            labCompleted={labCompleted}
-                            onLabCompleted={() => setLabCompleted(true)}
-                          />
+                          <Suspense
+                            fallback={
+                              <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs font-medium text-slate-500">
+                                Cargando laboratorio interactivo...
+                              </div>
+                            }
+                          >
+                            <PasswordLab
+                              labCompleted={labCompleted}
+                              onLabCompleted={() => setLabCompleted(true)}
+                            />
+                          </Suspense>
                         )}
 
                         {/* Lesson Quiz */}
@@ -3577,48 +3604,64 @@ export default function App() {
 
             {/* Course Tab: Proyecto Final */}
             {courseTab === 'proyecto' && (
-              <FinalProjectSection
-                user={user}
-                evidence={moodleEvidence}
-                finalProjects={finalProjects}
-                uploadConfig={uploadConfig}
-                selectedTeam={studentTeam}
-                onChangeTeam={setStudentTeam}
-                defaultUploaderName={studentMemberName}
-                defaultMembers={user.integrantes || ''}
-                onChangeUploaderName={setStudentMemberName}
-                onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
-                onUpgradeSession={(upgraded) => setUser(upgraded)}
-                onRefreshUpload={syncFromSheets}
-              />
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                    Cargando módulo de proyecto final...
+                  </div>
+                }
+              >
+                <FinalProjectSection
+                  user={user}
+                  evidence={moodleEvidence}
+                  finalProjects={finalProjects}
+                  uploadConfig={uploadConfig}
+                  selectedTeam={studentTeam}
+                  onChangeTeam={setStudentTeam}
+                  defaultUploaderName={studentMemberName}
+                  defaultMembers={user.integrantes || ''}
+                  onChangeUploaderName={setStudentMemberName}
+                  onAddFinalProject={(proj) => setFinalProjects((prev) => [proj, ...prev])}
+                  onUpgradeSession={(upgraded) => setUser(upgraded)}
+                  onRefreshUpload={syncFromSheets}
+                />
+              </Suspense>
             )}
 
             {/* Course Tab: Foro */}
             {courseTab === 'foro' && (
-              <ForumSection
-                posts={visibleForumPosts}
-                draft={forumDraft}
-                notice={forumNotice}
-                errorNotice={forumError}
-                syncing={syncing}
-                isProfessor={user.rol === 'profesor'}
-                myForumCount={myForumCount}
-                forumEvaluation={myForumEvaluation}
-                currentActorKey={currentActorKey}
-                isOwnPost={isMyForumPost}
-                unreadIds={unreadForumIds}
-                onDraftChange={(val) => {
-                  setForumError(null);
-                  setForumDraft(val);
-                }}
-                onRefresh={() => void syncFromSheets()}
-                onMarkAllRead={handleMarkAllForumRead}
-                onMarkPostsRead={handleMarkForumPostsRead}
-                onSubmit={handlePostForum}
-                onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
-                onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
-                onDeletePost={handleDeleteForumPost}
-              />
+              <Suspense
+                fallback={
+                  <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                    Cargando foro académico...
+                  </div>
+                }
+              >
+                <ForumSection
+                  posts={visibleForumPosts}
+                  draft={forumDraft}
+                  notice={forumNotice}
+                  errorNotice={forumError}
+                  syncing={syncing}
+                  isProfessor={user.rol === 'profesor'}
+                  myForumCount={myForumCount}
+                  forumEvaluation={myForumEvaluation}
+                  currentActorKey={currentActorKey}
+                  isOwnPost={isMyForumPost}
+                  unreadIds={unreadForumIds}
+                  onDraftChange={(val) => {
+                    setForumError(null);
+                    setForumDraft(val);
+                  }}
+                  onRefresh={() => void syncFromSheets()}
+                  onMarkAllRead={handleMarkAllForumRead}
+                  onMarkPostsRead={handleMarkForumPostsRead}
+                  onSubmit={handlePostForum}
+                  onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
+                  onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
+                  onDeletePost={handleDeleteForumPost}
+                />
+              </Suspense>
             )}
 
             {/* Course Tab: Calificaciones */}
@@ -3688,30 +3731,38 @@ export default function App() {
                 Espacio compartido de teleformación · {PROFESSOR_NAME}
               </p>
             </div>
-            <ForumSection
-              posts={visibleForumPosts}
-              draft={forumDraft}
-              notice={forumNotice}
-              errorNotice={forumError}
-              syncing={syncing}
-              isProfessor={user.rol === 'profesor'}
-              myForumCount={myForumCount}
-              forumEvaluation={myForumEvaluation}
-              currentActorKey={currentActorKey}
-              isOwnPost={isMyForumPost}
-              unreadIds={unreadForumIds}
-              onDraftChange={(val) => {
-                setForumError(null);
-                setForumDraft(val);
-              }}
-              onRefresh={() => void syncFromSheets()}
-              onMarkAllRead={handleMarkAllForumRead}
-              onMarkPostsRead={handleMarkForumPostsRead}
-              onSubmit={handlePostForum}
-              onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
-              onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
-              onDeletePost={handleDeleteForumPost}
-            />
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-500">
+                  Cargando foro académico...
+                </div>
+              }
+            >
+              <ForumSection
+                posts={visibleForumPosts}
+                draft={forumDraft}
+                notice={forumNotice}
+                errorNotice={forumError}
+                syncing={syncing}
+                isProfessor={user.rol === 'profesor'}
+                myForumCount={myForumCount}
+                forumEvaluation={myForumEvaluation}
+                currentActorKey={currentActorKey}
+                isOwnPost={isMyForumPost}
+                unreadIds={unreadForumIds}
+                onDraftChange={(val) => {
+                  setForumError(null);
+                  setForumDraft(val);
+                }}
+                onRefresh={() => void syncFromSheets()}
+                onMarkAllRead={handleMarkAllForumRead}
+                onMarkPostsRead={handleMarkForumPostsRead}
+                onSubmit={handlePostForum}
+                onReact={(postId, reaction) => void handleReactForumPost(postId, reaction)}
+                onModerate={(postId, patch) => void handleModerateForumPost(postId, patch)}
+                onDeletePost={handleDeleteForumPost}
+              />
+            </Suspense>
           </div>
         )}
 

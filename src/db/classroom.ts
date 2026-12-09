@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { asc, count, eq, inArray, ne } from 'drizzle-orm';
+import { asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
 import {
   appSettings,
@@ -846,16 +846,20 @@ export async function getSubmissionsList(params: {
 }) {
   try {
     await ensureClassroomInitialized();
-    const rows = await db.select().from(submissions).orderBy(asc(submissions.id));
     const targetName = (params.estudianteNombre || '').trim().toLowerCase();
+    if (!params.isProfessor && !targetName) {
+      return [];
+    }
 
-    return rows
-      .filter((r) => {
-        if (params.isProfessor) return true;
-        if (!targetName) return false;
-        return r.estudianteNombre.trim().toLowerCase() === targetName;
-      })
-      .map((r) => ({
+    const rows = params.isProfessor
+      ? await db.select().from(submissions).orderBy(asc(submissions.id))
+      : await db
+          .select()
+          .from(submissions)
+          .where(sql`LOWER(TRIM(${submissions.estudianteNombre})) = ${targetName}`)
+          .orderBy(asc(submissions.id));
+
+    return rows.map((r) => ({
         id: r.id,
         tarea_id: r.tareaId,
         estudiante_id: r.estudianteId,

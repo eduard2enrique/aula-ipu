@@ -86,6 +86,21 @@ const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const MAX_FAILED_LOGINS = 12;
 const failedLoginBuckets = new Map<string, { count: number; resetAt: number }>();
 
+const MUTATION_WINDOW_MS = 60 * 1000;
+const mutationBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function pruneExpiredBuckets(
+  buckets: Map<string, { count: number; resetAt: number }>,
+  now: number
+): void {
+  if (buckets.size <= 500) return;
+  for (const [k, v] of buckets.entries()) {
+    if (now >= v.resetAt) {
+      buckets.delete(k);
+    }
+  }
+}
+
 function getLoginBucketKey(req: Request, usuario: string): string {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   return `${ip}::${compactGroupNorm(usuario)}`;
@@ -110,12 +125,38 @@ function checkLoginRateLimit(key: string): { limited: boolean; retrySeconds: num
 
 function recordFailedLoginAttempt(key: string): void {
   const now = Date.now();
+  pruneExpiredBuckets(failedLoginBuckets, now);
   const bucket = failedLoginBuckets.get(key);
   if (!bucket || now >= bucket.resetAt) {
     failedLoginBuckets.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
   } else {
     bucket.count += 1;
   }
+}
+
+function checkMutationRateLimit(
+  req: Request,
+  scope: string,
+  maxPerMinute: number
+): { limited: boolean; retrySeconds: number } {
+  const now = Date.now();
+  pruneExpiredBuckets(mutationBuckets, now);
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const actor = compactGroupNorm(req.authUser?.usuario || 'anon');
+  const key = `${scope}::${ip}::${actor}`;
+  const bucket = mutationBuckets.get(key);
+  if (!bucket || now >= bucket.resetAt) {
+    mutationBuckets.set(key, { count: 1, resetAt: now + MUTATION_WINDOW_MS });
+    return { limited: false, retrySeconds: 0 };
+  }
+  if (bucket.count >= maxPerMinute) {
+    return {
+      limited: true,
+      retrySeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
+    };
+  }
+  bucket.count += 1;
+  return { limited: false, retrySeconds: 0 };
 }
 
 type ServerAppMode = 'student' | 'admin' | 'full';
@@ -140,9 +181,13 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
-  app.use('/api', (_req: Request, res: Response, next) => {
+  app.use((_req: Request, res: Response, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+  app.use('/api', (_req: Request, res: Response, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
@@ -504,7 +549,7 @@ async function startServer(): Promise<void> {
       if (!isProfessor && estudianteNombre) {
         const groupPrefix = compactGroupNorm(req.authUser?.usuario || '');
         const reqPrefix = compactGroupNorm(estudianteNombre.split('·')[0] || '');
-        if (groupPrefix && reqPrefix && groupPrefix !== reqPrefix) {
+        if (!groupPrefix || !reqPrefix || groupPrefix !== reqPrefix) {
           res.status(403).json({
             ok: false,
             error: 'Solo puedes consultar las entregas de tu propio grupo.',
@@ -526,16 +571,21 @@ async function startServer(): Promise<void> {
 
   app.post('/api/submissions', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
+      const subRate = checkMutationRateLimit(req, 'submissions', 40);
+      if (subRate.limited) {
+        res.status(429).json({
+          ok: false,
+          error: `Demasiadas solicitudes seguidas. Espera ${subRate.retrySeconds} segundos.`,
+        });
+        return;
+      }
+
       const isProfessor = req.authUser?.rol === 'profesor';
       const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
       const tareaId = String(req.body?.tareaId || '').trim();
       const estudianteNombre = String(req.body?.estudianteNombre || '').trim();
       const grupo = String(req.body?.grupo || req.authUser?.usuario || '').trim();
       const texto = String(req.body?.texto || '');
-      const puntosAuto =
-        typeof req.body?.puntosAuto === 'number' ? req.body.puntosAuto : undefined;
-      const retroAuto =
-        typeof req.body?.retroAuto === 'string' ? req.body.retroAuto : undefined;
 
       if (!tareaId || !estudianteNombre || !texto.trim()) {
         res.status(400).json({ ok: false, error: 'Faltan datos requeridos para la entrega.' });
@@ -543,9 +593,22 @@ async function startServer(): Promise<void> {
       }
 
       if (!isProfessor) {
+        if (tareaId.toLowerCase() === 'foro-evaluacion') {
+          res.status(403).json({
+            ok: false,
+            error: 'La calificación del foro solo puede ser emitida por el profesor.',
+          });
+          return;
+        }
         const authGroup = compactGroupNorm(req.authUser?.usuario || '');
-        const bodyGroup = compactGroupNorm(grupo || estudianteNombre.split('·')[0] || '');
-        if (authGroup && bodyGroup && authGroup !== bodyGroup) {
+        const bodyGroup = compactGroupNorm(grupo);
+        const submitterGroup = compactGroupNorm(estudianteNombre.split('·')[0] || '');
+        if (
+          !authGroup ||
+          (bodyGroup && bodyGroup !== authGroup) ||
+          !submitterGroup ||
+          submitterGroup !== authGroup
+        ) {
           res.status(403).json({
             ok: false,
             error: 'No puedes enviar entregas a nombre de otro grupo.',
@@ -703,6 +766,15 @@ async function startServer(): Promise<void> {
   // ── Shared Forum ──────────────────────────────────────────────────────────
   app.post('/api/forum', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
+      const forumRate = checkMutationRateLimit(req, 'forum', 15);
+      if (forumRate.limited) {
+        res.status(429).json({
+          ok: false,
+          error: `Publicaciones demasiado rápidas en el foro. Espera ${forumRate.retrySeconds} segundos.`,
+        });
+        return;
+      }
+
       const cursoId = String(req.body?.cursoId || 'ciberseguridad-ipu').trim();
       const rawAutor = String(req.body?.autor || req.authUser?.nombre || '')
         .replace(/[\r\n]+/g, ' ')
@@ -993,6 +1065,15 @@ async function startServer(): Promise<void> {
 
   app.post('/api/projects', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
+      const projectRate = checkMutationRateLimit(req, 'projects', 10);
+      if (projectRate.limited) {
+        res.status(429).json({
+          ok: false,
+          error: `Demasiados intentos de subida seguidos. Espera ${projectRate.retrySeconds} segundos.`,
+        });
+        return;
+      }
+
       const isProfessor = req.authUser?.rol === 'profesor';
       const grupo = String(req.body?.grupo || req.authUser?.usuario || '').trim();
       const equipo = String(req.body?.equipo || '').trim();
