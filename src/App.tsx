@@ -1191,6 +1191,79 @@ export default function App() {
       : `${user.usuario}:${studentTeam}`;
   }, [user, studentTeam]);
 
+  const allUniqueQuizLessons = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Lesson[] = [];
+    allCourses.forEach((c) => {
+      c.clases.forEach((l) => {
+        if (l.quiz && l.quiz.length > 0 && !seen.has(l.id)) {
+          seen.add(l.id);
+          list.push(l);
+        }
+      });
+    });
+    return list;
+  }, [allCourses]);
+
+  const allUniqueTasks = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Assignment[] = [];
+    allCourses.forEach((c) => {
+      c.tareas.forEach((t) => {
+        const key = String(t.id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push(t);
+        }
+      });
+    });
+    return list;
+  }, [allCourses]);
+
+  const isMyForumPost = useCallback(
+    (p: ForumPost): boolean => {
+      if (!user) return false;
+      if (user.rol === 'profesor') return p.rol === 'profesor';
+      if (p.rol === 'profesor') return false;
+      const authLower = p.autor.trim().toLowerCase();
+      const teamTagLower = studentSubmitterName.trim().toLowerCase();
+      const userLower = (user.nombre || '').trim().toLowerCase();
+      return (
+        (Boolean(teamTagLower) && authLower.includes(teamTagLower)) ||
+        (Boolean(userLower) && authLower === userLower)
+      );
+    },
+    [user?.rol, user?.nombre, studentSubmitterName]
+  );
+
+  const myForumPosts = visibleForumPosts.filter(isMyForumPost);
+  const myForumCount = myForumPosts.length;
+
+  const myForumGradeOverride = useMemo(() => {
+    const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+    const target = compact(studentSubmitterName);
+    if (!target) return undefined;
+    return submissions.find(
+      (s) =>
+        String(s.tarea_id) === 'foro-evaluacion' &&
+        compact(s.estudiante_nombre) === target
+    );
+  }, [submissions, studentSubmitterName]);
+
+  const myForumEvaluation = useMemo(
+    () =>
+      evaluateForumTeamScore(
+        myForumPosts,
+        myForumGradeOverride && typeof myForumGradeOverride.puntos === 'number'
+          ? {
+              puntos100: myForumGradeOverride.puntos,
+              retroalimentacion: myForumGradeOverride.retroalimentacion,
+            }
+          : undefined
+      ),
+    [myForumPosts, myForumGradeOverride]
+  );
+
   if (!user) {
     return (
       <>
@@ -2156,35 +2229,6 @@ export default function App() {
         )
       : allCourses;
 
-  const allUniqueQuizLessons = useMemo(() => {
-    const seen = new Set<string>();
-    const list: Lesson[] = [];
-    allCourses.forEach((c) => {
-      c.clases.forEach((l) => {
-        if (l.quiz && l.quiz.length > 0 && !seen.has(l.id)) {
-          seen.add(l.id);
-          list.push(l);
-        }
-      });
-    });
-    return list;
-  }, [allCourses]);
-
-  const allUniqueTasks = useMemo(() => {
-    const seen = new Set<string>();
-    const list: Assignment[] = [];
-    allCourses.forEach((c) => {
-      c.tareas.forEach((t) => {
-        const key = String(t.id);
-        if (!seen.has(key)) {
-          seen.add(key);
-          list.push(t);
-        }
-      });
-    });
-    return list;
-  }, [allCourses]);
-
   const myQuizzesCompleted = allUniqueQuizLessons.filter((l) => getQuizAttempt(l.id)).length;
   const totalQuizzes = allUniqueQuizLessons.length;
   const myTaskSubmissions = allUniqueTasks
@@ -2206,49 +2250,6 @@ export default function App() {
         ? a.teacherScore
         : Math.round(((a.effectiveScore ?? a.score) / Math.max(1, a.total)) * 100)
     );
-
-  const isMyForumPost = useCallback(
-    (p: ForumPost): boolean => {
-      if (user.rol === 'profesor') return p.rol === 'profesor';
-      if (p.rol === 'profesor') return false;
-      const authLower = p.autor.trim().toLowerCase();
-      const teamTagLower = studentSubmitterName.trim().toLowerCase();
-      const userLower = user.nombre.trim().toLowerCase();
-      return (
-        (Boolean(teamTagLower) && authLower.includes(teamTagLower)) ||
-        (Boolean(userLower) && authLower === userLower)
-      );
-    },
-    [user.rol, user.nombre, studentSubmitterName]
-  );
-
-  const myForumPosts = visibleForumPosts.filter(isMyForumPost);
-  const myForumCount = myForumPosts.length;
-
-  const myForumGradeOverride = useMemo(() => {
-    const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
-    const target = compact(studentSubmitterName);
-    if (!target) return undefined;
-    return submissions.find(
-      (s) =>
-        String(s.tarea_id) === 'foro-evaluacion' &&
-        compact(s.estudiante_nombre) === target
-    );
-  }, [submissions, studentSubmitterName]);
-
-  const myForumEvaluation = useMemo(
-    () =>
-      evaluateForumTeamScore(
-        myForumPosts,
-        myForumGradeOverride && typeof myForumGradeOverride.puntos === 'number'
-          ? {
-              puntos100: myForumGradeOverride.puntos,
-              retroalimentacion: myForumGradeOverride.retroalimentacion,
-            }
-          : undefined
-      ),
-    [myForumPosts, myForumGradeOverride]
-  );
 
   const activeTeamPenaltyPts =
     user.rol === 'estudiante' && user.grupo
