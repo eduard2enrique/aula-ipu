@@ -326,6 +326,7 @@ export default function App() {
   const [selectedLessonId, setSelectedLessonId] = useState<string>('clase-1');
   const [activePdfPreview, setActivePdfPreview] = useState<PdfResource | null>(null);
   const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
   const [lessonCheckState, setLessonCheckState] = useState<Record<string, Record<number, boolean>>>({});
   const [syncing, setSyncing] = useState(false);
   const [gradesRefreshToast, setGradesRefreshToast] = useState<string | null>(null);
@@ -2962,7 +2963,18 @@ export default function App() {
                       {activeCourse.clases.map((lesson) => {
                         const isDone = completedLessons.includes(lesson.id);
                         const isSelected = activeLesson?.id === lesson.id;
-                        const quizDone = !!getQuizAttempt(lesson.id);
+                        const quizAttempt = getQuizAttempt(lesson.id);
+                        const quizDone = !!quizAttempt;
+                        const quizTotal = lesson.quiz?.length || 0;
+                        const quizPts = quizAttempt
+                          ? quizAttempt.effectiveScore ?? quizAttempt.score
+                          : null;
+                        const quizResolved = Boolean(
+                          quizAttempt &&
+                            (quizAttempt.locked === true ||
+                              (quizAttempt.attemptNumber ?? 1) >= 2 ||
+                              (quizPts ?? 0) >= quizTotal)
+                        );
 
                         return (
                           <button
@@ -2978,8 +2990,13 @@ export default function App() {
                             <div className="min-w-0">
                               <p className="text-[11px] font-medium text-slate-500">
                                 Lección {lesson.numero} · {lesson.duracion}
-                                {lesson.quiz && lesson.quiz.length > 0
-                                  ? ` · Quiz (${lesson.quiz.length})`
+                                {quizTotal > 0
+                                  ? quizResolved && quizAttempt
+                                    ? quizAttempt.gradedByTeacher &&
+                                      quizAttempt.teacherScore !== undefined
+                                      ? ` · Nota ${quizAttempt.teacherScore}/100`
+                                      : ` · Quiz ${quizPts}/${quizTotal} pts`
+                                    : ` · Quiz (${quizTotal})`
                                   : ''}
                               </p>
                               <p className="mt-0.5 text-sm font-bold text-slate-900">
@@ -2987,7 +3004,11 @@ export default function App() {
                               </p>
                               <p className="mt-1 text-[11px] font-medium text-slate-500">
                                 {isDone ? 'Hecho' : 'Pendiente'}
-                                {quizDone ? ' · Evaluado' : ''}
+                                {quizResolved
+                                  ? ' · Quiz resuelto'
+                                  : quizDone
+                                  ? ' · 1 reintento disponible'
+                                  : ''}
                               </p>
                             </div>
                             <CheckCircle2
@@ -3257,182 +3278,283 @@ export default function App() {
               </div>
             )}
 
-            {/* Course Tab: Tareas (per-task draft and submission state) */}
+            {/* Course Tab: Tareas (pending tasks show form; completed tasks show clean grade summary & details) */}
             {courseTab === 'tareas' && (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 {activeCourse.tareas.length === 0 ? (
                   <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                     No hay tareas asignadas en este curso.
                   </div>
                 ) : (
-                  activeCourse.tareas.map((tarea) => {
-                    const taskKey = String(tarea.id);
-                    const sub = getMySubmissionForTask(tarea.id);
-                    const draft = assignmentDrafts[taskKey] || '';
-                    const notice = assignmentNotices[taskKey];
+                  (() => {
+                    const pendingTasks = activeCourse.tareas.filter(
+                      (t) => !getMySubmissionForTask(t.id)
+                    );
+                    const completedTasks = activeCourse.tareas.filter((t) =>
+                      Boolean(getMySubmissionForTask(t.id))
+                    );
 
                     return (
-                      <div
-                        key={taskKey}
-                        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-medium text-slate-500">
-                              Entrega: {tarea.fecha_entrega} · Valor: {tarea.puntos} puntos
-                            </p>
-                            <h3 className="mt-1 font-display text-lg font-bold text-slate-900">
-                              {tarea.titulo}
-                            </h3>
-                            <p className="mt-2 text-sm leading-relaxed text-slate-700">
-                              {tarea.instrucciones}
-                            </p>
-                          </div>
-                          <span
-                            className={`text-xs font-semibold ${
-                              sub?.estado === 'Calificado'
-                                ? 'text-emerald-700'
-                                : sub
-                                ? 'text-[#0F6CBF]'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            {sub ? sub.estado : 'Sin entregar'}
-                          </span>
-                        </div>
-
-                        {sub && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 space-y-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                              <span>
-                                Tu entrega · {sub.fecha} ·{' '}
-                                {sub.autoEvaluada === false
-                                  ? 'Recalificada por el profesor'
-                                  : 'Evaluada por parámetros (recalificable por docente)'}
-                              </span>
-                              <span className="font-mono tabular-nums">
-                                {sub.estado}
-                                {sub.puntos !== undefined ? ` · ${sub.puntos}/${tarea.puntos} pts` : ''}
-                              </span>
-                            </div>
-                            <p className="text-sm text-emerald-950">{sub.texto}</p>
-                            {sub.autoEvaluada !== false && sub.puntos !== undefined && (() => {
-                              const breakdown = evaluateTaskAutoScore(
-                                tarea.id,
-                                sub.texto,
-                                tarea.instrucciones
-                              );
-                              return (
-                                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 pt-1">
-                                  {TASK_LMS_CRITERIA.map((crit) => (
-                                    <div
-                                      key={crit.id}
-                                      className="rounded-lg border border-emerald-200/80 bg-white/80 px-2.5 py-1.5 text-[11px]"
-                                    >
-                                      <span className="block font-medium text-slate-600 truncate">
-                                        {crit.label}
-                                      </span>
-                                      <strong className="font-mono text-emerald-800 tabular-nums">
-                                        {breakdown.criterios[crit.id] ?? 0}/{crit.maxPuntos}
-                                      </strong>
-                                    </div>
-                                  ))}
-                                </div>
-                              );
-                            })()}
-                            {sub.retroalimentacion && (
-                              <p className="border-t border-emerald-200 pt-2 text-xs">
-                                <strong>
-                                  {sub.autoEvaluada === false
-                                    ? 'Retroalimentación del profesor:'
-                                    : 'Evaluación automática por criterios:'}
-                                </strong>{' '}
-                                {sub.retroalimentacion}
+                      <>
+                        {pendingTasks.length === 0 && (
+                          <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
+                            <CheckCircle2
+                              className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700"
+                              aria-hidden="true"
+                            />
+                            <div>
+                              <p className="text-sm font-bold">
+                                Todas las tareas del curso están entregadas y evaluadas (
+                                {completedTasks.length}/{activeCourse.tareas.length})
                               </p>
-                            )}
+                              <p className="mt-0.5 text-xs text-emerald-900">
+                                Debajo tienes únicamente el resumen de tus calificaciones y los
+                                detalles desplegables de cada entrega.
+                              </p>
+                            </div>
                           </div>
                         )}
 
-                        <form
-                          onSubmit={(e) => void handleSubmitAssignment(e, tarea.id)}
-                          className="space-y-3 border-t border-slate-200 pt-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label
-                              htmlFor={`assignment-${taskKey}`}
-                              className="block text-xs font-semibold text-slate-700"
-                            >
-                              {sub
-                                ? 'Enviar una nueva versión de tu entrega'
-                                : 'Escribir entrega en línea (redacción directa)'}
-                            </label>
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800">
-                              <Shield className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                              <span>Copia y pega bloqueado · Evaluación por patrones</span>
-                            </span>
+                        {pendingTasks.length > 0 && (
+                          <div className="space-y-5">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-[#0F6CBF]">
+                                Tareas pendientes ({pendingTasks.length})
+                              </h3>
+                              <span className="text-xs font-medium text-slate-500 tabular-nums">
+                                {completedTasks.length}/{activeCourse.tareas.length} completadas
+                              </span>
+                            </div>
+
+                            {pendingTasks.map((tarea) => {
+                              const taskKey = String(tarea.id);
+                              const draft = assignmentDrafts[taskKey] || '';
+                              const notice = assignmentNotices[taskKey];
+
+                              return (
+                                <div
+                                  key={taskKey}
+                                  className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div>
+                                      <p className="text-xs font-medium text-slate-500">
+                                        Entrega: {tarea.fecha_entrega} · Valor: {tarea.puntos} puntos
+                                      </p>
+                                      <h4 className="mt-1 font-display text-lg font-bold text-slate-900">
+                                        {tarea.titulo}
+                                      </h4>
+                                      <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                                        {tarea.instrucciones}
+                                      </p>
+                                    </div>
+                                    <span className="text-xs font-semibold text-slate-500">
+                                      Sin entregar
+                                    </span>
+                                  </div>
+
+                                  <form
+                                    onSubmit={(e) => void handleSubmitAssignment(e, tarea.id)}
+                                    className="space-y-3 border-t border-slate-200 pt-4"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <label
+                                        htmlFor={`assignment-${taskKey}`}
+                                        className="block text-xs font-semibold text-slate-700"
+                                      >
+                                        Escribir entrega en línea (redacción directa)
+                                      </label>
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800">
+                                        <Shield className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                        <span>Copia y pega bloqueado · Evaluación por patrones</span>
+                                      </span>
+                                    </div>
+                                    <textarea
+                                      id={`assignment-${taskKey}`}
+                                      rows={4}
+                                      value={draft}
+                                      onPaste={(e) => {
+                                        e.preventDefault();
+                                        setTaskPasteAlerts((prev) => ({
+                                          ...prev,
+                                          [taskKey]:
+                                            'Pegado bloqueado: escribe tu respuesta directamente con tus propias palabras (sin copiar de la consigna o fuentes externas).',
+                                        }));
+                                      }}
+                                      onDrop={(e) => {
+                                        e.preventDefault();
+                                        setTaskPasteAlerts((prev) => ({
+                                          ...prev,
+                                          [taskKey]: 'Arrastrar texto está deshabilitado en las tareas.',
+                                        }));
+                                      }}
+                                      onChange={(e) => {
+                                        const nextVal = e.target.value;
+                                        const prevVal = assignmentDrafts[taskKey] || '';
+                                        if (nextVal.length - prevVal.length > 40) {
+                                          setTaskPasteAlerts((prev) => ({
+                                            ...prev,
+                                            [taskKey]:
+                                              'Se detectó inserción masiva o pegado externo. Redacta tu respuesta paso a paso con el teclado.',
+                                          }));
+                                          return;
+                                        }
+                                        setTaskPasteAlerts((prev) => {
+                                          if (!prev[taskKey]) return prev;
+                                          const copy = { ...prev };
+                                          delete copy[taskKey];
+                                          return copy;
+                                        });
+                                        setAssignmentDrafts((prev) => ({
+                                          ...prev,
+                                          [taskKey]: nextVal,
+                                        }));
+                                      }}
+                                      placeholder="Redacta aquí tu respuesta clara, con tus propias palabras y ejemplos concretos para la comparación evaluativa..."
+                                      className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
+                                    />
+                                    {taskPasteAlerts[taskKey] && (
+                                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                                        {taskPasteAlerts[taskKey]}
+                                      </p>
+                                    )}
+                                    {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
+                                    <button
+                                      type="submit"
+                                      disabled={!draft.trim()}
+                                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
+                                    >
+                                      <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                                      <span>Enviar entrega al profesor</span>
+                                    </button>
+                                  </form>
+                                </div>
+                              );
+                            })}
                           </div>
-                          <textarea
-                            id={`assignment-${taskKey}`}
-                            rows={4}
-                            value={draft}
-                            onPaste={(e) => {
-                              e.preventDefault();
-                              setTaskPasteAlerts((prev) => ({
-                                ...prev,
-                                [taskKey]:
-                                  'Pegado bloqueado: escribe tu respuesta directamente con tus propias palabras (sin copiar de la consigna o fuentes externas).',
-                              }));
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              setTaskPasteAlerts((prev) => ({
-                                ...prev,
-                                [taskKey]: 'Arrastrar texto está deshabilitado en las tareas.',
-                              }));
-                            }}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              const prevVal = assignmentDrafts[taskKey] || '';
-                              if (nextVal.length - prevVal.length > 40) {
-                                setTaskPasteAlerts((prev) => ({
-                                  ...prev,
-                                  [taskKey]:
-                                    'Se detectó inserción masiva o pegado externo. Redacta tu respuesta paso a paso con el teclado.',
-                                }));
-                                return;
-                              }
-                              setTaskPasteAlerts((prev) => {
-                                if (!prev[taskKey]) return prev;
-                                const copy = { ...prev };
-                                delete copy[taskKey];
-                                return copy;
-                              });
-                              setAssignmentDrafts((prev) => ({
-                                ...prev,
-                                [taskKey]: nextVal,
-                              }));
-                            }}
-                            placeholder="Redacta aquí tu respuesta clara, con tus propias palabras y ejemplos concretos para la comparación evaluativa..."
-                            className="w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-[#0F6CBF] focus:outline-hidden"
-                          />
-                          {taskPasteAlerts[taskKey] && (
-                            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                              {taskPasteAlerts[taskKey]}
-                            </p>
-                          )}
-                          {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
-                          <button
-                            type="submit"
-                            disabled={!draft.trim()}
-                            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0B5699] disabled:opacity-50"
-                          >
-                            <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                            <span>Enviar entrega al profesor</span>
-                          </button>
-                        </form>
-                      </div>
+                        )}
+
+                        {completedTasks.length > 0 && (
+                          <div className="space-y-3">
+                            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-800">
+                              Tareas completadas · Resumen de notas ({completedTasks.length})
+                            </h3>
+
+                            {completedTasks.map((tarea) => {
+                              const taskKey = String(tarea.id);
+                              const sub = getMySubmissionForTask(tarea.id);
+                              if (!sub) return null;
+                              const isExpanded = Boolean(expandedTaskIds[taskKey]);
+                              const notice = assignmentNotices[taskKey];
+
+                              return (
+                                <div
+                                  key={taskKey}
+                                  className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5 space-y-3"
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <p className="text-[11px] font-semibold text-emerald-700">
+                                        {sub.fecha} ·{' '}
+                                        {sub.autoEvaluada === false
+                                          ? 'Recalificada por el profesor'
+                                          : 'Evaluada por parámetros (recalificable)'}
+                                      </p>
+                                      <h4 className="mt-0.5 font-display text-base font-bold text-slate-900">
+                                        {tarea.titulo}
+                                      </h4>
+                                    </div>
+
+                                    <div className="flex items-center gap-2.5 shrink-0">
+                                      <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-xs font-bold text-emerald-800 tabular-nums">
+                                        {sub.puntos !== undefined
+                                          ? `${sub.puntos} / ${tarea.puntos} pts`
+                                          : sub.estado}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedTaskIds((prev) => ({
+                                            ...prev,
+                                            [taskKey]: !prev[taskKey],
+                                          }))
+                                        }
+                                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                                      >
+                                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>{isExpanded ? 'Ocultar detalle' : 'Ver detalle'}</span>
+                                        <ChevronDown
+                                          className={`h-3.5 w-3.5 transition-transform ${
+                                            isExpanded ? 'rotate-180' : ''
+                                          }`}
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {notice && (
+                                    <p className="text-xs font-medium text-emerald-700">{notice}</p>
+                                  )}
+
+                                  {sub.retroalimentacion && (
+                                    <p className="rounded-lg bg-emerald-50/70 px-3.5 py-2 text-xs leading-relaxed text-emerald-950">
+                                      <strong>
+                                        {sub.autoEvaluada === false
+                                          ? 'Retroalimentación del profesor:'
+                                          : 'Resumen de evaluación:'}
+                                      </strong>{' '}
+                                      {sub.retroalimentacion}
+                                    </p>
+                                  )}
+
+                                  {isExpanded && (
+                                    <div className="space-y-3 border-t border-slate-200 pt-3">
+                                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                          Texto enviado por tu equipo
+                                        </p>
+                                        <p className="mt-1 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                                          {sub.texto}
+                                        </p>
+                                      </div>
+
+                                      {sub.autoEvaluada !== false &&
+                                        sub.puntos !== undefined &&
+                                        (() => {
+                                          const breakdown = evaluateTaskAutoScore(
+                                            tarea.id,
+                                            sub.texto,
+                                            tarea.instrucciones
+                                          );
+                                          return (
+                                            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                              {TASK_LMS_CRITERIA.map((crit) => (
+                                                <div
+                                                  key={crit.id}
+                                                  className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 px-2.5 py-1.5 text-[11px]"
+                                                >
+                                                  <span className="block font-medium text-slate-600 truncate">
+                                                    {crit.label}
+                                                  </span>
+                                                  <strong className="font-mono text-emerald-800 tabular-nums">
+                                                    {breakdown.criterios[crit.id] ?? 0}/{crit.maxPuntos}
+                                                  </strong>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          );
+                                        })()}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
                     );
-                  })
+                  })()
                 )}
               </div>
             )}

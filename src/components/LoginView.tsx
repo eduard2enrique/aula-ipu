@@ -1081,19 +1081,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           {/* Integrated Top Bar Inside Hero Image for Aula IPU (no duplicate school name) */}
           {!IS_ADMIN_ONLY && (
             <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:gap-3 sm:px-6 sm:pt-5">
-              <div className="flex items-center gap-2 select-none shrink-0">
+              <div className="flex items-center gap-2.5 select-none shrink-0">
                 <img
                   src={appBadgeIcon}
                   alt="Icono Aula IPU"
                   referrerPolicy="no-referrer"
                   className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl object-cover shadow-md ring-1 ring-white/25"
                 />
-                <div className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-[#081A36]/65 px-2.5 py-1.5 backdrop-blur-md">
-                  <GraduationCap className="h-4 w-4 shrink-0 text-[#FFB870]" aria-hidden="true" />
-                  <span className="hidden sm:inline font-display text-sm font-bold text-white whitespace-nowrap">
-                    Aula Virtual
-                  </span>
-                </div>
+                <span className="hidden sm:inline font-display text-sm font-bold text-white whitespace-nowrap drop-shadow-xs">
+                  Aula Virtual
+                </span>
               </div>
 
               <nav
@@ -1121,7 +1118,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   onClick={() => openStudentModal()}
                   className="inline-flex min-h-[42px] sm:min-h-[44px] items-center gap-1.5 rounded-lg bg-[#F98012] px-3 py-2 sm:px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0 sm:text-sm"
                 >
-                  <GraduationCap className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Acceder</span>
                 </button>
                 {ALLOW_ADMIN_UI && (

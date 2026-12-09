@@ -10,8 +10,10 @@ import {
   Clock,
   ArrowRight,
   Check,
+  Eye,
   EyeOff,
   TimerOff,
+  ChevronDown,
 } from 'lucide-react';
 import type { QuizAttempt, QuizQuestion } from '../types/moodle';
 
@@ -120,6 +122,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
   const [confirmedIds, setConfirmedIds] = useState<Record<string, boolean>>({});
   const [questionTimeLeft, setQuestionTimeLeft] = useState<number>(SECONDS_PER_QUESTION);
   const [timeoutNotice, setTimeoutNotice] = useState<string | null>(null);
+  const [showDetails, setShowDetails] = useState<boolean>(false);
 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -185,6 +188,9 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       setConfirmedIds({});
       setQuestionTimeLeft(firstLimit);
       setTimeoutNotice(null);
+      if (lessonChanged) {
+        setShowDetails(false);
+      }
       autoSubmittedRef.current = false;
     } else {
       setQuizStarted(false);
@@ -196,6 +202,7 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
       setConfirmedIds({});
       setQuestionTimeLeft(firstLimit);
       setTimeoutNotice(null);
+      setShowDetails(false);
       autoSubmittedRef.current = false;
     }
   }, [previousAttempt, lessonId, questions.length, shuffledQuestions]);
@@ -647,128 +654,250 @@ export const QuizPlayer: React.FC<QuizPlayerProps> = ({
             </div>
           )}
 
-          <div className="mt-5 space-y-5">
-            {shuffledQuestions.map((q, idx) => {
-              const userAnswer = selected[q.id];
-              const qPct = previousAttempt?.questionScores?.[q.id];
-              const wasTimedOut =
-                Boolean(timedOutIds[q.id]) ||
-                Boolean(previousAttempt?.timedOutQuestionIds?.includes(q.id));
-              const isCorrectNow = qPct !== undefined ? qPct > 0 : userAnswer === q.correcta;
-              const showSolution = isLocked || qPct === 100;
-
-              return (
-                <fieldset
-                  key={q.id}
-                  className="space-y-2.5 border-b border-slate-100 pb-4 last:border-b-0 last:pb-0"
-                >
-                  <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-                    <span>
-                      {idx + 1}. {q.pregunta}
-                    </span>
-                    {qPct === 100 && (
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-                        +1.0 pt
-                      </span>
-                    )}
-                    {qPct === 50 && (
-                      <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                        +0.5 pts (reintento)
-                      </span>
-                    )}
-                    {qPct === 0 && (
-                      <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
-                        {wasTimedOut
-                          ? '0 pts · Tiempo agotado (-1 pt)'
-                          : '0 pts · Incorrecta (-1 pt)'}
-                      </span>
-                    )}
-                  </legend>
-
-                  <div className="space-y-2">
-                    {q.displayOptions.map((op) => {
-                      const isChosen = userAnswer === op.origIndex;
-                      const isRightOption = q.correcta === op.origIndex;
-
-                      let optionStyle = 'border-slate-200 bg-white text-slate-500';
-                      if (showSolution && isRightOption) {
-                        optionStyle =
-                          'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
-                      } else if (isChosen && !isRightOption) {
-                        optionStyle = 'border-red-300 bg-red-50 text-red-900';
-                      } else if (isChosen && isCorrectNow) {
-                        optionStyle =
-                          'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
-                      }
-
-                      return (
-                        <div
-                          key={`${q.id}-res-${op.origIndex}`}
-                          className={`flex min-h-[42px] items-center justify-between gap-3 rounded-lg border px-3.5 py-2 text-sm ${optionStyle}`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <span
-                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                                isChosen
-                                  ? isRightOption
-                                    ? 'bg-emerald-600'
-                                    : 'bg-red-600'
-                                  : showSolution && isRightOption
-                                  ? 'bg-emerald-500'
-                                  : 'bg-slate-300'
-                              }`}
-                            />
-                            <span>{op.text}</span>
-                          </span>
-                          {showSolution && isRightOption && (
-                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                          )}
-                          {isChosen && !isRightOption && (
-                            <XCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-                          )}
-                        </div>
-                      );
-                    })}
+          {isLocked ? (
+            <div className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3.5 text-xs text-emerald-950">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                  <div>
+                    <p className="font-bold">
+                      Cuestionario resuelto y cerrado ({currentAttemptNum}/2 intentos
+                      {previousAttempt?.fecha ? ` · ${previousAttempt.fecha}` : ''})
+                    </p>
+                    <p className="mt-0.5 text-emerald-900">
+                      Tu calificación ya está registrada para el cálculo de la Pregunta 4. Solo el
+                      profesor puede reiniciar este intento.
+                    </p>
                   </div>
-
-                  {showSolution ? (
-                    <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                      <strong className="text-slate-800">Retroalimentación:</strong> {q.explicacion}
-                    </p>
-                  ) : (
-                    <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
-                      {wasTimedOut || userAnswer === undefined
-                        ? `Tiempo de ${getQuestionTimeLimit(q)}s agotado antes de confirmar esta pregunta (-1 pt).`
-                        : 'Respuesta incorrecta en el 1.er intento (-1 pt).'}{' '}
-                      Usa tu reintento para recuperar 0.5 pts.
-                    </p>
-                  )}
-                </fieldset>
-              );
-            })}
-          </div>
-
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-            {!isLocked && firstAttemptWrongIds.length > 0 && currentAttemptNum === 1 ? (
-              <button
-                type="button"
-                onClick={handleStartRetry}
-                className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>
-                  Reintentar {firstAttemptWrongIds.length} pregunta(s) (recupera máx. +0.5 pts c/u)
-                </span>
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700">
-                <Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-                <span>
-                  Cuestionario cerrado ({currentAttemptNum}/2 intentos). Solo el profesor puede reiniciar este intento.
-                </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDetails((prev) => !prev)}
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 whitespace-nowrap"
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{showDetails ? 'Ocultar detalles' : 'Ver detalle y retroalimentación'}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
               </div>
-            )}
-          </div>
+
+              {showDetails && (
+                <div className="space-y-5 border-t border-slate-200 pt-4">
+                  {shuffledQuestions.map((q, idx) => {
+                    const userAnswer = selected[q.id];
+                    const qPct = previousAttempt?.questionScores?.[q.id];
+                    const wasTimedOut =
+                      Boolean(timedOutIds[q.id]) ||
+                      Boolean(previousAttempt?.timedOutQuestionIds?.includes(q.id));
+                    const isCorrectNow = qPct !== undefined ? qPct > 0 : userAnswer === q.correcta;
+
+                    return (
+                      <fieldset
+                        key={q.id}
+                        className="space-y-2.5 border-b border-slate-100 pb-4 last:border-b-0 last:pb-0"
+                      >
+                        <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                          <span>
+                            {idx + 1}. {q.pregunta}
+                          </span>
+                          {qPct === 100 && (
+                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                              +1.0 pt
+                            </span>
+                          )}
+                          {qPct === 50 && (
+                            <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                              +0.5 pts (reintento)
+                            </span>
+                          )}
+                          {qPct === 0 && (
+                            <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
+                              {wasTimedOut
+                                ? '0 pts · Tiempo agotado (-1 pt)'
+                                : '0 pts · Incorrecta (-1 pt)'}
+                            </span>
+                          )}
+                        </legend>
+
+                        <div className="space-y-2">
+                          {q.displayOptions.map((op) => {
+                            const isChosen = userAnswer === op.origIndex;
+                            const isRightOption = q.correcta === op.origIndex;
+
+                            let optionStyle = 'border-slate-200 bg-white text-slate-500';
+                            if (isRightOption) {
+                              optionStyle =
+                                'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                            } else if (isChosen && !isRightOption) {
+                              optionStyle = 'border-red-300 bg-red-50 text-red-900';
+                            } else if (isChosen && isCorrectNow) {
+                              optionStyle =
+                                'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                            }
+
+                            return (
+                              <div
+                                key={`${q.id}-res-${op.origIndex}`}
+                                className={`flex min-h-[42px] items-center justify-between gap-3 rounded-lg border px-3.5 py-2 text-sm ${optionStyle}`}
+                              >
+                                <span className="flex items-center gap-2.5">
+                                  <span
+                                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                      isChosen
+                                        ? isRightOption
+                                          ? 'bg-emerald-600'
+                                          : 'bg-red-600'
+                                        : isRightOption
+                                        ? 'bg-emerald-500'
+                                        : 'bg-slate-300'
+                                    }`}
+                                  />
+                                  <span>{op.text}</span>
+                                </span>
+                                {isRightOption && (
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                                )}
+                                {isChosen && !isRightOption && (
+                                  <XCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                          <strong className="text-slate-800">Retroalimentación:</strong> {q.explicacion}
+                        </p>
+                      </fieldset>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="mt-5 space-y-5">
+                {shuffledQuestions.map((q, idx) => {
+                  const userAnswer = selected[q.id];
+                  const qPct = previousAttempt?.questionScores?.[q.id];
+                  const wasTimedOut =
+                    Boolean(timedOutIds[q.id]) ||
+                    Boolean(previousAttempt?.timedOutQuestionIds?.includes(q.id));
+                  const isCorrectNow = qPct !== undefined ? qPct > 0 : userAnswer === q.correcta;
+                  const showSolution = qPct === 100;
+
+                  return (
+                    <fieldset
+                      key={q.id}
+                      className="space-y-2.5 border-b border-slate-100 pb-4 last:border-b-0 last:pb-0"
+                    >
+                      <legend className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                        <span>
+                          {idx + 1}. {q.pregunta}
+                        </span>
+                        {qPct === 100 && (
+                          <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                            +1.0 pt
+                          </span>
+                        )}
+                        {qPct === 0 && (
+                          <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800">
+                            {wasTimedOut
+                              ? '0 pts · Tiempo agotado (-1 pt)'
+                              : '0 pts · Incorrecta (-1 pt)'}
+                          </span>
+                        )}
+                      </legend>
+
+                      <div className="space-y-2">
+                        {q.displayOptions.map((op) => {
+                          const isChosen = userAnswer === op.origIndex;
+                          const isRightOption = q.correcta === op.origIndex;
+
+                          let optionStyle = 'border-slate-200 bg-white text-slate-500';
+                          if (showSolution && isRightOption) {
+                            optionStyle =
+                              'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                          } else if (isChosen && !isRightOption) {
+                            optionStyle = 'border-red-300 bg-red-50 text-red-900';
+                          } else if (isChosen && isCorrectNow) {
+                            optionStyle =
+                              'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium';
+                          }
+
+                          return (
+                            <div
+                              key={`${q.id}-res-${op.origIndex}`}
+                              className={`flex min-h-[42px] items-center justify-between gap-3 rounded-lg border px-3.5 py-2 text-sm ${optionStyle}`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <span
+                                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                    isChosen
+                                      ? isRightOption
+                                        ? 'bg-emerald-600'
+                                        : 'bg-red-600'
+                                      : showSolution && isRightOption
+                                      ? 'bg-emerald-500'
+                                      : 'bg-slate-300'
+                                  }`}
+                                />
+                                <span>{op.text}</span>
+                              </span>
+                              {showSolution && isRightOption && (
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                              )}
+                              {isChosen && !isRightOption && (
+                                <XCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {showSolution ? (
+                        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                          <strong className="text-slate-800">Retroalimentación:</strong> {q.explicacion}
+                        </p>
+                      ) : (
+                        <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+                          {wasTimedOut || userAnswer === undefined
+                            ? `Tiempo de ${getQuestionTimeLimit(q)}s agotado antes de confirmar esta pregunta (-1 pt).`
+                            : 'Respuesta incorrecta en el 1.er intento (-1 pt).'}{' '}
+                          Usa tu reintento para recuperar 0.5 pts.
+                        </p>
+                      )}
+                    </fieldset>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                {firstAttemptWrongIds.length > 0 && currentAttemptNum === 1 ? (
+                  <button
+                    type="button"
+                    onClick={handleStartRetry}
+                    className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      Reintentar {firstAttemptWrongIds.length} pregunta(s) (recupera máx. +0.5 pts c/u)
+                    </span>
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700">
+                    <Lock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                    <span>
+                      Cuestionario cerrado ({currentAttemptNum}/2 intentos). Solo el profesor puede reiniciar este intento.
+                    </span>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
