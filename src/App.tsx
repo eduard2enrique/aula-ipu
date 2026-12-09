@@ -28,6 +28,7 @@ import {
   evaluateForumTeamScore,
   evaluateTaskAutoScore,
   extractMemberSet,
+  getPregunta4Breakdown,
   INITIAL_FORUM_POSTS,
   INITIAL_PARTICIPANTS,
   INITIAL_SUBMISSIONS,
@@ -55,6 +56,7 @@ import {
   fetchTeamRegistryFromSheets,
   getLocalServerClosedFlag,
   getLocalTeamPenalty,
+  getSessionTokenInMemory,
   isSafePdfReference,
   logoutFromClassroom,
   moderateForumPost,
@@ -353,6 +355,7 @@ export default function App() {
   const [lessonCheckState, setLessonCheckState] = useState<Record<string, Record<number, boolean>>>({});
   const [syncing, setSyncing] = useState(false);
   const [gradesRefreshToast, setGradesRefreshToast] = useState<string | null>(null);
+  const [syncWarningMsg, setSyncWarningMsg] = useState<string | null>(null);
 
   const [completedLessons, setCompletedLessons] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.completedLessons, [])
@@ -582,8 +585,24 @@ export default function App() {
           }
         } else if (item.kind === 'extendedAction') {
           const p = item.payload as Record<string, string | number | undefined>;
-          const res = await tryExtendedAction(p);
-          if (!res.synced && !res.unsupportedAction) {
+          let res = await tryExtendedAction({
+            ...p,
+            token: p.token || getSessionTokenInMemory() || undefined,
+          });
+          if (!res.synced && res.httpStatus === 401) {
+            const refreshed = await restoreSessionFromServer();
+            if (refreshed.ok && refreshed.token) {
+              res = await tryExtendedAction({ ...p, token: refreshed.token });
+            }
+          }
+          const isPermanentClientReject =
+            typeof res.httpStatus === 'number' &&
+            res.httpStatus >= 400 &&
+            res.httpStatus < 500 &&
+            res.httpStatus !== 401 &&
+            res.httpStatus !== 408 &&
+            res.httpStatus !== 429;
+          if (!res.synced && !res.unsupportedAction && !isPermanentClientReject) {
             stillPending.push(item);
           } else if (res.synced && item.localRefId && res.data?.id) {
             subIdUpdates[item.localRefId] = String(res.data.id);
@@ -1237,15 +1256,27 @@ export default function App() {
       if (!user) return false;
       if (user.rol === 'profesor') return p.rol === 'profesor';
       if (p.rol === 'profesor') return false;
-      const authLower = p.autor.trim().toLowerCase();
+      const authRaw = p.autor || '';
+      const authLower = authRaw.trim().toLowerCase();
       const teamTagLower = studentSubmitterName.trim().toLowerCase();
       const userLower = (user.nombre || '').trim().toLowerCase();
-      return (
+      if (
         (Boolean(teamTagLower) && authLower.includes(teamTagLower)) ||
         (Boolean(userLower) && authLower === userLower)
-      );
+      ) {
+        return true;
+      }
+      const compact = (v: string) => v.trim().toLowerCase().replace(/\s+/g, '');
+      const gPost = authRaw.match(/12mo\s*[1-4]/i)?.[0];
+      const tPost = authRaw.match(/Equipo\s*[1-8]/i)?.[0];
+      const gMine = (user.grupo || user.usuario || '').match(/12mo\s*[1-4]/i)?.[0];
+      const tMine = studentTeam.match(/Equipo\s*[1-8]/i)?.[0];
+      if (gPost && tPost && gMine && tMine) {
+        return compact(gPost) === compact(gMine) && compact(tPost) === compact(tMine);
+      }
+      return false;
     },
-    [user?.rol, user?.nombre, studentSubmitterName]
+    [user?.rol, user?.nombre, user?.grupo, user?.usuario, studentTeam, studentSubmitterName]
   );
 
   const myForumPosts = visibleForumPosts.filter(isMyForumPost);
@@ -1388,16 +1419,44 @@ export default function App() {
       estudianteNombre: studentSubmitterName,
       grupo: user.grupo || '',
       texto: payloadText,
+      token: user.token || getSessionTokenInMemory() || undefined,
     };
 
-    const syncRes = await tryExtendedAction(actionPayload);
-    if (!syncRes.synced && !syncRes.unsupportedAction) {
-      enqueuePendingSync({
-        id: `quiz:${studentSubmitterName}:${attempt.lessonId}`,
-        kind: 'extendedAction',
-        payload: actionPayload,
-        createdAt: Date.now(),
-      });
+    let syncRes = await tryExtendedAction(actionPayload);
+    if (!syncRes.synced && syncRes.httpStatus === 401) {
+      const refreshed = await restoreSessionFromServer();
+      if (refreshed.ok && refreshed.token) {
+        syncRes = await tryExtendedAction({ ...actionPayload, token: refreshed.token });
+      }
+    }
+
+    if (syncRes.synced) {
+      setSyncWarningMsg(null);
+    } else if (!syncRes.unsupportedAction) {
+      const isPermanentReject =
+        typeof syncRes.httpStatus === 'number' &&
+        syncRes.httpStatus >= 400 &&
+        syncRes.httpStatus < 500 &&
+        syncRes.httpStatus !== 408 &&
+        syncRes.httpStatus !== 429;
+      if (syncRes.httpStatus === 401) {
+        setSyncWarningMsg(
+          'Tu sesión verificada caducó al guardar el cuestionario. Inicia sesión nuevamente para sincronizar con el profesor.'
+        );
+      } else if (isPermanentReject) {
+        setSyncWarningMsg(
+          typeof syncRes.data?.error === 'string'
+            ? syncRes.data.error
+            : 'El servidor no aceptó el envío del cuestionario.'
+        );
+      } else {
+        enqueuePendingSync({
+          id: `quiz:${studentSubmitterName}:${attempt.lessonId}`,
+          kind: 'extendedAction',
+          payload: actionPayload,
+          createdAt: Date.now(),
+        });
+      }
     }
   };
 
@@ -1443,9 +1502,16 @@ export default function App() {
       estudianteNombre: studentSubmitterName,
       grupo: user.grupo || '',
       texto: newSub.texto,
+      token: user.token || getSessionTokenInMemory() || undefined,
     };
 
-    const syncRes = await tryExtendedAction(taskPayload);
+    let syncRes = await tryExtendedAction(taskPayload);
+    if (!syncRes.synced && syncRes.httpStatus === 401) {
+      const refreshed = await restoreSessionFromServer();
+      if (refreshed.ok && refreshed.token) {
+        syncRes = await tryExtendedAction({ ...taskPayload, token: refreshed.token });
+      }
+    }
 
     const serverPts =
       syncRes.synced && typeof syncRes.data?.puntos === 'number'
@@ -1456,16 +1522,27 @@ export default function App() {
         ? syncRes.data.retroalimentacion
         : autoEval.retroalimentacion;
 
-    if (syncRes.synced && (syncRes.data?.id || typeof syncRes.data?.puntos === 'number')) {
-      const remoteId = syncRes.data?.id ? String(syncRes.data.id) : newSub.id;
-      setSubmissions((prev) =>
-        prev.map((s) =>
-          s.id === newSub.id
-            ? { ...s, id: remoteId, puntos: serverPts, retroalimentacion: serverRetro }
-            : s
-        )
-      );
-    } else if (!syncRes.synced && !syncRes.unsupportedAction) {
+    const isPermanentReject =
+      !syncRes.synced &&
+      typeof syncRes.httpStatus === 'number' &&
+      syncRes.httpStatus >= 400 &&
+      syncRes.httpStatus < 500 &&
+      syncRes.httpStatus !== 408 &&
+      syncRes.httpStatus !== 429;
+
+    if (syncRes.synced) {
+      setSyncWarningMsg(null);
+      if (syncRes.data?.id || typeof syncRes.data?.puntos === 'number') {
+        const remoteId = syncRes.data?.id ? String(syncRes.data.id) : newSub.id;
+        setSubmissions((prev) =>
+          prev.map((s) =>
+            s.id === newSub.id
+              ? { ...s, id: remoteId, puntos: serverPts, retroalimentacion: serverRetro }
+              : s
+          )
+        );
+      }
+    } else if (!syncRes.unsupportedAction && !isPermanentReject) {
       enqueuePendingSync({
         id: `task:${studentSubmitterName}:${key}`,
         kind: 'extendedAction',
@@ -1473,12 +1550,24 @@ export default function App() {
         createdAt: Date.now(),
         localRefId: newSub.id,
       });
+    } else if (isPermanentReject) {
+      const serverErr =
+        typeof syncRes.data?.error === 'string'
+          ? syncRes.data.error
+          : 'No se pudo sincronizar la entrega con el servidor.';
+      setSyncWarningMsg(serverErr);
     }
 
     setAssignmentNotices((prev) => ({
       ...prev,
       [key]: syncRes.synced
         ? `Tarea entregada (${studentSubmitterName}) · Nota: ${serverPts}/100 (recalificable por el profesor).`
+        : isPermanentReject
+        ? `Aviso de sincronización: ${
+            typeof syncRes.data?.error === 'string'
+              ? syncRes.data.error
+              : 'Vuelve a iniciar sesión para enviar esta tarea al profesor.'
+          }`
         : `Guardado sin conexión (${autoEval.puntos}/100) para ${studentSubmitterName}. Se enviará automáticamente al volver la señal.`,
     }));
   };
@@ -1536,14 +1625,21 @@ export default function App() {
       accion: 'publicarForo',
       cursoId: CYBERSECURITY_COURSE.id,
       autor: forumAuthor,
+      equipo: user.rol === 'profesor' ? undefined : studentTeam,
       rol: user.rol,
-      token: user.token,
+      token: user.token || getSessionTokenInMemory() || undefined,
       titulo: payload.titulo || '',
       estado: payload.estado || 'debate',
       mensaje: encodeForumReplyMessage(text, payload.parentId),
     };
 
-    const syncRes = await tryExtendedAction(foroPayload);
+    let syncRes = await tryExtendedAction(foroPayload);
+    if (!syncRes.synced && syncRes.httpStatus === 401) {
+      const refreshed = await restoreSessionFromServer();
+      if (refreshed.ok && refreshed.token) {
+        syncRes = await tryExtendedAction({ ...foroPayload, token: refreshed.token });
+      }
+    }
     if (!syncRes.synced && syncRes.data && typeof syncRes.data.error === 'string') {
       setForumError(syncRes.data.error);
       return { ok: false, error: syncRes.data.error };
@@ -2536,6 +2632,19 @@ export default function App() {
                 aria-hidden="true"
               />
               <span>{applyingInAppUpdate ? 'Actualizando...' : 'Actualizar ahora'}</span>
+            </button>
+          </div>
+        )}
+        {syncWarningMsg && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-950">
+            <span>{syncWarningMsg}</span>
+            <button
+              type="button"
+              onClick={() => setSyncWarningMsg(null)}
+              aria-label="Cerrar advertencia"
+              className="rounded p-1 text-amber-800 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -4098,24 +4207,12 @@ const GradesSection: React.FC<GradesSectionProps> = ({
     });
   }
 
-  const quizPts8 =
-    Math.round(
-      Math.min(1, moodleEvidence.cuestionariosHechos / PREGUNTA4_QUIZ_TOTAL) *
-        ((moodleEvidence.promedioCuestionarios ?? 0) / 100) *
-        8 *
-        10
-    ) / 10;
-  const taskPts8 =
-    Math.round(
-      Math.min(1, moodleEvidence.tareasEntregadas / PREGUNTA4_TASK_TOTAL) *
-        ((moodleEvidence.promedioTareas !== undefined && moodleEvidence.promedioTareas !== null
-          ? moodleEvidence.promedioTareas
-          : 50) /
-          100) *
-        8 *
-        10
-    ) / 10;
-  const preg4Total = calculatePregunta4Base20(moodleEvidence);
+  const { quizzesPts8: quizPts8, tareasPts8: taskPts8, foroPts4, totalBase20: preg4Total } =
+    getPregunta4Breakdown({
+      ...moodleEvidence,
+      foroPuntosBase4: foroPts,
+      notaPregunta4Base20: undefined,
+    });
 
   return (
     <div className="space-y-4">
@@ -4177,12 +4274,12 @@ const GradesSection: React.FC<GradesSectionProps> = ({
               <span className="font-semibold text-slate-700">
                 Foro ({moodleEvidence.mensajesForo} aportes)
               </span>
-              <strong className="font-mono text-slate-900 tabular-nums">{foroPts} / 4 pts</strong>
+              <strong className="font-mono text-slate-900 tabular-nums">{foroPts4} / 4 pts</strong>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
               <div
                 className="h-full rounded-full bg-amber-500"
-                style={{ width: `${Math.min(100, Math.round((foroPts / 4) * 100))}%` }}
+                style={{ width: `${Math.min(100, Math.round((foroPts4 / 4) * 100))}%` }}
               />
             </div>
           </div>

@@ -237,7 +237,7 @@ async function startServer(): Promise<void> {
           serverEpoch: status.serverEpoch,
         });
 
-        setSessionCookie(res, token);
+        setSessionCookie(res, token, req);
         res.json({
           ok: true,
           token,
@@ -327,7 +327,7 @@ async function startServer(): Promise<void> {
         serverEpoch: authRes.serverEpoch || '',
       });
 
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       res.json({
         ok: true,
         token,
@@ -341,8 +341,8 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/classroom/logout', (_req: Request, res: Response) => {
-    clearSessionCookie(res);
+  app.post('/api/classroom/logout', (req: Request, res: Response) => {
+    clearSessionCookie(res, req);
     res.json({ ok: true });
   });
 
@@ -351,8 +351,21 @@ async function startServer(): Promise<void> {
       const status = await getServerStatusConfig();
       const needsPasswordChange =
         req.authUser?.rol === 'profesor' ? await isProfessorUsingDefaultPassword() : false;
+      const refreshedToken = req.authUser
+        ? issueClassroomToken({
+            id: req.authUser.id,
+            usuario: req.authUser.usuario,
+            nombre: req.authUser.nombre,
+            rol: req.authUser.rol,
+            serverEpoch: status.serverEpoch,
+          })
+        : undefined;
+      if (refreshedToken) {
+        setSessionCookie(res, refreshedToken, req);
+      }
       res.json({
         ok: true,
+        ...(refreshedToken ? { token: refreshedToken } : {}),
         serverEpoch: status.serverEpoch,
         fechaLimite: status.fechaLimite,
         needsPasswordChange,
@@ -792,28 +805,39 @@ async function startServer(): Promise<void> {
       }
 
       const rol = req.authUser?.rol === 'profesor' ? 'profesor' : 'estudiante';
-      const originality = await validateForumOriginality({
-        cursoId,
-        mensaje,
-        rol,
-      });
-      if (!originality.ok) {
-        res.status(400).json({ ok: false, error: originality.error });
-        return;
-      }
 
       let safeAutor = rawAutor;
       if (rol !== 'profesor') {
         const authGroup = (req.authUser?.usuario || '').trim();
         const normAutor = compactGroupNorm(rawAutor);
         const normGroup = compactGroupNorm(authGroup);
+        const rawTeamMatch =
+          rawAutor.match(/Equipo\s*([1-8])/i) ||
+          String(req.body?.equipo || '').match(/Equipo\s*([1-8])/i);
+        const teamLabel = rawTeamMatch ? `Equipo ${rawTeamMatch[1]}` : '';
         const triesToImpersonate =
           normAutor.includes('profesor') ||
           normAutor.includes('docente') ||
           normAutor.includes('eduardosanam');
         if (triesToImpersonate || (normGroup && !normAutor.includes(normGroup))) {
-          safeAutor = `${req.authUser?.nombre || 'Equipo'} (${authGroup})`;
+          const baseName = (req.authUser?.nombre || 'Estudiante').replace(/\s*\([^)]*\)$/, '').trim();
+          safeAutor = teamLabel
+            ? `${baseName} (${authGroup} · ${teamLabel})`
+            : `${baseName} (${authGroup})`;
+        } else if (teamLabel && !/Equipo\s*[1-8]/i.test(safeAutor)) {
+          safeAutor = `${safeAutor} · ${teamLabel}`.slice(0, 140);
         }
+      }
+
+      const originality = await validateForumOriginality({
+        cursoId,
+        mensaje,
+        rol,
+        autor: safeAutor,
+      });
+      if (!originality.ok) {
+        res.status(400).json({ ok: false, error: originality.error });
+        return;
       }
 
       const created = await createForumPostRecord({
@@ -834,7 +858,8 @@ async function startServer(): Promise<void> {
         estado: created.estado,
         fijado: created.fijado,
       });
-    } catch {
+    } catch (err) {
+      console.error('Error in POST /api/forum:', err);
       res.status(500).json({ ok: false, error: 'No se pudo publicar el mensaje en el foro.' });
     }
   });

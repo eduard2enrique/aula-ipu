@@ -33,7 +33,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.6';
+const DEFAULT_SERVER_VERSION = 'pg-v2.7';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -173,13 +173,26 @@ function matchesGroupTeamColsServer(
 
 async function ensureSchemaTablesExist(): Promise<void> {
   try {
-    await pool.query('SELECT 1 FROM app_settings LIMIT 1');
-    return;
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (code && code !== '42P01') {
-      throw err;
+    const check = await pool.query(`
+      SELECT
+        EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'app_settings') AS has_settings,
+        EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'classroom_accounts') AS has_accounts,
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'forum_posts' AND column_name = 'reacciones_json') AS has_forum_cols,
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'final_projects' AND column_name = 'fingerprint_json') AS has_proj_cols
+    `);
+    const row = check.rows[0] as
+      | {
+          has_settings?: boolean;
+          has_accounts?: boolean;
+          has_forum_cols?: boolean;
+          has_proj_cols?: boolean;
+        }
+      | undefined;
+    if (row?.has_settings && row?.has_accounts && row?.has_forum_cols && row?.has_proj_cols) {
+      return;
     }
+  } catch {
+    // Fall through to DDL attempt if information_schema check fails
   }
 
   await pool.query(`
@@ -1251,75 +1264,100 @@ export async function validateForumOriginality(params: {
   cursoId: string;
   mensaje: string;
   rol: UserRole;
+  autor?: string;
 }): Promise<{ ok: boolean; error?: string }> {
+  const cleanBody = stripForumEnvelope(params.mensaje);
+  if (!cleanBody || cleanBody.length < 2) {
+    return {
+      ok: false,
+      error: 'Escribe un mensaje antes de enviarlo al foro.',
+    };
+  }
   if (params.rol === 'profesor') {
     return { ok: true };
   }
-  const cleanBody = stripForumEnvelope(params.mensaje);
-  const words = cleanBody.split(/\s+/).filter(Boolean);
-  if (cleanBody.length < 25 || words.length < 6) {
-    return {
-      ok: false,
-      error:
-        'Tu aporte es demasiado breve: redacta al menos 6 palabras explicando tu idea, duda o ejemplo.',
-    };
-  }
-
-  const candidateTokens = tokenizeForumText(cleanBody);
-  const candidateSet = new Set(candidateTokens);
-  if (candidateSet.size < 5) {
-    return {
-      ok: false,
-      error: 'Evita repetir palabras de relleno; desarrolla una idea original con tus propias palabras.',
-    };
-  }
-
-  await ensureClassroomInitialized();
-  const existingPosts = await db
-    .select({ mensaje: forumPosts.mensaje, cursoId: forumPosts.cursoId })
-    .from(forumPosts);
 
   const normCandidate = cleanBody
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .trim();
 
-  const comparisonTexts = [
-    ...FORUM_INITIAL_PROMPT_TEXTS,
-    ...existingPosts
-      .filter((p) => String(p.cursoId) === String(params.cursoId))
-      .map((p) => stripForumEnvelope(p.mensaje)),
-  ];
+  for (const promptText of FORUM_INITIAL_PROMPT_TEXTS) {
+    const normPrompt = promptText
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (normPrompt && normPrompt === normCandidate) {
+      return {
+        ok: false,
+        error: 'No copies literalmente la consigna del profesor; redacta tu propia respuesta.',
+      };
+    }
+  }
 
-  for (const refText of comparisonTexts) {
+  const candidateTokens = tokenizeForumText(cleanBody);
+  const candidateSet = new Set(candidateTokens);
+
+  await ensureClassroomInitialized();
+  const existingPosts = await db
+    .select({
+      mensaje: forumPosts.mensaje,
+      cursoId: forumPosts.cursoId,
+      autor: forumPosts.autor,
+    })
+    .from(forumPosts);
+
+  const actorTeamNorm = compactNorm(
+    (params.autor || '').match(/12mo\s*[1-4][^\n)]*Equipo\s*[1-8]/i)?.[0] || params.autor || ''
+  );
+
+  for (const p of existingPosts) {
+    if (String(p.cursoId) !== String(params.cursoId)) continue;
+    const refText = stripForumEnvelope(p.mensaje);
     const normRef = refText
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
-      .replace(/\s+/g, ' ');
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!normRef) continue;
-    if (normRef === normCandidate) {
+
+    if (normRef === normCandidate && normCandidate.length >= 25) {
+      const existingTeamNorm = compactNorm(
+        (p.autor || '').match(/12mo\s*[1-4][^\n)]*Equipo\s*[1-8]/i)?.[0] || p.autor || ''
+      );
+      if (!actorTeamNorm || !existingTeamNorm || actorTeamNorm === existingTeamNorm) {
+        return {
+          ok: false,
+          error:
+            'Este mensaje extenso ya fue publicado exactamente igual en el foro. Redacta una idea diferente.',
+        };
+      }
       return {
         ok: false,
         error:
-          'Este mensaje es idéntico a un aporte o consigna ya existente en el foro. Redacta tu propia respuesta.',
+          'Este mensaje es idéntico a un aporte publicado por otro equipo. Escríbelo con tus palabras.',
       };
     }
 
+    if (candidateSet.size < 8) continue;
     const refSet = new Set(tokenizeForumText(refText));
-    if (refSet.size < 6) continue;
+    if (refSet.size < 8) continue;
     let shared = 0;
     candidateSet.forEach((tok) => {
       if (refSet.has(tok)) shared += 1;
     });
     const jaccard = shared / Math.max(1, candidateSet.size + refSet.size - shared);
     const containment = shared / Math.max(1, candidateSet.size);
-    if (jaccard >= 0.65 || (containment >= 0.8 && candidateSet.size >= 8)) {
+    if (jaccard >= 0.85 || (containment >= 0.92 && candidateSet.size >= 12)) {
       return {
         ok: false,
         error:
-          'Moderación anti-copia: tu mensaje repite casi textualmente un comentario previo del foro o la consigna. Escríbelo con tus palabras.',
+          'Moderación anti-copia: tu mensaje repite casi textualmente otro comentario previo. Escríbelo con tus palabras.',
       };
     }
   }

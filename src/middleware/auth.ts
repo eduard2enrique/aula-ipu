@@ -144,18 +144,37 @@ export function parseCookieValue(cookieHeader: string | undefined, name: string)
   return null;
 }
 
-export function setSessionCookie(res: Response, token: string): void {
+function isHttpsRequest(req?: Request): boolean {
+  if (!req) {
+    return process.env.NODE_ENV === 'production';
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (forwardedProto === 'https') return true;
+  if (forwardedProto === 'http') return false;
+  return Boolean(req.secure);
+}
+
+export function setSessionCookie(res: Response, token: string, req?: Request): void {
   const maxAgeSec = 60 * 60 * 24 * 30;
+  const securityFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${CLASSROOM_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+    `${CLASSROOM_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; ${securityFlags}`
   );
 }
 
-export function clearSessionCookie(res: Response): void {
+export function clearSessionCookie(res: Response, req?: Request): void {
+  const securityFlags = isHttpsRequest(req)
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+    : 'HttpOnly; SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${CLASSROOM_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    `${CLASSROOM_COOKIE_NAME}=; Path=/; Max-Age=0; ${securityFlags}`
   );
 }
 

@@ -89,7 +89,6 @@ export function evaluateForumTeamScore(
   }
 
   const count = teamPosts.length;
-  const participacion = count >= 2 ? 25 : 15;
 
   let totalWords = 0;
   let uniqueTokens = new Set<string>();
@@ -130,16 +129,44 @@ export function evaluateForumTeamScore(
   });
 
   const avgWords = totalWords / count;
+  const hasRealSubstance =
+    domainHits >= 1 || exampleHits >= 1 || (totalWords >= 10 && uniqueTokens.size >= 7);
+
+  if (!hasRealSubstance) {
+    const puntos100 = totalWords < 5 || uniqueTokens.size < 3 ? 0 : 8;
+    const puntosBase4 =
+      Math.round(((puntos100 / 100) * PREGUNTA4_FORUM_MAX_PTS) * 10) / 10;
+    const participacion = puntos100 > 0 ? 5 : 0;
+    const interaccion = puntos100 > 0 && hasThreadReply ? 3 : 0;
+    return {
+      puntos100,
+      puntosBase4,
+      criterios: {
+        participacion,
+        argumentacion: 0,
+        interaccion,
+        ejemplos: 0,
+      },
+      resumen: `Evaluación automática (${puntosBase4}/4 pts): Aporte muy breve o sin contenido técnico evaluable; amplía con argumentos de ciberseguridad y ejemplos reales.`,
+      gradedByTeacher: false,
+    };
+  }
+
+  const participacion =
+    count >= 2 && totalWords >= 14 ? 25 : count >= 2 ? 16 : totalWords >= 10 ? 14 : 6;
+
   const argumentacion =
     avgWords >= 18 && uniqueTokens.size >= 16 && domainHits >= 2
       ? 30
       : avgWords >= 12 && uniqueTokens.size >= 10 && domainHits >= 1
       ? 24
       : avgWords >= 8 && uniqueTokens.size >= 6
-      ? 18
-      : 10;
+      ? 16
+      : domainHits >= 1
+      ? 8
+      : 3;
 
-  let interaccion = count >= 2 ? 12 : 8;
+  let interaccion = count >= 2 ? 12 : 6;
   if (hasThreadReply) interaccion += 7;
   if (hasPedagogicalState) interaccion += 4;
   if (helpfulReactions > 0) interaccion += Math.min(5, helpfulReactions * 2);
@@ -150,9 +177,11 @@ export function evaluateForumTeamScore(
       ? 20
       : exampleHits >= 1 && avgWords >= 10
       ? 16
-      : avgWords >= 10
-      ? 11
-      : 6;
+      : exampleHits >= 1
+      ? 9
+      : avgWords >= 12 && domainHits >= 1
+      ? 8
+      : 0;
 
   const puntos100 = Math.max(
     0,
@@ -166,7 +195,7 @@ export function evaluateForumTeamScore(
       ? `Evaluación automática (${puntosBase4}/4 pts): Participación activa, argumentos técnicos claros y diálogo efectivo en hilos.`
       : puntos100 >= 60
       ? `Evaluación automática (${puntosBase4}/4 pts): Buen aporte; puedes responder en otro hilo o añadir un ejemplo práctico para llegar a 4 pts.`
-      : `Evaluación automática (${puntosBase4}/4 pts): Participación inicial; amplía tus argumentos con ejemplos concretos y responde a compañeros.`;
+      : `Evaluación automática (${puntosBase4}/4 pts): Aporte insuficiente; desarrolla ideas técnicas concretas y ejemplos reales para subir nota.`;
 
   return {
     puntos100,
@@ -177,31 +206,50 @@ export function evaluateForumTeamScore(
   };
 }
 
-export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
-  if (typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)) {
-    return Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20 * 10) / 10));
-  }
+export interface Pregunta4Breakdown {
+  quizzesPts8: number;
+  tareasPts8: number;
+  foroPts4: number;
+  penalizacionPts: number;
+  totalBase20: number;
+}
+
+export function getPregunta4Breakdown(ev: MoodleEvidenceSnapshot): Pregunta4Breakdown {
   const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, ev.totalClases || PREGUNTA4_QUIZ_TOTAL);
-  const completedQuizzesRatio = Math.min(1, ev.cuestionariosHechos / totalQuizzesRef);
-  const quizPerformance = (ev.promedioCuestionarios ?? 0) / 100;
-  const quizPts = completedQuizzesRatio * quizPerformance * PREGUNTA4_QUIZ_MAX_PTS;
+  const completedQuizzesRatio = Math.min(1, Math.max(0, ev.cuestionariosHechos) / totalQuizzesRef);
+  const quizPerformance = Math.max(0, Math.min(100, ev.promedioCuestionarios ?? 0)) / 100;
+  const quizzesPts8 = Math.round(completedQuizzesRatio * quizPerformance * PREGUNTA4_QUIZ_MAX_PTS * 10) / 10;
 
-  const completedTasksRatio = Math.min(1, ev.tareasEntregadas / PREGUNTA4_TASK_TOTAL);
-  const taskPts =
+  const completedTasksRatio = Math.min(1, Math.max(0, ev.tareasEntregadas) / PREGUNTA4_TASK_TOTAL);
+  const taskPerformance =
     ev.promedioTareas !== undefined && ev.promedioTareas !== null
-      ? completedTasksRatio * (ev.promedioTareas / 100) * PREGUNTA4_TASK_MAX_PTS
-      : completedTasksRatio * 4;
+      ? Math.max(0, Math.min(100, ev.promedioTareas)) / 100
+      : 0;
+  const tareasPts8 = Math.round(completedTasksRatio * taskPerformance * PREGUNTA4_TASK_MAX_PTS * 10) / 10;
 
-  const foroPts =
+  const foroPts4 =
     typeof ev.foroPuntosBase4 === 'number' && !Number.isNaN(ev.foroPuntosBase4)
-      ? Math.max(0, Math.min(PREGUNTA4_FORUM_MAX_PTS, ev.foroPuntosBase4))
-      : Math.min(PREGUNTA4_FORUM_MAX_PTS, Math.max(0, ev.mensajesForo) * PREGUNTA4_FORUM_UNIT_PTS);
-  const penalty = Math.max(0, Number(ev.penalizacionReiniciosPts) || 0);
+      ? Math.round(Math.max(0, Math.min(PREGUNTA4_FORUM_MAX_PTS, ev.foroPuntosBase4)) * 10) / 10
+      : 0;
+  const penalizacionPts = Math.round(Math.max(0, Number(ev.penalizacionReiniciosPts) || 0) * 10) / 10;
 
-  return Math.max(
-    0,
-    Math.min(20, Math.round((quizPts + taskPts + foroPts - penalty) * 10) / 10)
-  );
+  const rawTotal = quizzesPts8 + tareasPts8 + foroPts4 - penalizacionPts;
+  const totalBase20 =
+    typeof ev.notaPregunta4Base20 === 'number' && !Number.isNaN(ev.notaPregunta4Base20)
+      ? Math.max(0, Math.min(20, Math.round(ev.notaPregunta4Base20 * 10) / 10))
+      : Math.max(0, Math.min(20, Math.round(rawTotal * 10) / 10));
+
+  return {
+    quizzesPts8,
+    tareasPts8,
+    foroPts4,
+    penalizacionPts,
+    totalBase20,
+  };
+}
+
+export function calculatePregunta4Base20(ev: MoodleEvidenceSnapshot): number {
+  return getPregunta4Breakdown(ev).totalBase20;
 }
 
 export const TASK_LMS_CRITERIA: LmsTapCriterion[] = [
@@ -544,17 +592,22 @@ export function evaluateTaskAutoScore(
   const wordCount = words.length;
   const uniqueWordCount = new Set(words).size;
 
+  const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
+  const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
+  const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
+
   if (wordCount < 10 || uniqueWordCount < 7) {
-    const pts = wordCount >= 5 && uniqueWordCount >= 4 ? 25 : 0;
+    const hasMinDomainHit = wordCount >= 5 && uniqueWordCount >= 4 && (specificHits >= 1 || generalHits >= 1);
+    const pts = hasMinDomainHit ? 12 : 0;
     return {
       puntos: pts,
       retroalimentacion:
         'Evaluación automática: Respuesta demasiado breve o sin desarrollo técnico suficiente (recalificable por el profesor).',
       criterios: {
-        claridad: Math.round(pts * 0.25),
-        dominio: Math.round(pts * 0.3),
-        ejemplos: Math.round(pts * 0.25),
-        cumplimiento: Math.round(pts * 0.2),
+        claridad: hasMinDomainHit ? 4 : 0,
+        dominio: hasMinDomainHit ? 4 : 0,
+        ejemplos: 0,
+        cumplimiento: hasMinDomainHit ? 4 : 0,
       },
     };
   }
@@ -567,10 +620,10 @@ export function evaluateTaskAutoScore(
       const overlapRatio = 1 - novelTokens.length / contentTokens.length;
       if (overlapRatio > 0.72 && novelTokens.length < 6) {
         return {
-          puntos: 20,
+          puntos: 10,
           retroalimentacion:
-            'Evaluación automática (20/100): El texto repite casi textualmente las palabras de la consigna sin aportar explicación propia. Redacta argumentos y soluciones originales (recalificable por el profesor).',
-          criterios: { claridad: 8, dominio: 4, ejemplos: 4, cumplimiento: 4 },
+            'Evaluación automática (10/100): El texto repite casi textualmente las palabras de la consigna sin aportar explicación propia. Redacta argumentos y soluciones originales (recalificable por el profesor).',
+          criterios: { claridad: 4, dominio: 2, ejemplos: 2, cumplimiento: 2 },
         };
       }
     }
@@ -610,12 +663,28 @@ export function evaluateTaskAutoScore(
       }
     }
   } else {
-    const specificList = TASK_SPECIFIC_KEYWORDS[String(tareaId)] || GENERAL_TECH_KEYWORDS;
-    const specificHits = specificList.filter((kw) => normalized.includes(kw)).length;
-    const generalHits = GENERAL_TECH_KEYWORDS.filter((kw) => normalized.includes(kw)).length;
     bestConceptRatio = Math.min(1, Math.max(specificHits / 4, generalHits / 5));
     bestModelOverlap = Math.min(1, generalHits / 6);
     bestPatternLabel = 'Criterios técnicos generales';
+  }
+
+  const hasAnyDomainRelevance =
+    bestConceptRatio > 0 || specificHits >= 1 || generalHits >= 1 || bestModelOverlap >= 0.12;
+  const lexicalDiversity = uniqueWordCount / Math.max(1, wordCount);
+
+  if (!hasAnyDomainRelevance || lexicalDiversity < 0.42) {
+    const offTopicPts = lexicalDiversity >= 0.45 && wordCount >= 12 ? 8 : 0;
+    return {
+      puntos: offTopicPts,
+      retroalimentacion: `Evaluación automática (${offTopicPts}/100): La entrega no aborda los conceptos técnicos solicitados en la tarea (recalificable por el docente).`,
+      criterios: {
+        claridad: offTopicPts > 0 ? 5 : 0,
+        dominio: 0,
+        ejemplos: 0,
+        cumplimiento: offTopicPts > 0 ? 3 : 0,
+      },
+      patronCoincidente: bestPatternLabel,
+    };
   }
 
   const hasStructure = /(?:1[.)]|2[.)]|3[.)]|•|-|\n|porque|primero|segundo|ademas|ejemplo|medida)/i.test(
@@ -631,8 +700,8 @@ export function evaluateTaskAutoScore(
       : wordCount >= 28 && uniqueWordCount >= 20
       ? 22
       : wordCount >= 16
-      ? 17
-      : 12;
+      ? 16
+      : 10;
 
   const domainBlend = bestConceptRatio * 0.78 + bestModelOverlap * 0.22;
   const domainPts =
@@ -650,17 +719,19 @@ export function evaluateTaskAutoScore(
     hasStructure && exampleSignals && wordCount >= 28
       ? 25
       : (hasStructure || exampleSignals) && wordCount >= 18
-      ? 20
-      : wordCount >= 15
-      ? 14
-      : 8;
+      ? 18
+      : wordCount >= 15 && bestConceptRatio >= 0.25
+      ? 12
+      : 4;
 
   const compliancePts =
     wordCount >= 32 && bestConceptRatio >= 0.5
       ? 20
       : wordCount >= 20 && bestConceptRatio >= 0.25
       ? 16
-      : 10;
+      : bestConceptRatio >= 0.25
+      ? 10
+      : 4;
 
   const total = Math.max(
     0,
@@ -673,7 +744,7 @@ export function evaluateTaskAutoScore(
       ? `Evaluación automática (${total}/100)${patternNote}: Respuesta completa, bien argumentada y alineada con las medidas clave.`
       : total >= 70
       ? `Evaluación automática (${total}/100)${patternNote}: Respuesta sólida; puedes precisar aún más los mecanismos técnicos concretos.`
-      : `Evaluación automática (${total}/100)${patternNote}: Desarrollo parcial o superficial frente a los criterios esperados (recalificable por el docente).`;
+      : `Evaluación automática (${total}/100)${patternNote}: Desarrollo parcial o insuficiente frente a los criterios esperados (recalificable por el docente).`;
 
   return {
     puntos: total,

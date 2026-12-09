@@ -217,39 +217,23 @@ function validateClientForumOriginality(params: {
   isProfessor?: boolean;
 }): { ok: boolean; error?: string } {
   const cleanBody = params.mensaje.replace(/^@[^:\n]+:\s*/i, '').trim();
-  if (cleanBody.length < 10) {
+  if (cleanBody.length < 2) {
     return {
       ok: false,
-      error: 'Tu mensaje es demasiado corto. Desarrolla tu idea con al menos 10 caracteres.',
+      error: 'Escribe tu mensaje antes de enviarlo al foro.',
     };
   }
   if (params.isProfessor) {
     return { ok: true };
   }
 
-  const words = cleanBody.split(/\s+/).filter(Boolean);
-  if (cleanBody.length < 25 || words.length < 6) {
-    return {
-      ok: false,
-      error:
-        'Para que tu aporte sea evaluable en el foro, redacta al menos 6 palabras (25 caracteres) con un argumento propio.',
-    };
-  }
-
-  const candidateTokens = new Set(tokenizeForumText(cleanBody));
-  if (candidateTokens.size < 4) {
-    return {
-      ok: false,
-      error:
-        'Evita frases repetitivas o rellenos. Incluye conceptos concretos del tema en tu propia redacción.',
-    };
-  }
-
   const normCandidate = normalizeForumText(cleanBody);
+  const candidateTokens = new Set(tokenizeForumText(cleanBody));
+
   for (const existing of params.posts) {
     const normExisting = normalizeForumText(existing.mensaje);
     if (!normExisting) continue;
-    if (normCandidate === normExisting) {
+    if (normCandidate.length >= 25 && normCandidate === normExisting) {
       return {
         ok: false,
         error:
@@ -257,8 +241,9 @@ function validateClientForumOriginality(params: {
       };
     }
 
+    if (candidateTokens.size < 6) continue;
     const existingTokens = new Set(tokenizeForumText(existing.mensaje));
-    if (existingTokens.size < 4) continue;
+    if (existingTokens.size < 6) continue;
 
     let intersection = 0;
     candidateTokens.forEach((t) => {
@@ -266,9 +251,8 @@ function validateClientForumOriginality(params: {
     });
     const union = candidateTokens.size + existingTokens.size - intersection;
     const jaccard = union > 0 ? intersection / union : 0;
-    const containment = intersection / Math.min(candidateTokens.size, existingTokens.size);
 
-    if (jaccard >= 0.65 || (intersection >= 6 && containment >= 0.8)) {
+    if (jaccard >= 0.85 && intersection >= 6) {
       return {
         ok: false,
         error:
@@ -1136,6 +1120,17 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
                           </div>
                         );
                       })}
+
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenThreadReply(root, visibleReplies[visibleReplies.length - 1] || root)}
+                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#075E54]/25 bg-white px-3 py-1 text-[11px] font-semibold text-[#075E54] shadow-2xs hover:bg-emerald-50"
+                        >
+                          <Reply className="h-3 w-3" aria-hidden="true" />
+                          <span>Responder otra vez en este hilo</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1305,7 +1300,7 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
                 }}
                 onChange={(e) => {
                   const nextVal = e.target.value;
-                  if (!isProfessor && nextVal.length - activeMessageValue.length > 40) {
+                  if (!isProfessor && nextVal.length - activeMessageValue.length > 160) {
                     setComposerGuardMsg(
                       'Se detectó inserción masiva de texto. Redacta tu aporte paso a paso desde el teclado.'
                     );
@@ -1316,8 +1311,8 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
                 }}
                 placeholder={
                   replyingTo
-                    ? `Mensaje en hilo para ${replyingTo.targetAuthor}...`
-                    : 'Mensaje (mín. 6 palabras originales)...'
+                    ? `Responder en hilo a ${replyingTo.targetAuthor}...`
+                    : 'Escribe tu mensaje o aporte al hilo...'
                 }
                 className="max-h-28 min-h-[36px] flex-1 resize-y border-0 bg-transparent py-1.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-hidden"
               />

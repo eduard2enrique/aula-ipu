@@ -11,6 +11,7 @@ import type { LmsTapCriterion } from '../lib/taskScoring';
 
 export {
   type LmsTapCriterion,
+  type Pregunta4Breakdown,
   PREGUNTA4_QUIZ_TOTAL,
   PREGUNTA4_TASK_TOTAL,
   PREGUNTA4_QUIZ_MAX_PTS,
@@ -19,6 +20,7 @@ export {
   PREGUNTA4_FORUM_UNIT_PTS,
   PREGUNTA4_QUIZ_UNIT_PTS,
   PREGUNTA4_TASK_UNIT_PTS,
+  getPregunta4Breakdown,
   calculatePregunta4Base20,
   FORUM_LMS_CRITERIA,
   evaluateForumTeamScore,
@@ -28,7 +30,7 @@ export {
   evaluateTaskAutoScore,
 } from '../lib/taskScoring';
 
-export const APP_VERSION = 'v2.6';
+export const APP_VERSION = 'v2.7';
 export const INSTITUTION_NAME = 'IPU Antonio López Fernández';
 export const PROFESSOR_NAME = 'Prof. Eduardo Sanamé Durán';
 

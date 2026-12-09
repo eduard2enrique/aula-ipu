@@ -470,6 +470,9 @@ async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<
     }
 
     if (!res.ok) {
+      if (parsed && typeof parsed === 'object') {
+        return Object.assign({}, parsed, { httpStatus: res.status });
+      }
       return parsed;
     }
 
@@ -583,6 +586,7 @@ export async function authenticateProfessorWithGoogle(
 
 export async function restoreSessionFromServer(): Promise<{
   ok: boolean;
+  token?: string;
   serverEpoch?: string;
   fechaLimite?: string;
   needsPasswordChange?: boolean;
@@ -594,7 +598,23 @@ export async function restoreSessionFromServer(): Promise<{
   };
 }> {
   try {
-    return await apiFetch('/api/auth/me', { method: 'GET', timeoutMs: 60000 });
+    const res = await apiFetch<{
+      ok: boolean;
+      token?: string;
+      serverEpoch?: string;
+      fechaLimite?: string;
+      needsPasswordChange?: boolean;
+      usuario?: {
+        id: string;
+        usuario: string;
+        nombre: string;
+        rol: UserRole;
+      };
+    }>('/api/auth/me', { method: 'GET', timeoutMs: 60000 });
+    if (res.ok && res.token) {
+      setSessionTokenInMemory(res.token);
+    }
+    return res;
   } catch {
     return { ok: false };
   }
@@ -693,9 +713,19 @@ export async function createCourseInSheets(params: {
 
 export async function tryExtendedAction(
   params: Record<string, unknown>
-): Promise<{ synced: boolean; unsupportedAction?: boolean; data?: Record<string, unknown> }> {
+): Promise<{
+  synced: boolean;
+  unsupportedAction?: boolean;
+  httpStatus?: number;
+  data?: Record<string, unknown>;
+}> {
   const accion = String(params.accion || '');
   const token = typeof params.token === 'string' ? params.token : undefined;
+  const wrap = (data: Record<string, unknown>) => ({
+    synced: Boolean(data.ok),
+    ...(typeof data.httpStatus === 'number' ? { httpStatus: data.httpStatus } : {}),
+    data,
+  });
 
   try {
     if (accion === 'getEntregas') {
@@ -706,7 +736,7 @@ export async function tryExtendedAction(
         method: 'GET',
         tokenOverride: token,
       });
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'entregarTarea') {
@@ -723,7 +753,7 @@ export async function tryExtendedAction(
           retroAuto: params.retroAuto,
         },
       });
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'calificarEntrega') {
@@ -739,7 +769,7 @@ export async function tryExtendedAction(
           },
         }
       );
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'calificarForo') {
@@ -756,7 +786,7 @@ export async function tryExtendedAction(
           postsCount: params.postsCount,
         },
       });
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'getCursoDetalle') {
@@ -765,7 +795,7 @@ export async function tryExtendedAction(
         method: 'GET',
         tokenOverride: token,
       });
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'publicarForo') {
@@ -775,12 +805,13 @@ export async function tryExtendedAction(
         body: {
           cursoId: params.cursoId || 'ciberseguridad-ipu',
           autor: params.autor,
+          ...(params.equipo ? { equipo: params.equipo } : {}),
           mensaje: params.mensaje,
           titulo: params.titulo || '',
           estado: params.estado || 'debate',
         },
       });
-      return { synced: Boolean(data.ok), data };
+      return wrap(data);
     }
 
     if (accion === 'eliminarForo') {
