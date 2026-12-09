@@ -17,7 +17,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  MessageSquare,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -78,48 +77,48 @@ const TEAM_OPTIONS = [
 const TELEFORMACION_SLIDES = [
   {
     step: '01',
-    shortLabel: 'Equipo',
-    tag: 'Registro Único',
-    title: 'Identifica a tu equipo en segundos',
+    shortLabel: 'Grados',
+    tag: 'Oferta Escolar',
+    title: 'Plataforma modular para todo el centro (10mo, 11no y 12mo)',
     description:
-      'Pulsa Acceder, selecciona tu grado, grupo y equipo (4 a 6 integrantes con Jefe #1) usando la clave entregada en clase.',
-    highlight: 'Solo un teléfono gestiona el registro oficial hasta el cierre del curso.',
+      'El preuniversitario centraliza sus aulas virtuales en un solo portal. Actualmente está abierto 12mo grado con Ciberseguridad, mientras 10mo y 11no conservan sus espacios listos.',
+    highlight: 'Cada grado muestra únicamente los cursos y evaluaciones vigentes de su etapa.',
+    icon: GraduationCap,
+    accentBg: 'bg-[#FFF4E8]',
+    accentText: 'text-[#C85A00]',
+  },
+  {
+    step: '02',
+    shortLabel: 'Equipos',
+    tag: 'Registro Único',
+    title: 'Identifica a tu equipo de trabajo en segundos',
+    description:
+      'Pulsa Acceder, elige tu grado, grupo y equipo (4 a 6 integrantes con el Jefe como #1) usando la clave entregada por tu profesor en el aula.',
+    highlight: 'Solo un teléfono gestiona el registro oficial del equipo hasta el cierre del curso.',
     icon: Users,
     accentBg: 'bg-[#EBF4FD]',
     accentText: 'text-[#0F6CBF]',
   },
   {
-    step: '02',
-    shortLabel: 'Offline',
-    tag: 'Estudio Sin Datos',
-    title: 'Clases, guías PDF y práctica offline',
-    description:
-      'Descarga las guías y resuelve cuestionarios o tareas en cualquier momento sin consumir datos móviles en segundo plano al salir.',
-    highlight: 'Ahorro total de datos: solo sincroniza cuando abres el aula con conexión.',
-    icon: BookOpen,
-    accentBg: 'bg-[#FFF4E8]',
-    accentText: 'text-[#C85A00]',
-  },
-  {
     step: '03',
-    shortLabel: 'Foro',
-    tag: 'Debate Activo',
-    title: 'Foro tipo chat con hilos y respuestas',
+    shortLabel: 'Offline',
+    tag: 'Ahorro de Datos',
+    title: 'Clases, guías PDF y práctica sin conexión',
     description:
-      'Crea hilos de debate junto a tu equipo, responde a otros grupos con emojis y suma aportes evaluables moderados por el profesor.',
-    highlight: 'La participación constante aporta puntos reales hacia la Evaluación Final.',
-    icon: MessageSquare,
+      'Descarga las guías y resuelve cuestionarios o tareas en cualquier momento. La app nunca consume datos en segundo plano cuando sales o apagas la red.',
+    highlight: 'Sincronización automática únicamente cuando abres el aula con conexión.',
+    icon: BookOpen,
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-700',
   },
   {
     step: '04',
-    shortLabel: 'Entrega',
-    tag: 'Control Original',
-    title: 'Sincronización y entrega protegida',
+    shortLabel: 'Foro y Entrega',
+    tag: 'Evaluación Segura',
+    title: 'Foro tipo chat con hilos y entrega protegida',
     description:
-      'Al conectarte se envían tus calificaciones pendientes automáticamente y el Jefe de Equipo sube el Proyecto Final sin copias.',
-    highlight: 'Verificación antiduplicados integrada para proteger el trabajo original.',
+      'Debate con tu equipo mediante hilos y respuestas en el foro moderado, y sube tu Proyecto Final original desde el dispositivo del Jefe de Equipo.',
+    highlight: 'Verificación antiduplicados integrada para proteger el trabajo original de cada grupo.',
     icon: ShieldCheck,
     accentBg: 'bg-slate-100',
     accentText: 'text-[#1D2125]',
@@ -268,14 +267,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     if (IS_ADMIN_ONLY || carouselPaused) return;
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % TELEFORMACION_SLIDES.length);
-    }, 5500);
+    }, 4800);
     return () => window.clearInterval(timer);
   }, [carouselPaused]);
 
-  const goToSlide = (nextIdx: number, pauseAuto = true) => {
+  const goToSlide = (nextIdx: number) => {
     const total = TELEFORMACION_SLIDES.length;
     setActiveSlide(((nextIdx % total) + total) % total);
-    if (pauseAuto) setCarouselPaused(true);
   };
 
   const openStudentModal = (targetGrade?: GradeLevelId) => {
@@ -945,6 +943,46 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         )}
       </form>
 
+      {/* Bloque Modular de Novedades de Evaluación Final (solo visible al elegir 12mo grado) */}
+      {(mode === 'estudiante' || IS_STUDENT_ONLY) && selectedGradeInfo.active && !serverClosedForStudents && (
+        <div className="mt-5 rounded-xl border border-[#B8D7F4] bg-[#F5F9FE] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCEBFA] pb-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F6CBF]">
+                Novedades · 12mo Grado
+              </p>
+              <h3 className="font-display text-sm font-bold text-[#1D2125]">
+                Evaluación Final sobre 100 pts
+              </h3>
+            </div>
+            <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+              Ciberseguridad
+            </span>
+          </div>
+
+          <dl className="divide-y divide-[#DCEBFA] text-xs">
+            <div className="flex items-center justify-between gap-3 py-1.5">
+              <dt className="text-[#495057]">Teoría y desarrollo del proyecto</dt>
+              <dd className="font-mono font-bold text-[#1D2125] tabular-nums">40 pts</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-1.5">
+              <dt className="text-[#495057]">Defensa oral del equipo</dt>
+              <dd className="font-mono font-bold text-[#1D2125] tabular-nums">60 pts</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-1.5">
+              <dt className="text-[#495057]">Pregunta 4 integrada (Quizzes, Tareas y Foro)</dt>
+              <dd className="font-mono font-bold text-[#0F6CBF] tabular-nums">hasta 20 pts</dd>
+            </div>
+          </dl>
+
+          <p className="text-[11px] leading-relaxed text-[#495057]">
+            Incluye foro tipo chat con hilos moderados, laboratorio de phishing, sincronización al
+            reconectar sin consumo de datos de fondo y verificación antiduplicados al subir el
+            Proyecto Final.
+          </p>
+        </div>
+      )}
+
       <div className="mt-5 border-t border-[#DEE2E6] pt-4 text-xs text-[#6A737B]">
         {mode === 'estudiante' || IS_STUDENT_ONLY ? (
           <p>
@@ -1063,22 +1101,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 className="hidden md:flex items-center gap-6 rounded-xl border border-white/15 bg-[#081A36]/55 px-4 py-2 text-xs font-semibold text-slate-100 backdrop-blur-md"
               >
                 <a
-                  href="#grados"
-                  className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
-                >
-                  Grados
-                </a>
-                <a
                   href="#como-funciona"
                   className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
                 >
                   Cómo funciona
                 </a>
                 <a
-                  href="#evaluacion"
+                  href="#grados"
                   className="whitespace-nowrap shrink-0 transition-colors hover:text-[#FFB870]"
                 >
-                  Evaluación
+                  Grados
                 </a>
               </nav>
 
@@ -1342,89 +1374,191 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               </div>
             )}
 
-            {/* Section 1: School-wide Grade Showcase */}
-            <section id="grados" aria-labelledby="grados-heading" className="scroll-mt-20 space-y-5">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            {/* Section 1 (Centerpiece): Autonomous Teleformación Carousel */}
+            <section
+              id="como-funciona"
+              aria-labelledby="como-funciona-heading"
+              onMouseEnter={() => setCarouselPaused(true)}
+              onMouseLeave={() => setCarouselPaused(false)}
+              onTouchStart={(e) => {
+                setCarouselPaused(true);
+                touchStartXRef.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                const startX = touchStartXRef.current;
+                const endX = e.changedTouches[0]?.clientX;
+                touchStartXRef.current = null;
+                setCarouselPaused(false);
+                if (startX === null || endX === undefined) return;
+                const delta = endX - startX;
+                if (Math.abs(delta) > 40) {
+                  goToSlide(delta < 0 ? activeSlide + 1 : activeSlide - 1);
+                }
+              }}
+              className="scroll-mt-20 rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-7 space-y-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
-                    Estructura Académica Escolar
+                    Dinámica del Campus Virtual
+                  </p>
+                  <h2
+                    id="como-funciona-heading"
+                    className="mt-1 font-display text-xl font-bold text-[#1D2125] sm:text-2xl text-balance"
+                  >
+                    Cómo funciona la teleformación en el IPU
+                  </h2>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xs font-semibold text-[#6A737B] tabular-nums mr-1">
+                    0{activeSlide + 1} / 0{TELEFORMACION_SLIDES.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Paso anterior"
+                    onClick={() => goToSlide(activeSlide - 1)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Siguiente paso"
+                    onClick={() => goToSlide(activeSlide + 1)}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Autonomous Sliding Carousel Track */}
+              <div
+                role="region"
+                aria-roledescription="carousel"
+                aria-label="Funcionamiento de la teleformación en el IPU"
+                className="overflow-hidden rounded-xl border border-[#E9ECEF] bg-[#F8F9FA]"
+              >
+                <div
+                  className={`flex transition-transform duration-500 ease-out ${
+                    SLIDE_TRANSLATE_CLASSES[activeSlide] || 'translate-x-0'
+                  }`}
+                >
+                  {TELEFORMACION_SLIDES.map((slide) => {
+                    const SlideIcon = slide.icon;
+                    return (
+                      <article
+                        key={slide.step}
+                        className="w-full shrink-0 p-5 sm:p-7 flex flex-col justify-between gap-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex items-start gap-3.5">
+                            <div
+                              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${slide.accentBg} ${slide.accentText}`}
+                            >
+                              <SlideIcon className="h-6 w-6" aria-hidden="true" />
+                            </div>
+                            <div>
+                              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6A737B]">
+                                Paso {slide.step} · {slide.tag}
+                              </p>
+                              <h3 className="mt-0.5 font-display text-base font-bold text-[#1D2125] sm:text-xl">
+                                {slide.title}
+                              </h3>
+                            </div>
+                          </div>
+                          <span className="hidden sm:block font-mono text-3xl font-bold text-[#DEE2E6] select-none tabular-nums">
+                            {slide.step}
+                          </span>
+                        </div>
+
+                        <p className="max-w-3xl text-xs leading-relaxed text-[#495057] sm:text-sm">
+                          {slide.description}
+                        </p>
+
+                        <div className="flex items-center gap-2 border-t border-[#E9ECEF] pt-3.5 text-xs font-medium text-[#0F6CBF]">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{slide.highlight}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Interactive Carousel Step Tabs */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {TELEFORMACION_SLIDES.map((slide, idx) => {
+                  const isCurrent = idx === activeSlide;
+                  return (
+                    <button
+                      key={slide.step}
+                      type="button"
+                      aria-current={isCurrent ? 'step' : undefined}
+                      onClick={() => goToSlide(idx)}
+                      className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition whitespace-nowrap ${
+                        isCurrent
+                          ? 'border-[#0F6CBF] bg-[#EBF4FD] font-bold text-[#0F6CBF]'
+                          : 'border-[#DEE2E6] bg-white font-medium text-[#6A737B] hover:border-[#CED4DA] hover:text-[#1D2125]'
+                      }`}
+                    >
+                      <span className="font-mono text-[11px] tabular-nums">{slide.step}</span>
+                      <span className="truncate">{slide.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Section 2: Compact School Grade Access Strip */}
+            <section id="grados" aria-labelledby="grados-heading" className="scroll-mt-20 space-y-4">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
+                    Acceso Modular por Grados
                   </p>
                   <h2
                     id="grados-heading"
-                    className="mt-1 font-display text-xl font-bold text-[#1D2125] sm:text-2xl text-balance"
+                    className="mt-0.5 font-display text-lg font-bold text-[#1D2125] sm:text-xl"
                   >
-                    Oferta por Grados del Centro
+                    Elige tu año escolar para ingresar
                   </h2>
                 </div>
-                <p className="max-w-md text-xs leading-relaxed text-[#6A737B]">
-                  Plataforma diseñada para todo el preuniversitario. Actualmente se encuentra activo{' '}
-                  <strong className="text-[#1D2125]">12mo grado</strong>, mientras 10mo y 11no
-                  conservan sus aulas listas para próximas asignaturas.
+                <p className="text-xs text-[#6A737B]">
+                  Al seleccionar <strong className="text-[#1D2125]">12mo grado</strong> verás el
+                  detalle de la Evaluación Final dentro del acceso estudiantil.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                {/* 12mo Grado (Active Course Featured Card) */}
-                <article className="lg:col-span-6 rounded-2xl border border-[#B8D7F4] bg-white p-6 flex flex-col justify-between space-y-5">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
-                      <span className="text-emerald-700 flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>12mo Grado · Curso Activo</span>
-                      </span>
-                      <span className="text-[#6A737B]">{PROFESSOR_NAME}</span>
-                    </div>
-
-                    <div>
-                      <h3 className="font-display text-lg font-bold text-[#1D2125] sm:text-xl">
-                        Ciberseguridad y Evaluación Final
-                      </h3>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#495057] sm:text-sm">
-                        {grade12.description} Incluye laboratorio interactivo de phishing, foro
-                        tipo chat con hilos moderados y entrega de Proyecto Final.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-3 border-t border-[#E9ECEF] pt-3.5">
-                      <div>
-                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
-                          12mo 1 – 4
-                        </p>
-                        <p className="text-[11px] text-[#6A737B]">Grupos activos</p>
-                      </div>
-                      <div>
-                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
-                          6 Clases
-                        </p>
-                        <p className="text-[11px] text-[#6A737B]">Guías PDF y Quizzes</p>
-                      </div>
-                      <div>
-                        <p className="font-display text-sm font-bold text-[#1D2125] tabular-nums">
-                          100 pts
-                        </p>
-                        <p className="text-[11px] text-[#6A737B]">Evaluación Final</p>
-                      </div>
-                    </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {/* 12mo Grado */}
+                <article className="rounded-2xl border border-[#B8D7F4] bg-white p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>12mo Grado · Activo</span>
+                    </p>
+                    <h3 className="font-display text-base font-bold text-[#1D2125]">
+                      Ciberseguridad y Evaluación Final
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[#6A737B]">
+                      Grupos 12mo 1 – 12mo 4 · {PROFESSOR_NAME}
+                    </p>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E9ECEF] pt-4">
-                    <span className="text-[11px] font-medium text-[#6A737B]">
-                      Equipos de 4 a 6 integrantes (Jefe #1)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openStudentModal('12mo')}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0B5699] whitespace-nowrap shrink-0"
-                    >
-                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Registrar equipo de 12mo</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openStudentModal('12mo')}
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#0B5699] whitespace-nowrap"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Entrar a 12mo grado</span>
+                  </button>
                 </article>
 
-                {/* 11no Grado (Upcoming / Reserved) */}
-                <article className="lg:col-span-3 rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between space-y-4">
-                  <div className="space-y-2.5">
+                {/* 11no Grado */}
+                <article className="rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-1.5">
                     <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#C85A00] flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>11no Grado · En preparación</span>
@@ -1432,24 +1566,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     <h3 className="font-display text-base font-bold text-[#1D2125]">
                       Espacio reservado
                     </h3>
-                    <p className="text-xs leading-relaxed text-[#6A737B]">
-                      {grade11.description}
-                    </p>
+                    <p className="text-xs leading-relaxed text-[#6A737B]">{grade11.description}</p>
                   </div>
-                  <div className="border-t border-[#E9ECEF] pt-3">
-                    <button
-                      type="button"
-                      onClick={() => openStudentModal('11no')}
-                      className="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
-                    >
-                      Ver estado del grado
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openStudentModal('11no')}
+                    className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
+                  >
+                    Ver estado
+                  </button>
                 </article>
 
-                {/* 10mo Grado (Upcoming / Reserved) */}
-                <article className="lg:col-span-3 rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between space-y-4">
-                  <div className="space-y-2.5">
+                {/* 10mo Grado */}
+                <article className="rounded-2xl border border-[#DEE2E6] bg-white p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-1.5">
                     <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#C85A00] flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>10mo Grado · En preparación</span>
@@ -1457,196 +1587,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     <h3 className="font-display text-base font-bold text-[#1D2125]">
                       Espacio reservado
                     </h3>
-                    <p className="text-xs leading-relaxed text-[#6A737B]">
-                      {grade10.description}
-                    </p>
+                    <p className="text-xs leading-relaxed text-[#6A737B]">{grade10.description}</p>
                   </div>
-                  <div className="border-t border-[#E9ECEF] pt-3">
-                    <button
-                      type="button"
-                      onClick={() => openStudentModal('10mo')}
-                      className="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
-                    >
-                      Ver estado del grado
-                    </button>
-                  </div>
-                </article>
-              </div>
-            </section>
-
-            {/* Section 2: Interactive Teleformación Carousel + Evaluation Summary */}
-            <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-              <div
-                id="como-funciona"
-                onMouseEnter={() => setCarouselPaused(true)}
-                onTouchStart={(e) => {
-                  touchStartXRef.current = e.touches[0]?.clientX ?? null;
-                }}
-                onTouchEnd={(e) => {
-                  const startX = touchStartXRef.current;
-                  const endX = e.changedTouches[0]?.clientX;
-                  touchStartXRef.current = null;
-                  if (startX === null || endX === undefined) return;
-                  const delta = endX - startX;
-                  if (Math.abs(delta) > 40) {
-                    goToSlide(delta < 0 ? activeSlide + 1 : activeSlide - 1);
-                  }
-                }}
-                className="scroll-mt-20 lg:col-span-7 rounded-2xl border border-[#DEE2E6] bg-white p-6 flex flex-col justify-between space-y-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0F6CBF]">
-                      Dinámica del Campus Virtual
-                    </p>
-                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125] sm:text-xl">
-                      Cómo funciona la teleformación en el IPU
-                    </h2>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-xs font-semibold text-[#6A737B] tabular-nums mr-1">
-                      0{activeSlide + 1} / 0{TELEFORMACION_SLIDES.length}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Paso anterior"
-                      onClick={() => goToSlide(activeSlide - 1)}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
-                    >
-                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Siguiente paso"
-                      onClick={() => goToSlide(activeSlide + 1)}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#DEE2E6] bg-[#F8F9FA] text-[#495057] transition hover:bg-[#E9ECEF] hover:text-[#1D2125]"
-                    >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sliding Carousel Track */}
-                <div
-                  role="region"
-                  aria-roledescription="carousel"
-                  aria-label="Pasos de teleformación en el IPU"
-                  className="overflow-hidden rounded-xl border border-[#E9ECEF] bg-[#F8F9FA]"
-                >
-                  <div
-                    className={`flex transition-transform duration-500 ease-out ${
-                      SLIDE_TRANSLATE_CLASSES[activeSlide] || 'translate-x-0'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => openStudentModal('10mo')}
+                    className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-[#CED4DA] bg-[#F8F9FA] px-3 py-2 text-xs font-semibold text-[#1D2125] transition hover:bg-[#E9ECEF] whitespace-nowrap"
                   >
-                    {TELEFORMACION_SLIDES.map((slide) => {
-                      const SlideIcon = slide.icon;
-                      return (
-                        <article
-                          key={slide.step}
-                          className="w-full shrink-0 p-5 sm:p-6 flex flex-col justify-between space-y-4"
-                        >
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="flex items-center gap-3">
-                              <div
-                                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${slide.accentBg} ${slide.accentText}`}
-                              >
-                                <SlideIcon className="h-5 w-5" aria-hidden="true" />
-                              </div>
-                              <div>
-                                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6A737B]">
-                                  Paso {slide.step} · {slide.tag}
-                                </p>
-                                <h3 className="font-display text-base font-bold text-[#1D2125] sm:text-lg">
-                                  {slide.title}
-                                </h3>
-                              </div>
-                            </div>
-                            <span className="font-mono text-2xl font-bold text-[#DEE2E6] select-none tabular-nums">
-                              {slide.step}
-                            </span>
-                          </div>
-
-                          <p className="text-xs leading-relaxed text-[#495057] sm:text-sm">
-                            {slide.description}
-                          </p>
-
-                          <div className="flex items-center gap-2 border-t border-[#E9ECEF] pt-3 text-xs font-medium text-[#0F6CBF]">
-                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>{slide.highlight}</span>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Interactive Carousel Step Tabs */}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {TELEFORMACION_SLIDES.map((slide, idx) => {
-                    const isCurrent = idx === activeSlide;
-                    return (
-                      <button
-                        key={slide.step}
-                        type="button"
-                        aria-current={isCurrent ? 'step' : undefined}
-                        onClick={() => goToSlide(idx)}
-                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition whitespace-nowrap ${
-                          isCurrent
-                            ? 'border-[#0F6CBF] bg-[#EBF4FD] font-bold text-[#0F6CBF]'
-                            : 'border-[#DEE2E6] bg-white font-medium text-[#6A737B] hover:border-[#CED4DA] hover:text-[#1D2125]'
-                        }`}
-                      >
-                        <span className="font-mono text-[11px] tabular-nums">{slide.step}</span>
-                        <span className="truncate">{slide.shortLabel}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div
-                id="evaluacion"
-                className="scroll-mt-20 lg:col-span-5 rounded-2xl border border-[#DEE2E6] bg-white p-6 flex flex-col justify-between space-y-5"
-              >
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F98012]">
-                      Convocatoria Vigente · 12mo Grado
-                    </p>
-                    <h2 className="mt-1 font-display text-lg font-bold text-[#1D2125]">
-                      Evaluación Final sobre 100 pts
-                    </h2>
-                  </div>
-
-                  <dl className="divide-y divide-[#E9ECEF] border-y border-[#E9ECEF] text-xs">
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#495057]">Teoría y desarrollo del proyecto</dt>
-                      <dd className="font-mono font-bold text-[#1D2125] tabular-nums">40 pts</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#495057]">Defensa oral del equipo</dt>
-                      <dd className="font-mono font-bold text-[#1D2125] tabular-nums">60 pts</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#495057]">
-                        Pregunta 4 integrada (Quizzes, Tareas y Foro)
-                      </dt>
-                      <dd className="font-mono font-bold text-[#0F6CBF] tabular-nums">
-                        hasta 20 pts
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openStudentModal('12mo')}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F6CBF] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5699] whitespace-nowrap"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  <span>Abrir Acceso Estudiantil</span>
-                </button>
+                    Ver estado
+                  </button>
+                </article>
               </div>
             </section>
           </div>
