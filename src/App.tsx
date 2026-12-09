@@ -145,7 +145,23 @@ const STORAGE_KEYS = {
 function readStorage<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback)) {
+      if (!Array.isArray(parsed)) return fallback;
+      return parsed.filter((item) => item !== null && item !== undefined) as unknown as T;
+    }
+    if (typeof fallback === 'object' && fallback !== null) {
+      if (typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
+      return parsed as T;
+    }
+    if (typeof fallback === 'boolean' && typeof parsed !== 'boolean') return fallback;
+    if (typeof fallback === 'string' && typeof parsed !== 'string') return fallback;
+    if (typeof fallback === 'number' && (typeof parsed !== 'number' || Number.isNaN(parsed))) {
+      return fallback;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }

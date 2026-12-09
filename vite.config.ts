@@ -118,13 +118,7 @@ export default defineConfig(() => {
       },
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'icon-v2.svg',
-          'apple-touch-icon-v2.png',
-          'pwa-v2-192x192.png',
-          'pwa-v2-512x512.png',
-          'pwa-v2-maskable-512x512.png',
-        ],
+        includeAssets: [],
         manifest: {
           id: './',
           name: isAdminBuild
@@ -173,7 +167,7 @@ export default defineConfig(() => {
             '**/version.json',
             '**/src/assets/**',
           ],
-          navigateFallbackDenylist: [/version\.json/, /^\/api\//],
+          navigateFallbackDenylist: [/version\.json/, /^\/api\//, /\/assets\//],
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,

@@ -24,6 +24,26 @@ export class AppErrorBoundary extends React.Component<
     };
   }
 
+  componentDidCatch(error: Error) {
+    console.error('AppErrorBoundary caught error:', error);
+  }
+
+  private resetLocalSessionAndReload = () => {
+    try {
+      const keysToClear: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.includes('_session_v1') || k.includes('_pending_sync_v1'))) {
+          keysToClear.push(k);
+        }
+      }
+      keysToClear.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // Ignore storage error
+    }
+    void repairCachesAndReload(APP_VERSION);
+  };
+
   render() {
     if (!this.state.hasError) {
       return this.props.children;
@@ -46,11 +66,17 @@ export class AppErrorBoundary extends React.Component<
             </div>
           </div>
 
+          {this.state.errorMessage && (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-600 break-words">
+              {this.state.errorMessage}
+            </p>
+          )}
+
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               onClick={() => void repairCachesAndReload(APP_VERSION)}
-              className="inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699]"
+              className="inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Reparar caché y recargar</span>
@@ -58,11 +84,19 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
               Reintentar
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={this.resetLocalSessionAndReload}
+            className="w-full text-center text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline"
+          >
+            Si persiste el error, reiniciar solo la sesión local y recargar
+          </button>
         </div>
       </div>
     );

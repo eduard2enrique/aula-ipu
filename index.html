@@ -42,8 +42,44 @@
         window.__AULA_MANUAL_RELOAD__ = false;
         var bootFailed = false;
 
+        function clearRecoveryFlags() {
+          try {
+            sessionStorage.removeItem('aula_ipu_boot_recovery');
+            sessionStorage.removeItem('aula_ipu_preload_rec');
+          } catch (e) {}
+        }
+
+        function sanitizeBrokenStorage() {
+          try {
+            var keysToRemove = [];
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i);
+              if (!k || (k.indexOf('aula_ipu_') !== 0 && k.indexOf('aula_admin_') !== 0)) continue;
+              if (k.indexOf('_v1') === -1) continue;
+              var raw = localStorage.getItem(k);
+              if (!raw || raw === 'null' || raw === 'undefined') {
+                keysToRemove.push(k);
+                continue;
+              }
+              try {
+                var parsed = JSON.parse(raw);
+                if (parsed === null || parsed === undefined) {
+                  keysToRemove.push(k);
+                }
+              } catch (parseErr) {
+                keysToRemove.push(k);
+              }
+            }
+            for (var j = 0; j < keysToRemove.length; j++) {
+              localStorage.removeItem(keysToRemove[j]);
+            }
+          } catch (e) {}
+        }
+
         function clearAndReload() {
           window.__AULA_MANUAL_RELOAD__ = true;
+          clearRecoveryFlags();
+          sanitizeBrokenStorage();
           var tasks = [];
           try {
             if ('serviceWorker' in navigator) {
@@ -89,37 +125,81 @@
 
         window.__AULA_REPAIR_CACHE__ = clearAndReload;
 
-        function showRecoveryCard() {
+        function showRecoveryCard(isSlowOnly) {
           var root = document.getElementById('root');
           if (!root || window.__AULA_MOUNTED__) return;
+          var title = isSlowOnly
+            ? 'La conexión está tardando más de lo normal'
+            : 'No se pudo completar la carga';
+          var desc = isSlowOnly
+            ? 'Si la pantalla sigue cargando, puedes esperar unos segundos o recargar limpiando la caché sin perder tus datos.'
+            : 'Es posible que quedara una versión anterior guardada en caché tras actualizar. Pulsa el botón para reparar y recargar de forma segura.';
           root.innerHTML =
             '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#F8F9FA;font-family:system-ui,-apple-system,sans-serif;">' +
             '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #DEE2E6;border-radius:16px;padding:24px;box-shadow:0 10px 25px rgba(15,23,42,0.06);">' +
-            '<h2 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#1D2125;">No se pudo completar la carga</h2>' +
-            '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#495057;">Es posible que quedara una versión anterior guardada en caché tras actualizar. Pulsa el botón para reparar y recargar de forma segura.</p>' +
+            '<h2 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#1D2125;">' + title + '</h2>' +
+            '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#495057;">' + desc + '</p>' +
+            '<div style="display:flex;flex-direction:column;gap:8px;">' +
             '<button id="aula-repair-btn" type="button" style="width:100%;min-height:44px;border:0;border-radius:10px;background:#0F6CBF;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">Reparar caché y recargar ahora</button>' +
-            '</div></div>';
+            '<button id="aula-retry-btn" type="button" style="width:100%;min-height:42px;border:1px solid #CED4DA;border-radius:10px;background:#fff;color:#1D2125;font-size:13px;font-weight:600;cursor:pointer;">Reintentar carga normal</button>' +
+            '</div></div></div>';
           var btn = document.getElementById('aula-repair-btn');
           if (btn) btn.addEventListener('click', clearAndReload);
+          var retryBtn = document.getElementById('aula-retry-btn');
+          if (retryBtn) {
+            retryBtn.addEventListener('click', function () {
+              clearRecoveryFlags();
+              window.location.reload();
+            });
+          }
         }
 
-        function handleBootFailure() {
+        function handleBootFailure(autoReload) {
           if (window.__AULA_MOUNTED__ || bootFailed) return;
           bootFailed = true;
-          try {
-            var last = Number(sessionStorage.getItem('aula_ipu_boot_recovery') || '0');
-            if (!last || Date.now() - last > 30000) {
-              sessionStorage.setItem('aula_ipu_boot_recovery', String(Date.now()));
-              var root = document.getElementById('root');
-              if (root) {
-                root.innerHTML =
-                  '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;color:#0F6CBF;font-size:14px;font-weight:600;">Actualizando caché del Aula Virtual, un momento...</div>';
+          if (autoReload) {
+            try {
+              var last = Number(sessionStorage.getItem('aula_ipu_boot_recovery') || '0');
+              if (!last || Date.now() - last > 60000) {
+                sessionStorage.setItem('aula_ipu_boot_recovery', String(Date.now()));
+                var root = document.getElementById('root');
+                if (root) {
+                  root.innerHTML =
+                    '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;color:#0F6CBF;font-size:14px;font-weight:600;">Actualizando caché del Aula Virtual, un momento...</div>';
+                }
+                window.__AULA_MANUAL_RELOAD__ = true;
+                var tasks = [];
+                if ('serviceWorker' in navigator) {
+                  tasks.push(
+                    navigator.serviceWorker.getRegistrations().then(function (regs) {
+                      return Promise.all(regs.map(function (r) { return r.unregister().catch(function () {}); }));
+                    })
+                  );
+                }
+                if (typeof caches !== 'undefined') {
+                  tasks.push(
+                    caches.keys().then(function (keys) {
+                      return Promise.all(keys.map(function (k) { return caches.delete(k).catch(function () {}); }));
+                    })
+                  );
+                }
+                Promise.race([
+                  Promise.all(tasks).catch(function () {}),
+                  new Promise(function (resolve) { setTimeout(resolve, 2000); }),
+                ]).then(function () {
+                  try {
+                    var u = new URL(window.location.href);
+                    u.searchParams.set('_rec', String(Date.now()));
+                    window.location.replace(u.toString());
+                  } catch (e) {
+                    window.location.reload();
+                  }
+                });
+                return;
               }
-              clearAndReload();
-              return;
-            }
-          } catch (e) {}
-          showRecoveryCard();
+            } catch (e) {}
+          }
+          showRecoveryCard(!autoReload);
         }
 
         window.addEventListener(
@@ -129,30 +209,44 @@
             var target = ev && ev.target;
             if (!target) return;
             if (target.tagName === 'SCRIPT') {
-              handleBootFailure();
+              handleBootFailure(true);
               return;
             }
             if (target.tagName === 'LINK') {
+              var rel = target.getAttribute ? (target.getAttribute('rel') || '').toLowerCase() : '';
               var href = target.getAttribute ? target.getAttribute('href') || '' : '';
-              if (href && href.indexOf('fonts.googleapis.com') === -1) {
-                handleBootFailure();
+              if (rel === 'stylesheet' && href && href.indexOf('fonts.googleapis.com') === -1) {
+                handleBootFailure(true);
               }
             }
           },
           true
         );
 
-        window.addEventListener('unhandledrejection', function () {
-          if (!window.__AULA_MOUNTED__) {
-            handleBootFailure();
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__AULA_MOUNTED__) return;
+          var reason = ev && ev.reason;
+          var msg =
+            typeof reason === 'string'
+              ? reason
+              : reason && typeof reason.message === 'string'
+              ? reason.message
+              : '';
+          if (
+            msg.indexOf('Failed to fetch dynamically imported module') !== -1 ||
+            msg.indexOf('Importing a module script failed') !== -1 ||
+            msg.indexOf('Loading chunk') !== -1 ||
+            msg.indexOf('ChunkLoadError') !== -1
+          ) {
+            handleBootFailure(true);
           }
         });
 
         setTimeout(function () {
           if (!window.__AULA_MOUNTED__) {
-            handleBootFailure();
+            showRecoveryCard(true);
           }
-        }, 5000);
+        }, 15000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

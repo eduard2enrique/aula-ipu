@@ -133,14 +133,50 @@ export function consumeJustUpdatedBanner(): string | null {
   }
 }
 
+export function sanitizeCorruptLocalStorage(): void {
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (!key.startsWith('aula_ipu_') && !key.startsWith('aula_admin_')) continue;
+      if (!key.includes('_v1')) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw || raw === 'null' || raw === 'undefined') {
+        keysToDelete.push(key);
+        continue;
+      }
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed === null || parsed === undefined) {
+          keysToDelete.push(key);
+        }
+      } catch {
+        keysToDelete.push(key);
+      }
+    }
+    keysToDelete.forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {
+        // Ignore individual removal failure
+      }
+    });
+  } catch {
+    // Ignore localStorage access errors
+  }
+}
+
 export async function repairCachesAndReload(targetVersion?: string): Promise<void> {
   window.__AULA_MANUAL_RELOAD__ = true;
+  sanitizeCorruptLocalStorage();
   try {
     sessionStorage.setItem(
       JUST_UPDATED_KEY,
       JSON.stringify({ version: targetVersion || APP_VERSION, at: Date.now() })
     );
     sessionStorage.removeItem('aula_ipu_boot_recovery');
+    sessionStorage.removeItem('aula_ipu_preload_rec');
   } catch {
     // Ignore sessionStorage errors
   }
