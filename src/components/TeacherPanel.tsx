@@ -1904,7 +1904,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    setStatusMsg('Tabla CSV detallada descargada con desglose completo por equipo.');
+    setStatusMsg(
+      rows.length > 0
+        ? 'Tabla CSV detallada descargada con desglose completo por equipo.'
+        : 'Plantilla CSV detallada descargada (actualmente 0 equipos registrados en el filtro).'
+    );
   };
 
   const handleExportDetailedExcel = () => {
@@ -1938,27 +1942,32 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
       )
       .join('');
 
-    const bodyRows = rows
-      .map((r, rIdx) => {
-        const bg = rIdx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
-        const cells = r
-          .map((cell, cIdx) => {
-            const isNumericCol =
-              cIdx === 3 ||
-              cIdx === 16 ||
-              cIdx === 25 ||
-              cIdx === 26 ||
-              (cIdx >= 27 && cIdx <= 30) ||
-              cIdx === 32 ||
-              (cIdx >= 34 && cIdx <= 38);
-            return `<td style="background:${bg};padding:6px 9px;border:1px solid #CBD5E1;vertical-align:top;${
-              isNumericCol ? 'text-align:center;font-weight:600;' : 'text-align:left;'
-            }">${escHtml(cell)}</td>`;
-          })
-          .join('');
-        return `<tr>${cells}</tr>`;
-      })
-      .join('');
+    const bodyRows =
+      rows.length > 0
+        ? rows
+            .map((r, rIdx) => {
+              const bg = rIdx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+              const cells = r
+                .map((cell, cIdx) => {
+                  const isNumericCol =
+                    cIdx === 3 ||
+                    cIdx === 16 ||
+                    cIdx === 25 ||
+                    cIdx === 26 ||
+                    (cIdx >= 27 && cIdx <= 30) ||
+                    cIdx === 32 ||
+                    (cIdx >= 34 && cIdx <= 38);
+                  return `<td style="background:${bg};padding:6px 9px;border:1px solid #CBD5E1;vertical-align:top;${
+                    isNumericCol ? 'text-align:center;font-weight:600;' : 'text-align:left;'
+                  }">${escHtml(cell)}</td>`;
+                })
+                .join('');
+              return `<tr>${cells}</tr>`;
+            })
+            .join('')
+        : `<tr><td colspan="${headers.length}" style="padding:12px;border:1px solid #CBD5E1;text-align:center;color:#475569;">Aún no hay equipos registrados en el filtro seleccionado (${escHtml(
+            filterLabel
+          )}). Todas las columnas están listas para registrar calificaciones.</td></tr>`;
 
     const htmlWorkbook = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" lang="es">
@@ -1997,7 +2006,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     setStatusMsg(
-      'Tabla Excel detallada (.xls) descargada con desglose completo de Quizzes, Tareas, Foro, Integrantes y Proyectos.'
+      rows.length > 0
+        ? 'Tabla Excel detallada (.xls) descargada con desglose completo de Quizzes, Tareas, Foro, Integrantes y Proyectos.'
+        : 'Plantilla Excel detallada (.xls) descargada (actualmente 0 equipos en el filtro seleccionado).'
     );
   };
 
@@ -2230,26 +2241,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 />
                 <span>{refreshingNotes ? 'Actualizando...' : 'Refrescar notas'}</span>
               </button>
-              {visibleTeamScoreboard.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleExportDetailedExcel}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shrink-0 whitespace-nowrap"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Excel detallado (.xls)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportScoreboardCsv}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0 whitespace-nowrap"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>CSV detallado</span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={handleExportDetailedExcel}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shrink-0 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Excel detallado (.xls)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportScoreboardCsv}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>CSV detallado</span>
+              </button>
               {onClearAllRecords && !confirmClearAllRecords && (
                 <button
                   type="button"
@@ -2399,9 +2406,27 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                     Cada fila muestra el resumen numérico exacto; abre <strong>Detalles</strong> para ver integrantes, fechas y acceder directo al proyecto.
                   </p>
                 </div>
-                <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
-                  {visibleTeamScoreboard.length} equipo(s)
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportDetailedExcel}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    <span>Excel (.xls)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportScoreboardCsv}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    <span>CSV</span>
+                  </button>
+                  <span className="font-mono text-xs font-bold text-[#0F6CBF] tabular-nums">
+                    {visibleTeamScoreboard.length} equipo(s)
+                  </span>
+                </div>
               </div>
               {(statusMsg || errorMsg) && (
                 <div
@@ -3544,6 +3569,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   aria-hidden="true"
                 />
                 <span>{refreshingNotes ? 'Actualizando...' : 'Refrescar notas'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportDetailedExcel}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shrink-0 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Excel (.xls)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportScoreboardCsv}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 shrink-0 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>CSV</span>
               </button>
             </div>
           </div>
