@@ -28,12 +28,50 @@ function readAppVersion(): string {
   }
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const appMode = resolveAppMode();
   const appVersion = readAppVersion();
   const buildTimestamp = Date.now();
   const buildId = `${appVersion}-${appMode}-${buildTimestamp}`;
   const isAdminBuild = appMode === 'admin';
+
+  const manifestConfig = {
+    id: isAdminBuild ? './?pwa=admin-v2' : './?pwa=aula-v2',
+    name: isAdminBuild
+      ? 'Consola Administrativa · Aula Virtual IPU'
+      : 'Aula Virtual · IPU Antonio López Fernández',
+    short_name: isAdminBuild ? 'Admin IPU' : 'Aula IPU',
+    description: isAdminBuild
+      ? 'Consola privada de administración docente del Aula Virtual IPU Antonio López Fernández.'
+      : 'Simulador educativo tipo Moodle del IPU Antonio López Fernández. Curso de Ciberseguridad del Prof. Eduardo Sanamé Durán.',
+    theme_color: isAdminBuild ? '#0F172A' : '#1E3A8A',
+    background_color: '#F8FAFC',
+    display: 'standalone' as const,
+    orientation: 'portrait-primary' as const,
+    start_url: './',
+    scope: './',
+    lang: 'es',
+    icons: [
+      {
+        src: './pwa-v2-192x192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: './pwa-v2-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: './pwa-v2-maskable-512x512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+    ],
+  };
 
   return {
     // Relative base so the app works seamlessly both at root and on GitHub Pages subpaths
@@ -48,8 +86,15 @@ export default defineConfig(() => {
       {
         name: 'aula-version-json-plugin',
         transformIndexHtml(html) {
-          if (!isAdminBuild) return html;
-          return html
+          let nextHtml = html;
+          if (command === 'serve' && !nextHtml.includes('manifest.webmanifest')) {
+            nextHtml = nextHtml.replace(
+              '</head>',
+              '    <link rel="manifest" href="./manifest.webmanifest" />\n  </head>'
+            );
+          }
+          if (!isAdminBuild) return nextHtml;
+          return nextHtml
             .replace(
               /<title>.*?<\/title>/,
               '<title>Consola Administrativa · Aula Virtual IPU</title>'
@@ -74,6 +119,16 @@ export default defineConfig(() => {
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
             const urlPath = (req.url || '').split('?')[0];
+            if (urlPath === '/manifest.webmanifest' || urlPath.endsWith('/manifest.webmanifest')) {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.setHeader(
+                'Cache-Control',
+                'no-store, no-cache, must-revalidate, proxy-revalidate'
+              );
+              res.end(JSON.stringify(manifestConfig));
+              return;
+            }
             if (urlPath === '/version.json' || urlPath.endsWith('/version.json')) {
               const liveVersion = readAppVersion();
               res.statusCode = 200;
@@ -119,43 +174,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [],
-        manifest: {
-          id: './',
-          name: isAdminBuild
-            ? 'Consola Administrativa · Aula Virtual IPU'
-            : 'Aula Virtual · IPU Antonio López Fernández',
-          short_name: isAdminBuild ? 'Admin IPU' : 'Aula IPU',
-          description: isAdminBuild
-            ? 'Consola privada de administración docente del Aula Virtual IPU Antonio López Fernández.'
-            : 'Simulador educativo tipo Moodle del IPU Antonio López Fernández. Curso de Ciberseguridad del Prof. Eduardo Sanamé Durán.',
-          theme_color: isAdminBuild ? '#0F172A' : '#1E3A8A',
-          background_color: '#F8FAFC',
-          display: 'standalone',
-          orientation: 'portrait-primary',
-          start_url: './',
-          scope: './',
-          lang: 'es',
-          icons: [
-            {
-              src: './pwa-v2-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: './pwa-v2-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: './pwa-v2-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: manifestConfig,
         workbox: {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
