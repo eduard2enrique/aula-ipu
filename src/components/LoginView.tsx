@@ -35,9 +35,11 @@ import {
   authenticateStudentGroupWithSheets,
   fetchServerStatus,
   getLocalServerClosedFlag,
+  getPrimaryLocalTeamLock,
   loginWithSheets,
   registerTeamSessionInSheets,
   resetLocalTeamLock,
+  resumeRegisteredTeamSessionInSheets,
   setLocalGroupPassword,
   setLocalProfessorPassword,
   verifyLocalGroupPassword,
@@ -154,11 +156,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return false;
     }
   });
+  const initialSavedTeamLock = !IS_ADMIN_ONLY ? getPrimaryLocalTeamLock() : null;
+  const [savedTeamLock, setSavedTeamLock] = useState(initialSavedTeamLock);
+  const [studentAccessKind, setStudentAccessKind] = useState<'device' | 'resume' | 'register'>(() =>
+    initialSavedTeamLock ? 'device' : 'register'
+  );
   const [gradeLevel, setGradeLevel] = useState<GradeLevelId>('12mo');
-  const [grupo, setGrupo] = useState<string>(STUDENT_GROUPS[0]);
-  const [equipo, setEquipo] = useState<string>(TEAM_OPTIONS[0]);
-  const [jefeEquipo, setJefeEquipo] = useState('');
-  const [integrantes, setIntegrantes] = useState('');
+  const [grupo, setGrupo] = useState<string>(
+    () => initialSavedTeamLock?.grupo || STUDENT_GROUPS[0]
+  );
+  const [equipo, setEquipo] = useState<string>(
+    () => initialSavedTeamLock?.equipo || TEAM_OPTIONS[0]
+  );
+  const [jefeEquipo, setJefeEquipo] = useState(() => initialSavedTeamLock?.jefeEquipo || '');
+  const [integrantes, setIntegrantes] = useState(() => initialSavedTeamLock?.integrantes || '');
   const [usuarioProf, setUsuarioProf] = useState('');
   const [clave, setClave] = useState('');
   const usuarioProfRef = useRef<HTMLInputElement | null>(null);
@@ -277,8 +288,23 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   };
 
   const openStudentModal = (targetGrade?: GradeLevelId) => {
+    const latestLock = !IS_ADMIN_ONLY ? getPrimaryLocalTeamLock() : null;
+    setSavedTeamLock(latestLock);
+    if (latestLock && (!targetGrade || targetGrade === '12mo')) {
+      setStudentAccessKind('device');
+      setGradeLevel('12mo');
+      setGrupo(latestLock.grupo);
+      setEquipo(latestLock.equipo);
+      setJefeEquipo(latestLock.jefeEquipo);
+      setIntegrantes(latestLock.integrantes);
+    } else if (!latestLock) {
+      setStudentAccessKind((prev) => (prev === 'device' ? 'register' : prev));
+    }
     if (targetGrade) {
       setGradeLevel(targetGrade);
+      if (targetGrade !== '12mo' && studentAccessKind === 'device') {
+        setStudentAccessKind('register');
+      }
     }
     if (!IS_ADMIN_ONLY) {
       setMode('estudiante');
@@ -417,7 +443,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    // Modo Estudiante: Grado (12mo activo) + Grupo + Equipo + Jefe (#1) + Integrantes (4-6 total)
+    // Modo Estudiante: 1) Reingreso rápido en este teléfono ('device'), 2) Equipo ya registrado desde otro teléfono ('resume'), o 3) Nuevo registro ('register')
     if (serverClosedForStudents || getLocalServerClosedFlag()) {
       setServerClosedForStudents(true);
       setError(
@@ -426,7 +452,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       return;
     }
 
-    if (gradeLevel !== '12mo') {
+    const activeKind =
+      studentAccessKind === 'device' && savedTeamLock ? 'device' : studentAccessKind === 'resume' ? 'resume' : 'register';
+    const effectiveGrupo = activeKind === 'device' && savedTeamLock ? savedTeamLock.grupo : grupo;
+    const effectiveEquipo = activeKind === 'device' && savedTeamLock ? savedTeamLock.equipo : equipo;
+
+    if (activeKind !== 'device' && gradeLevel !== '12mo') {
       setError(
         `Los cursos de ${gradeLevel} grado aún están vacíos para próximas etapas. Selecciona 12mo grado.`
       );
@@ -434,17 +465,33 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     }
 
     if (!clave.trim()) {
-      setError('Escribe la contraseña de tu grupo para entrar.');
+      setError(`Escribe la contraseña de ${effectiveGrupo} para entrar.`);
       return;
     }
 
-    const parsedRoster = parseAndValidateTeamRoster(jefeEquipo, integrantes);
-    if (!parsedRoster.ok) {
-      setError(parsedRoster.error || 'Revisa los datos del Jefe de Equipo e integrantes.');
-      return;
+    let resolvedJefe = '';
+    let resolvedIntegrantes = '';
+
+    if (activeKind === 'device' && savedTeamLock) {
+      resolvedJefe = savedTeamLock.jefeEquipo;
+      resolvedIntegrantes = savedTeamLock.integrantes;
+    } else if (activeKind === 'resume') {
+      const cleanLeader = jefeEquipo.trim().replace(/\s+/g, ' ');
+      if (cleanLeader.split(' ').filter((p) => p.length >= 2).length < 2) {
+        setError('Escribe nombre y apellidos del Jefe de Equipo registrado para confirmar tu equipo.');
+        return;
+      }
+      resolvedJefe = cleanLeader;
+    } else {
+      const parsedRoster = parseAndValidateTeamRoster(jefeEquipo, integrantes);
+      if (!parsedRoster.ok) {
+        setError(parsedRoster.error || 'Revisa los datos del Jefe de Equipo e integrantes.');
+        return;
+      }
+      resolvedJefe = parsedRoster.jefe;
+      resolvedIntegrantes = parsedRoster.formattedIntegrantes;
     }
 
-    const displayName = `${parsedRoster.jefe} (${grupo} · ${equipo})`;
     setLoading(true);
 
     try {
@@ -453,44 +500,94 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       let serverRejectedCredentials = false;
       try {
         const session = await authenticateStudentGroupWithSheets(
-          grupo,
+          effectiveGrupo,
           clave,
-          `${parsedRoster.jefe} · ${equipo}`
+          `${resolvedJefe} · ${effectiveEquipo}`
         );
-        await setLocalGroupPassword(grupo, clave);
+        await setLocalGroupPassword(effectiveGrupo, clave);
+
+        if (activeKind === 'resume') {
+          const resumeRes = await resumeRegisteredTeamSessionInSheets({
+            token: session.token,
+            grupo: effectiveGrupo,
+            equipo: effectiveEquipo,
+            jefeEquipo: resolvedJefe,
+          });
+
+          if (!resumeRes.ok) {
+            registerFailure(
+              resumeRes.error ||
+                `No se pudo reanudar ${effectiveGrupo} · ${effectiveEquipo}. Verifica el equipo o el Jefe de Equipo.`
+            );
+            return;
+          }
+
+          const syncedJefe = resumeRes.jefeEquipo || resolvedJefe;
+          const syncedIntegrantes = resumeRes.integrantes || syncedJefe;
+          resetLocalTeamLock(effectiveGrupo, effectiveEquipo);
+          verifyOrLockLocalTeamRoster({
+            grupo: effectiveGrupo,
+            equipo: effectiveEquipo,
+            jefeEquipo: syncedJefe,
+            integrantes: syncedIntegrantes,
+            fechaLimite: resumeRes.fechaLimite || session.fechaLimite,
+          });
+
+          setFailedAttempts(0);
+          onLoginSuccess({
+            ...session,
+            nombre: `${syncedJefe} (${effectiveGrupo} · ${effectiveEquipo})`,
+            grupo: effectiveGrupo,
+            equipo: effectiveEquipo,
+            jefeEquipo: syncedJefe,
+            integrantes: syncedIntegrantes,
+            continuingProgress: true,
+            fechaLimite: resumeRes.fechaLimite || session.fechaLimite,
+            penalizacionPts:
+              typeof resumeRes.penalizacionPts === 'number'
+                ? resumeRes.penalizacionPts
+                : session.penalizacionPts,
+          });
+          return;
+        }
 
         const regRes = await registerTeamSessionInSheets({
           token: session.token,
-          grupo,
-          equipo,
-          jefeEquipo: parsedRoster.jefe,
-          integrantes: parsedRoster.formattedIntegrantes,
+          grupo: effectiveGrupo,
+          equipo: effectiveEquipo,
+          jefeEquipo: resolvedJefe,
+          integrantes: resolvedIntegrantes,
         });
 
         if (regRes.registroBloqueado || (regRes.ok === false && !regRes.unsupportedAction && regRes.error)) {
+          if (activeKind === 'device' && regRes.registroBloqueado) {
+            resetLocalTeamLock(effectiveGrupo, effectiveEquipo);
+            setSavedTeamLock(null);
+            setStudentAccessKind('resume');
+          }
           registerFailure(
             regRes.error ||
-              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciar un registro vigente.`
+              `Registro bloqueado para ${effectiveGrupo} · ${effectiveEquipo}. Solo el profesor puede reiniciar un registro vigente.`
           );
           return;
         }
 
         if (regRes.ok && regRes.continuandoProgreso === false) {
-          resetLocalTeamLock(grupo, equipo);
+          resetLocalTeamLock(effectiveGrupo, effectiveEquipo);
         }
 
         const localLock = verifyOrLockLocalTeamRoster({
-          grupo,
-          equipo,
-          jefeEquipo: parsedRoster.jefe,
-          integrantes: parsedRoster.formattedIntegrantes,
+          grupo: effectiveGrupo,
+          equipo: effectiveEquipo,
+          jefeEquipo: resolvedJefe,
+          integrantes: resolvedIntegrantes,
           fechaLimite: regRes.fechaLimite || session.fechaLimite,
         });
 
         if (!localLock.ok && !regRes.ok) {
           registerFailure(
             localLock.error ||
-              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciarlo.`
+              `Registro bloqueado para ${effectiveGrupo} · ${effectiveEquipo}. Solo el profesor puede reiniciarlo.`
           );
           return;
         }
@@ -498,14 +595,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         setFailedAttempts(0);
         onLoginSuccess({
           ...session,
-          nombre: displayName,
-          grupo,
-          equipo,
-          jefeEquipo: parsedRoster.jefe,
-          integrantes: parsedRoster.formattedIntegrantes,
+          nombre: `${resolvedJefe} (${effectiveGrupo} · ${effectiveEquipo})`,
+          grupo: effectiveGrupo,
+          equipo: effectiveEquipo,
+          jefeEquipo: resolvedJefe,
+          integrantes: resolvedIntegrantes,
           continuingProgress:
             regRes.continuandoProgreso ?? localLock.continuandoProgreso ?? false,
           fechaLimite: regRes.fechaLimite || localLock.fechaLimite || session.fechaLimite,
+          penalizacionPts:
+            typeof regRes.penalizacionPts === 'number'
+              ? regRes.penalizacionPts
+              : session.penalizacionPts,
         });
         return;
       } catch (err) {
@@ -534,31 +635,48 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         return;
       }
 
-      if (!serverRejectedCredentials && (await verifyLocalGroupPassword(grupo, clave))) {
+      if (!serverRejectedCredentials && (await verifyLocalGroupPassword(effectiveGrupo, clave))) {
+        if (activeKind === 'resume') {
+          const remembered =
+            savedTeamLock &&
+            savedTeamLock.grupo.toLowerCase() === effectiveGrupo.toLowerCase() &&
+            savedTeamLock.equipo.toLowerCase() === effectiveEquipo.toLowerCase()
+              ? savedTeamLock
+              : null;
+          if (!remembered) {
+            registerFailure(
+              'No hay conexión con el servidor para validar un equipo registrado desde otro dispositivo.'
+            );
+            return;
+          }
+          resolvedJefe = remembered.jefeEquipo;
+          resolvedIntegrantes = remembered.integrantes;
+        }
+
         const localLock = verifyOrLockLocalTeamRoster({
-          grupo,
-          equipo,
-          jefeEquipo: parsedRoster.jefe,
-          integrantes: parsedRoster.formattedIntegrantes,
+          grupo: effectiveGrupo,
+          equipo: effectiveEquipo,
+          jefeEquipo: resolvedJefe,
+          integrantes: resolvedIntegrantes,
         });
         if (!localLock.ok) {
           registerFailure(
             localLock.error ||
-              `Registro bloqueado para ${grupo} · ${equipo}. Solo el profesor puede reiniciar un registro vigente.`
+              `Registro bloqueado para ${effectiveGrupo} · ${effectiveEquipo}. Solo el profesor puede reiniciar un registro vigente.`
           );
           return;
         }
 
         setFailedAttempts(0);
         onLoginSuccess({
-          id: `grp-${grupo.replace(/\s+/g, '').toLowerCase()}`,
-          nombre: displayName,
-          usuario: grupo,
+          id: `grp-${effectiveGrupo.replace(/\s+/g, '').toLowerCase()}`,
+          nombre: `${resolvedJefe} (${effectiveGrupo} · ${effectiveEquipo})`,
+          usuario: effectiveGrupo,
           rol: 'estudiante',
-          grupo,
-          equipo,
-          jefeEquipo: parsedRoster.jefe,
-          integrantes: parsedRoster.formattedIntegrantes,
+          grupo: effectiveGrupo,
+          equipo: effectiveEquipo,
+          jefeEquipo: resolvedJefe,
+          integrantes: resolvedIntegrantes,
           continuingProgress: localLock.continuandoProgreso,
           fechaLimite: localLock.fechaLimite,
           source: 'local',
@@ -568,7 +686,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       }
 
       registerFailure(
-        `Contraseña incorrecta para ${grupo}. Verifica la clave que te dio el profesor.`
+        `Contraseña incorrecta para ${effectiveGrupo}. Verifica la clave que te dio el profesor.`
       );
     } finally {
       setLoading(false);
@@ -617,208 +735,330 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             </div>
           ) : (
             <>
-              {/* Bloque 1: Grado, grupo y credencial */}
-              <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4 space-y-3.5">
-                <div className="flex items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
-                  <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F6CBF]">
-                    1 · Ubicación escolar y clave
-                  </span>
-                  <span className="text-[11px] text-[#6A737B]">
-                    {selectedGradeInfo.active ? 'Curso abierto' : 'Espacio reservado'}
-                  </span>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="login-grado"
-                    className="block text-xs font-semibold text-[#1D2125]"
-                  >
-                    Grado escolar
-                  </label>
-                  <ModernSelect
-                    id="login-grado"
-                    ariaLabel="Grado escolar"
-                    value={gradeLevel}
-                    onChange={(val) => {
-                      setGradeLevel(val as GradeLevelId);
+              {/* Selector rápido: Mi equipo (si ya está guardado en este teléfono) / Ya registré mi equipo / Registrar nuevo */}
+              <div className="flex items-center gap-1 rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-1">
+                {savedTeamLock && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentAccessKind('device');
+                      setGradeLevel('12mo');
                       setError(null);
                     }}
-                    options={GRADE_LEVELS.map((g) => ({
-                      value: g.id,
-                      label: g.label,
-                    }))}
-                    className="mt-1.5"
-                  />
-                </div>
+                    className={`flex-1 min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                      studentAccessKind === 'device'
+                        ? 'bg-white text-[#0F6CBF] shadow-xs'
+                        : 'text-[#6A737B] hover:text-[#1D2125]'
+                    }`}
+                  >
+                    Mi equipo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentAccessKind('resume');
+                    setGradeLevel('12mo');
+                    setError(null);
+                  }}
+                  className={`flex-1 min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                    studentAccessKind === 'resume'
+                      ? 'bg-white text-[#0F6CBF] shadow-xs'
+                      : 'text-[#6A737B] hover:text-[#1D2125]'
+                  }`}
+                >
+                  Ya tengo equipo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentAccessKind('register');
+                    setError(null);
+                  }}
+                  className={`flex-1 min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                    studentAccessKind === 'register'
+                      ? 'bg-white text-[#0F6CBF] shadow-xs'
+                      : 'text-[#6A737B] hover:text-[#1D2125]'
+                  }`}
+                >
+                  Registrar nuevo
+                </button>
+              </div>
 
-                {!selectedGradeInfo.active ? (
-                  <div className="rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] p-4 space-y-3">
-                    <div className="flex items-start gap-2.5">
-                      <Clock className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" aria-hidden="true" />
+              {studentAccessKind === 'device' && savedTeamLock ? (
+                <div className="rounded-xl border border-[#B8D7F4] bg-[#F5F9FE] p-4 space-y-4">
+                  <div className="space-y-1 border-b border-[#DCEBFA] pb-3">
+                    <p className="text-[11px] font-bold tracking-[0.06em] text-[#0F6CBF]">
+                      Equipo registrado en este teléfono
+                    </p>
+                    <p className="font-display text-base font-bold text-[#1D2125]">
+                      {savedTeamLock.grupo} · {savedTeamLock.equipo}
+                    </p>
+                    <p className="text-xs text-[#495057]">
+                      Jefe: <strong className="text-[#1D2125]">{savedTeamLock.jefeEquipo}</strong>
+                      {savedTeamLock.fechaLimite ? (
+                        <>
+                          {' '}
+                          <span aria-hidden="true">·</span> Límite: {savedTeamLock.fechaLimite}
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-clave-rapida"
+                      className="block text-xs font-semibold text-[#1D2125]"
+                    >
+                      Clave del grupo ({savedTeamLock.grupo})
+                    </label>
+                    <input
+                      id="login-clave-rapida"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={clave}
+                      onChange={(e) => setClave(e.target.value)}
+                      placeholder="Escribe la clave para continuar"
+                      className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                    />
+                    <p className="mt-1.5 text-[11px] text-[#6A737B]">
+                      No necesitas volver a escribir a tus compañeros; tu avance se mantiene intacto.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Bloque 1: Grado, grupo y credencial */}
+                  <div className="rounded-xl border border-[#DEE2E6] bg-[#F8F9FA] p-4 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
+                      <span className="text-xs font-bold text-[#0F6CBF]">
+                        {studentAccessKind === 'resume'
+                          ? 'Reanudar equipo registrado'
+                          : '1. Ubicación escolar y clave'}
+                      </span>
+                      <span className="text-[11px] text-[#6A737B]">
+                        {selectedGradeInfo.active ? 'Curso abierto' : 'Espacio reservado'}
+                      </span>
+                    </div>
+
+                    {studentAccessKind === 'register' && (
                       <div>
-                        <p className="text-sm font-bold text-[#1D2125]">
-                          {gradeLevel} grado aún no tiene cursos activos
-                        </p>
-                        <p className="mt-1 text-xs leading-relaxed text-[#495057]">
-                          {selectedGradeInfo.description} Mientras tanto, puedes ingresar en{' '}
-                          <strong>12mo grado</strong> para participar en el curso activo de{' '}
-                          <strong>Ciberseguridad</strong>.
+                        <label
+                          htmlFor="login-grado"
+                          className="block text-xs font-semibold text-[#1D2125]"
+                        >
+                          Grado escolar
+                        </label>
+                        <ModernSelect
+                          id="login-grado"
+                          ariaLabel="Grado escolar"
+                          value={gradeLevel}
+                          onChange={(val) => {
+                            setGradeLevel(val as GradeLevelId);
+                            setError(null);
+                          }}
+                          options={GRADE_LEVELS.map((g) => ({
+                            value: g.id,
+                            label: g.label,
+                          }))}
+                          className="mt-1.5"
+                        />
+                      </div>
+                    )}
+
+                    {!selectedGradeInfo.active && studentAccessKind === 'register' ? (
+                      <div className="rounded-xl border border-[#FFE3C2] bg-[#FFF8F0] p-4 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <Clock className="h-5 w-5 shrink-0 text-[#F98012] mt-0.5" aria-hidden="true" />
+                          <div>
+                            <p className="text-sm font-bold text-[#1D2125]">
+                              {gradeLevel} grado aún no tiene cursos activos
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-[#495057]">
+                              {selectedGradeInfo.description} Mientras tanto, puedes ingresar en{' '}
+                              <strong>12mo grado</strong> para participar en el curso activo de{' '}
+                              <strong>Ciberseguridad</strong>.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGradeLevel('12mo');
+                            setError(null);
+                          }}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
+                        >
+                          <span>Cambiar a 12mo grado</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label
+                            htmlFor="login-grupo"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Grupo
+                          </label>
+                          <ModernSelect
+                            id="login-grupo"
+                            ariaLabel="Grupo de 12mo grado"
+                            value={grupo}
+                            onChange={(val) => {
+                              setGrupo(val);
+                              setError(null);
+                            }}
+                            options={STUDENT_GROUPS.map((g) => ({
+                              value: g,
+                              label: g,
+                            }))}
+                            className="mt-1.5"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="login-equipo"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Equipo
+                          </label>
+                          <ModernSelect
+                            id="login-equipo"
+                            ariaLabel="Equipo"
+                            value={equipo}
+                            onChange={setEquipo}
+                            options={TEAM_OPTIONS.map((eq) => ({
+                              value: eq,
+                              label: eq,
+                            }))}
+                            className="mt-1.5"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="login-clave"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Clave ({grupo})
+                          </label>
+                          <input
+                            id="login-clave"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            value={clave}
+                            onChange={(e) => setClave(e.target.value)}
+                            placeholder="Clave de clase"
+                            className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#CED4DA] bg-white px-3 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {studentAccessKind === 'resume' ? (
+                    <div className="rounded-xl border border-[#DEE2E6] bg-white p-4 space-y-3">
+                      <div>
+                        <label
+                          htmlFor="login-jefe-resume"
+                          className="block text-xs font-semibold text-[#1D2125]"
+                        >
+                          Nombre y apellidos del Jefe de Equipo *
+                        </label>
+                        <input
+                          id="login-jefe-resume"
+                          type="text"
+                          value={jefeEquipo}
+                          onChange={(e) => setJefeEquipo(e.target.value)}
+                          placeholder="Ej. Laura Martínez Pérez"
+                          className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                        />
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-[#6A737B]">
+                          Confirma quién lidera {grupo} · {equipo}. Recuperaremos automáticamente a tus compañeros y calificaciones sin volver a escribirlos.
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGradeLevel('12mo');
-                        setError(null);
-                      }}
-                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#0F6CBF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B5699] whitespace-nowrap"
-                    >
-                      <span>Cambiar a 12mo grado</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div>
-                      <label
-                        htmlFor="login-grupo"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Grupo
-                      </label>
-                      <ModernSelect
-                        id="login-grupo"
-                        ariaLabel="Grupo de 12mo grado"
-                        value={grupo}
-                        onChange={(val) => {
-                          setGrupo(val);
-                          setError(null);
-                        }}
-                        options={STUDENT_GROUPS.map((g) => ({
-                          value: g,
-                          label: g,
-                        }))}
-                        className="mt-1.5"
-                      />
-                    </div>
+                  ) : (
+                    selectedGradeInfo.active && (
+                      <div className="rounded-xl border border-[#DEE2E6] bg-white p-4 space-y-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
+                          <span className="text-xs font-bold text-[#0F6CBF]">
+                            2. Integrantes del equipo
+                          </span>
+                          <span
+                            className={`text-[11px] font-semibold tabular-nums ${
+                              liveRosterPreview.ok
+                                ? 'text-emerald-700'
+                                : liveRosterPreview.totalCount > TEAM_MAX_MEMBERS
+                                ? 'text-red-700'
+                                : 'text-[#6A737B]'
+                            }`}
+                          >
+                            {liveRosterPreview.totalCount}/{TEAM_STANDARD_MEMBERS} (mín.{' '}
+                            {TEAM_MIN_MEMBERS} · máx. {TEAM_MAX_MEMBERS})
+                          </span>
+                        </div>
 
-                    <div>
-                      <label
-                        htmlFor="login-equipo"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Equipo
-                      </label>
-                      <ModernSelect
-                        id="login-equipo"
-                        ariaLabel="Equipo"
-                        value={equipo}
-                        onChange={setEquipo}
-                        options={TEAM_OPTIONS.map((eq) => ({
-                          value: eq,
-                          label: eq,
-                        }))}
-                        className="mt-1.5"
-                      />
-                    </div>
+                        <div>
+                          <label
+                            htmlFor="login-jefe"
+                            className="block text-xs font-semibold text-[#1D2125]"
+                          >
+                            Jefe de Equipo (cuenta como integrante #1) *
+                          </label>
+                          <input
+                            id="login-jefe"
+                            type="text"
+                            value={jefeEquipo}
+                            onChange={(e) => setJefeEquipo(e.target.value)}
+                            placeholder="Nombre y apellidos completos (Ej. Laura Martínez Pérez)"
+                            className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          />
+                        </div>
 
-                    <div>
-                      <label
-                        htmlFor="login-clave"
-                        className="block text-xs font-semibold text-[#1D2125]"
-                      >
-                        Clave ({grupo})
-                      </label>
-                      <input
-                        id="login-clave"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        value={clave}
-                        onChange={(e) => setClave(e.target.value)}
-                        placeholder="Clave de clase"
-                        className="mt-1.5 w-full min-h-[44px] rounded-xl border border-[#CED4DA] bg-white px-3 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+                        <div>
+                          <label
+                            htmlFor="login-integrantes"
+                            className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
+                          >
+                            <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
+                            <span>Compañeros del equipo (separados por coma) *</span>
+                          </label>
+                          <textarea
+                            id="login-integrantes"
+                            rows={2}
+                            value={integrantes}
+                            onChange={(e) => setIntegrantes(e.target.value)}
+                            placeholder="Ej. Carlos Pérez Ruiz, Ana Gómez Díaz, Luis Morales Sosa, Sofía Ruiz León"
+                            className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
+                          />
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-[#6A737B]">
+                            El Jefe ya cuenta como #1. Equipos de {TEAM_STANDARD_MEMBERS} estudiantes
+                            (mínimo {TEAM_MIN_MEMBERS}, o hasta {TEAM_MAX_MEMBERS} si queda alguien sin
+                            equipo). Al registrarse queda bloqueado hasta el cierre del curso.
+                          </p>
+                        </div>
 
-              {/* Bloque 2: Registro nominal del equipo */}
-              {selectedGradeInfo.active && (
-                <div className="rounded-xl border border-[#DEE2E6] bg-white p-4 space-y-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DEE2E6] pb-2.5">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#0F6CBF]">
-                      2 · Integrantes del equipo
-                    </span>
-                    <span
-                      className={`text-[11px] font-semibold tabular-nums ${
-                        liveRosterPreview.ok
-                          ? 'text-emerald-700'
-                          : liveRosterPreview.totalCount > TEAM_MAX_MEMBERS
-                          ? 'text-red-700'
-                          : 'text-[#6A737B]'
-                      }`}
-                    >
-                      {liveRosterPreview.totalCount}/{TEAM_STANDARD_MEMBERS} (mín.{' '}
-                      {TEAM_MIN_MEMBERS} · máx. {TEAM_MAX_MEMBERS})
-                    </span>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="login-jefe"
-                      className="block text-xs font-semibold text-[#1D2125]"
-                    >
-                      Jefe de Equipo (cuenta como integrante #1) *
-                    </label>
-                    <input
-                      id="login-jefe"
-                      type="text"
-                      value={jefeEquipo}
-                      onChange={(e) => setJefeEquipo(e.target.value)}
-                      placeholder="Nombre y apellidos completos (Ej. Laura Martínez Pérez)"
-                      className="mt-1.5 w-full min-h-[44px] rounded-lg border border-[#CED4DA] bg-white px-3.5 text-sm text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="login-integrantes"
-                      className="flex items-center gap-1.5 text-xs font-semibold text-[#1D2125]"
-                    >
-                      <Users className="h-3.5 w-3.5 text-[#0F6CBF]" aria-hidden="true" />
-                      <span>Compañeros del equipo (separados por coma) *</span>
-                    </label>
-                    <textarea
-                      id="login-integrantes"
-                      rows={2}
-                      value={integrantes}
-                      onChange={(e) => setIntegrantes(e.target.value)}
-                      placeholder="Ej. Carlos Pérez Ruiz, Ana Gómez Díaz, Luis Morales Sosa, Sofía Ruiz León"
-                      className="mt-1.5 w-full rounded-lg border border-[#CED4DA] bg-white px-3.5 py-2 text-xs text-[#1D2125] focus:border-[#0F6CBF] focus:outline-hidden"
-                    />
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#6A737B]">
-                      El Jefe ya cuenta como #1. Equipos de {TEAM_STANDARD_MEMBERS} estudiantes
-                      (mínimo {TEAM_MIN_MEMBERS}, o hasta {TEAM_MAX_MEMBERS} si queda alguien sin
-                      equipo). Al registrarse queda bloqueado hasta el cierre del curso.
-                    </p>
-                  </div>
-
-                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
-                    <ShieldAlert
-                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
-                      aria-hidden="true"
-                    />
-                    <p>
-                      <strong>Evaluación oficial activa (20 pts de Pregunta 4):</strong> no abras
-                      cuestionarios solo por curiosear. En el 1.er intento cada error pierde{' '}
-                      <strong>1 pt</strong> y solo existe <strong>1 reintento</strong> con
-                      penalización de <strong>-0.5 pts</strong>. Únicamente el profesor puede
-                      reiniciar un registro o avance.
-                    </p>
-                  </div>
-                </div>
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-950">
+                          <ShieldAlert
+                            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                            aria-hidden="true"
+                          />
+                          <p>
+                            <strong>Evaluación oficial activa (20 pts de Pregunta 4):</strong> no abras
+                            cuestionarios solo por curiosear. En el 1.er intento cada error pierde{' '}
+                            <strong>1 pt</strong> y solo existe <strong>1 reintento</strong> con
+                            penalización de <strong>-0.5 pts</strong>. Únicamente el profesor puede
+                            reiniciar un registro o avance.
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  )}
+                </>
               )}
             </>
           )
@@ -1178,7 +1418,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     onClick={() => openStudentModal('12mo')}
                     className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#F98012] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#DF6D08] active:scale-[0.98] whitespace-nowrap shrink-0"
                   >
-                    <span>Registrarse y entrar al Aula</span>
+                    <span>
+                      {savedTeamLock
+                        ? `Continuar (${savedTeamLock.grupo} · ${savedTeamLock.equipo})`
+                        : 'Registrarse y entrar al Aula'}
+                    </span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <a

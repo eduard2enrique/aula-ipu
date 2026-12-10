@@ -33,6 +33,7 @@ const SERVER_CLOSED_KEY = `${STORAGE_NS}server_closed_v1`;
 const SERVER_EPOCH_KEY = `${STORAGE_NS}server_epoch_v1`;
 const TEAM_LOCKS_KEY = `${STORAGE_NS}team_locks_v1`;
 const TEAM_PENALTIES_KEY = `${STORAGE_NS}team_penalties_v1`;
+const MANUAL_LOGOUT_KEY = `${STORAGE_NS}manual_logout_v1`;
 const PASS_SALT = 'ipu-alf-eduardo-2026:';
 
 // Token kept strictly in memory (never written to localStorage). Reloads rely on HttpOnly aula_session cookie.
@@ -96,13 +97,33 @@ export function setLocalServerEpoch(epoch: string): void {
   }
 }
 
-interface LocalTeamLockEntry {
+export interface LocalTeamLockEntry {
   grupo: string;
   equipo: string;
   jefeEquipo: string;
   integrantes: string;
   fechaRegistro: string;
   fechaLimite?: string;
+}
+
+export function markManualLogout(manual: boolean): void {
+  try {
+    if (manual) {
+      localStorage.setItem(MANUAL_LOGOUT_KEY, 'true');
+    } else {
+      localStorage.removeItem(MANUAL_LOGOUT_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function wasManualLogout(): boolean {
+  try {
+    return localStorage.getItem(MANUAL_LOGOUT_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 function makeTeamLockKey(grupo: string, equipo: string): string {
@@ -123,6 +144,14 @@ function readLocalTeamLocks(): Record<string, LocalTeamLockEntry> {
   } catch {
     return {};
   }
+}
+
+export function getPrimaryLocalTeamLock(): LocalTeamLockEntry | null {
+  const entries = Object.values(readLocalTeamLocks()).filter(
+    (entry) => Boolean(entry?.grupo && entry?.equipo && entry?.jefeEquipo)
+  );
+  if (entries.length === 0) return null;
+  return entries[entries.length - 1];
 }
 
 function writeLocalTeamLocks(locks: Record<string, LocalTeamLockEntry>): void {
@@ -272,6 +301,7 @@ export function clearAllLocalTeamLocks(): void {
   try {
     localStorage.removeItem(TEAM_LOCKS_KEY);
     localStorage.removeItem(TEAM_PENALTIES_KEY);
+    localStorage.removeItem(MANUAL_LOGOUT_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -527,6 +557,7 @@ export async function loginWithSheets(usuario: string, clave: string): Promise<U
   }
 
   setSessionTokenInMemory(res.token);
+  markManualLogout(false);
   if (res.usuario.rol === 'estudiante') {
     setLocalServerClosedFlag(false);
   }
@@ -1695,6 +1726,42 @@ export async function registerTeamSessionInSheets(params: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Error de red al registrar el equipo.',
+    };
+  }
+}
+
+export interface TeamResumeResult extends TeamRegistrationResult {
+  notRegistered?: boolean;
+  grupo?: string;
+  equipo?: string;
+  jefeEquipo?: string;
+  integrantes?: string;
+}
+
+export async function resumeRegisteredTeamSessionInSheets(params: {
+  token?: string;
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+}): Promise<TeamResumeResult> {
+  try {
+    const res = await apiFetch<TeamResumeResult>('/api/teams/resume', {
+      method: 'POST',
+      tokenOverride: params.token,
+      body: {
+        grupo: params.grupo,
+        equipo: params.equipo,
+        jefeEquipo: params.jefeEquipo,
+      },
+    });
+    if (res.ok && typeof res.penalizacionPts === 'number') {
+      setLocalTeamPenalty(params.grupo, params.equipo, res.penalizacionPts);
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al reanudar el equipo.',
     };
   }
 }

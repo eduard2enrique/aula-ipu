@@ -33,7 +33,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.8';
+const DEFAULT_SERVER_VERSION = 'pg-v2.9';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
@@ -1622,6 +1622,94 @@ export async function registerTeamSessionRecord(params: {
   } catch (error) {
     console.error('Database query failed in registerTeamSessionRecord:', error);
     throw new Error('No se pudo registrar la sesión del equipo.', { cause: error });
+  }
+}
+
+export async function resumeRegisteredTeamSessionRecord(params: {
+  grupo: string;
+  equipo: string;
+  jefeEquipo: string;
+}) {
+  try {
+    await ensureClassroomInitialized();
+    const status = await getServerStatusConfig();
+    const grupo = params.grupo.trim();
+    const equipo = params.equipo.trim();
+    const jefe = params.jefeEquipo.trim().replace(/\s+/g, ' ');
+
+    if (!grupo || !equipo || !jefe) {
+      return {
+        ok: false,
+        error: 'Debes indicar grupo, equipo y nombre del Jefe de Equipo.',
+      };
+    }
+
+    const allRows = await db.select().from(teamRegistry).orderBy(asc(teamRegistry.id));
+    const gNorm = compactNorm(grupo);
+    const eNorm = compactNorm(equipo);
+
+    const existingTeamRow = allRows.find(
+      (r) => compactNorm(r.grupo) === gNorm && compactNorm(r.equipo) === eNorm
+    );
+
+    if (!existingTeamRow || !existingTeamRow.jefeEquipo.trim()) {
+      return {
+        ok: false,
+        notRegistered: true,
+        error: `${grupo} · ${equipo} aún no está registrado en este curso. Cambia a "Registrar equipo nuevo" para inscribir a los integrantes.`,
+      };
+    }
+
+    const storedNorm = normalizeIdentityName(existingTeamRow.jefeEquipo);
+    const inputNorm = normalizeIdentityName(jefe);
+    const storedTokens = storedNorm.split(' ').filter((t) => t.length >= 2);
+    const inputTokens = inputNorm.split(' ').filter((t) => t.length >= 2);
+    const leaderMatches =
+      storedNorm === inputNorm ||
+      (inputTokens.length >= 2 &&
+        inputTokens.every((token) => storedTokens.includes(token)));
+
+    if (!leaderMatches) {
+      return {
+        ok: false,
+        registroBloqueado: true,
+        error: `El nombre del Jefe de Equipo no coincide con el registro oficial de ${grupo} · ${equipo}. Verifica nombre y apellidos del jefe registrado.`,
+      };
+    }
+
+    const hasConfiguredDeadline = Boolean(status.uploadConfig.fechaLimite);
+    const deadlineLabel = hasConfiguredDeadline
+      ? status.uploadConfig.fechaLimite
+      : existingTeamRow.fechaLimite || DEFAULT_DEADLINE_LABEL;
+    const nowLabel = formatEsTimestamp();
+
+    const [updated] = await db
+      .update(teamRegistry)
+      .set({
+        ultimoAcceso: nowLabel,
+        ...(hasConfiguredDeadline && existingTeamRow.fechaLimite !== deadlineLabel
+          ? { fechaLimite: deadlineLabel }
+          : {}),
+      })
+      .where(eq(teamRegistry.id, existingTeamRow.id))
+      .returning();
+
+    return {
+      ok: true,
+      id: String(updated.id),
+      actualizado: true,
+      continuandoProgreso: true,
+      registroVigente: true,
+      grupo: updated.grupo,
+      equipo: updated.equipo,
+      jefeEquipo: updated.jefeEquipo,
+      integrantes: updated.integrantes,
+      fechaLimite: updated.fechaLimite,
+      penalizacionPts: updated.penalizacionPts,
+    };
+  } catch (error) {
+    console.error('Database query failed in resumeRegisteredTeamSessionRecord:', error);
+    throw new Error('No se pudo reanudar la sesión del equipo registrado.', { cause: error });
   }
 }
 

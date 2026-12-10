@@ -56,9 +56,11 @@ import {
   fetchTeamRegistryFromSheets,
   getLocalServerClosedFlag,
   getLocalTeamPenalty,
+  getPrimaryLocalTeamLock,
   getSessionTokenInMemory,
   isSafePdfReference,
   logoutFromClassroom,
+  markManualLogout,
   moderateForumPost,
   reactForumPost,
   registerTeamSessionInSheets,
@@ -67,6 +69,7 @@ import {
   restoreSessionFromServer,
   setLocalTeamPenalty,
   tryExtendedAction,
+  wasManualLogout,
 } from './services/appsScriptApi';
 import { useAuth } from './context/AuthContext';
 import type {
@@ -880,9 +883,46 @@ export default function App() {
   }, [user, returnableProfSession, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue, destroyInvalidatedStudentSession]);
 
   useEffect(() => {
-    if (!user || user.source !== 'sheets') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     let cancelled = false;
+
+    if (!user) {
+      if (IS_ADMIN_ONLY || wasManualLogout() || getLocalServerClosedFlag()) return;
+      const savedLock = getPrimaryLocalTeamLock();
+      if (!savedLock) return;
+
+      void restoreSessionFromServer().then((res) => {
+        if (cancelled) return;
+        if (res.ok && res.usuario && res.usuario.rol === 'estudiante') {
+          const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+          if (compact(res.usuario.usuario) === compact(savedLock.grupo)) {
+            markManualLogout(false);
+            setStudentTeam(savedLock.equipo);
+            setStudentMemberName(savedLock.jefeEquipo);
+            setUser({
+              id: res.usuario.id,
+              nombre: `${savedLock.jefeEquipo} (${savedLock.grupo} · ${savedLock.equipo})`,
+              usuario: savedLock.grupo,
+              rol: 'estudiante',
+              grupo: savedLock.grupo,
+              equipo: savedLock.equipo,
+              jefeEquipo: savedLock.jefeEquipo,
+              integrantes: savedLock.integrantes,
+              continuingProgress: true,
+              fechaLimite: res.fechaLimite || savedLock.fechaLimite,
+              serverEpoch: res.serverEpoch,
+              penalizacionPts: getLocalTeamPenalty(savedLock.grupo, savedLock.equipo),
+              source: 'sheets',
+            });
+          }
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (user.source !== 'sheets') return;
     void restoreSessionFromServer().then((res) => {
       if (cancelled) return;
       if (res.ok && res.usuario) {
@@ -1314,13 +1354,14 @@ export default function App() {
           onLoginSuccess={(loggedUser) => {
             if (IS_STUDENT_ONLY && loggedUser.rol === 'profesor') return;
             if (IS_ADMIN_ONLY && loggedUser.rol !== 'profesor') return;
+            markManualLogout(false);
             setUser(loggedUser);
             if (loggedUser.equipo) setStudentTeam(loggedUser.equipo);
             if (loggedUser.jefeEquipo) setStudentMemberName(loggedUser.jefeEquipo);
             setMainView(IS_ADMIN_ONLY && loggedUser.rol === 'profesor' ? 'docente' : 'inicio');
             if (
               loggedUser.rol === 'estudiante' &&
-              loggedUser.source === 'sheets' &&
+              (loggedUser.source !== 'sheets' || loggedUser.continuingProgress === undefined) &&
               loggedUser.grupo &&
               loggedUser.equipo &&
               loggedUser.jefeEquipo
@@ -1332,6 +1373,15 @@ export default function App() {
                 integrantes: loggedUser.integrantes || loggedUser.jefeEquipo,
                 token: loggedUser.token,
               };
+              if (loggedUser.source !== 'sheets') {
+                enqueuePendingSync({
+                  id: `team:${loggedUser.grupo}:${loggedUser.equipo}`,
+                  kind: 'teamSession',
+                  payload: teamPayload,
+                  createdAt: Date.now(),
+                });
+                return;
+              }
               void registerTeamSessionInSheets(teamPayload).then((res) => {
                 if (res.ok) {
                   setUser((prev) =>
@@ -2313,6 +2363,7 @@ export default function App() {
     } catch {
       // Ignore storage error
     }
+    markManualLogout(true);
     setReturnableProfSession(null);
     setUser(null);
     void logoutFromClassroom();

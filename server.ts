@@ -38,6 +38,7 @@ import {
   moderateForumThreadRecord,
   registerTeamSessionRecord,
   resetTeamProgressRecord,
+  resumeRegisteredTeamSessionRecord,
   saveUploadConfigRecord,
   setServerActiveConfig,
   setTeacherButtonVisibleConfig,
@@ -988,6 +989,57 @@ async function startServer(): Promise<void> {
       res.json(result);
     } catch {
       res.status(500).json({ ok: false, error: 'No se pudo registrar el equipo.' });
+    }
+  });
+
+  app.post('/api/teams/resume', requireClassroomAuth, async (req: Request, res: Response) => {
+    try {
+      const resumeRate = checkMutationRateLimit(req, 'teams_resume', 25);
+      if (resumeRate.limited) {
+        res.status(429).json({
+          ok: false,
+          error: `Demasiados intentos seguidos. Espera ${resumeRate.retrySeconds} segundos.`,
+        });
+        return;
+      }
+
+      const isProfessor = req.authUser?.rol === 'profesor';
+      const grupo = String(req.body?.grupo || req.authUser?.usuario || '').trim();
+      const equipo = String(req.body?.equipo || '').trim();
+      const jefeEquipo = String(req.body?.jefeEquipo || '').trim();
+
+      if (!grupo || !equipo || !jefeEquipo) {
+        res.status(400).json({
+          ok: false,
+          error: 'Debes indicar grupo, equipo y nombre del Jefe de Equipo.',
+        });
+        return;
+      }
+
+      if (!isProfessor) {
+        const authGroup = compactGroupNorm(req.authUser?.usuario || '');
+        if (authGroup && compactGroupNorm(grupo) !== authGroup) {
+          res.status(403).json({
+            ok: false,
+            error: 'Solo puedes reanudar equipos dentro de tu propio grupo autenticado.',
+          });
+          return;
+        }
+      }
+
+      const result = await resumeRegisteredTeamSessionRecord({
+        grupo,
+        equipo,
+        jefeEquipo,
+      });
+      if (!result.ok) {
+        const statusCode = result.notRegistered ? 404 : result.registroBloqueado ? 409 : 400;
+        res.status(statusCode).json(result);
+        return;
+      }
+      res.json(result);
+    } catch {
+      res.status(500).json({ ok: false, error: 'No se pudo reanudar la sesión del equipo.' });
     }
   });
 
