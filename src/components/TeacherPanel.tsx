@@ -1053,7 +1053,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 puntos100: Number(forumOverride.puntos),
                 retroalimentacion: forumOverride.retroalimentacion,
               }
-            : undefined
+            : undefined,
+          forumPosts
         );
         const foroPts4 = forumOverride
           ? forumEval.puntosBase4
@@ -4361,7 +4362,11 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 [...teamScoreboard]
                   .sort((a, b) => b.teamForumPosts.length - a.teamForumPosts.length)
                   .map((team) => {
-                    const autoForumEval = evaluateForumTeamScore(team.teamForumPosts);
+                    const autoForumEval = evaluateForumTeamScore(
+                      team.teamForumPosts,
+                      undefined,
+                      forumPosts
+                    );
                     const savedOverride = team.forumOverride;
                     const parsedOverrideCriterios = (() => {
                       if (!savedOverride?.texto?.startsWith('FORO_GRADE_V1:')) return undefined;

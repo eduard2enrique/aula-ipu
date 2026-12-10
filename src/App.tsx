@@ -1576,9 +1576,10 @@ export default function App() {
               puntos100: myForumGradeOverride.puntos,
               retroalimentacion: myForumGradeOverride.retroalimentacion,
             }
-          : undefined
+          : undefined,
+        visibleForumPosts
       ),
-    [myForumPosts, myForumGradeOverride]
+    [myForumPosts, myForumGradeOverride, visibleForumPosts]
   );
 
   if (!user) {

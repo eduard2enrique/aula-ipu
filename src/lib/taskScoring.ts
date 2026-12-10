@@ -50,7 +50,8 @@ export const FORUM_LMS_CRITERIA: LmsTapCriterion[] = [
 
 export function evaluateForumTeamScore(
   teamPosts: ForumPost[],
-  override?: { puntos100?: number; retroalimentacion?: string }
+  override?: { puntos100?: number; retroalimentacion?: string },
+  allForumPosts?: ForumPost[]
 ): ForumEvaluationResult {
   if (override && typeof override.puntos100 === 'number' && !Number.isNaN(override.puntos100)) {
     const safe100 = Math.max(0, Math.min(100, Math.round(override.puntos100)));
@@ -89,14 +90,25 @@ export function evaluateForumTeamScore(
   }
 
   const count = teamPosts.length;
+  const teamPostIds = new Set(teamPosts.map((p) => p.id));
 
   let totalWords = 0;
   let uniqueTokens = new Set<string>();
   let domainHits = 0;
-  let hasThreadReply = false;
+  let hasExternalReply = false;
+  let hasSelfReply = false;
   let hasPedagogicalState = false;
   let helpfulReactions = 0;
   let exampleHits = 0;
+
+  const hasExternalEngagement =
+    Array.isArray(allForumPosts) &&
+    allForumPosts.some(
+      (p) =>
+        Boolean(p.parentId) &&
+        teamPostIds.has(String(p.parentId)) &&
+        !teamPostIds.has(p.id)
+    );
 
   teamPosts.forEach((post) => {
     const clean = String(post.mensaje || '')
@@ -111,7 +123,13 @@ export function evaluateForumTeamScore(
       if (normalized.includes(kw)) domainHits += 1;
     });
 
-    if (post.parentId) hasThreadReply = true;
+    if (post.parentId) {
+      if (teamPostIds.has(String(post.parentId))) {
+        hasSelfReply = true;
+      } else {
+        hasExternalReply = true;
+      }
+    }
     if (post.estado && post.estado !== 'debate') hasPedagogicalState = true;
     if (post.reacciones) {
       helpfulReactions +=
@@ -137,7 +155,7 @@ export function evaluateForumTeamScore(
     const puntosBase4 =
       Math.round(((puntos100 / 100) * PREGUNTA4_FORUM_MAX_PTS) * 10) / 10;
     const participacion = puntos100 > 0 ? 5 : 0;
-    const interaccion = puntos100 > 0 && hasThreadReply ? 3 : 0;
+    const interaccion = puntos100 > 0 && hasExternalReply ? 3 : 0;
     return {
       puntos100,
       puntosBase4,
@@ -166,8 +184,10 @@ export function evaluateForumTeamScore(
       ? 8
       : 3;
 
-  let interaccion = count >= 2 ? 12 : 6;
-  if (hasThreadReply) interaccion += 7;
+  const hasSelfReplyOnly = hasSelfReply && !hasExternalReply;
+  let interaccion = hasExternalReply ? 12 : count >= 2 && !hasSelfReplyOnly ? 10 : 6;
+  if (hasExternalReply) interaccion += 7;
+  else if (hasExternalEngagement) interaccion += 4;
   if (hasPedagogicalState) interaccion += 4;
   if (helpfulReactions > 0) interaccion += Math.min(5, helpfulReactions * 2);
   interaccion = Math.min(25, interaccion);
@@ -193,6 +213,8 @@ export function evaluateForumTeamScore(
   const resumen =
     puntos100 >= 85
       ? `Evaluación automática (${puntosBase4}/4 pts): Participación activa, argumentos técnicos claros y diálogo efectivo en hilos.`
+      : hasSelfReplyOnly
+      ? `Evaluación automática (${puntosBase4}/4 pts): Autoresponder en tu propio hilo sirve para aclarar, pero responde en el hilo de otro equipo o del profesor para sumar interacción completa.`
       : puntos100 >= 60
       ? `Evaluación automática (${puntosBase4}/4 pts): Buen aporte; puedes responder en otro hilo o añadir un ejemplo práctico para llegar a 4 pts.`
       : `Evaluación automática (${puntosBase4}/4 pts): Aporte insuficiente; desarrolla ideas técnicas concretas y ejemplos reales para subir nota.`;

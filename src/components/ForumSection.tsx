@@ -634,7 +634,7 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
             className="inline-flex min-h-[30px] items-center gap-1 font-semibold text-[#075E54] hover:underline whitespace-nowrap"
           >
             <Reply className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Responder</span>
+            <span>{!isProfessor && isOwn ? 'Aclarar' : 'Responder'}</span>
           </button>
 
           {isProfessor && onModerate && post.id === rootThread.id && post.id.startsWith('remote-') && (
@@ -1128,7 +1128,11 @@ export const ForumSection: React.FC<ForumSectionProps> = ({
                           className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#075E54]/25 bg-white px-3 py-1 text-[11px] font-semibold text-[#075E54] shadow-2xs hover:bg-emerald-50"
                         >
                           <Reply className="h-3 w-3" aria-hidden="true" />
-                          <span>Responder otra vez en este hilo</span>
+                          <span>
+                            {!isProfessor && checkOwnMessage(root)
+                              ? 'Agregar aclaración'
+                              : 'Responder otra vez en este hilo'}
+                          </span>
                         </button>
                       </div>
                     </div>
