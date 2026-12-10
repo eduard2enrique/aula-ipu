@@ -69,6 +69,7 @@ import {
   restoreSessionFromServer,
   setLocalTeamPenalty,
   tryExtendedAction,
+  warmUpClassroomServer,
   wasManualLogout,
 } from './services/appsScriptApi';
 import { useAuth } from './context/AuthContext';
@@ -887,9 +888,15 @@ export default function App() {
     let cancelled = false;
 
     if (!user) {
-      if (IS_ADMIN_ONLY || wasManualLogout() || getLocalServerClosedFlag()) return;
+      if (IS_ADMIN_ONLY || wasManualLogout() || getLocalServerClosedFlag()) {
+        void warmUpClassroomServer();
+        return;
+      }
       const savedLock = getPrimaryLocalTeamLock();
-      if (!savedLock) return;
+      if (!savedLock) {
+        void warmUpClassroomServer();
+        return;
+      }
 
       void restoreSessionFromServer().then((res) => {
         if (cancelled) return;

@@ -454,9 +454,42 @@ interface ApiFetchOptions {
   timeoutMs?: number;
 }
 
+const COLD_START_RETRY_DELAYS_MS = [3500, 6000, 9000];
+
+function isTransientWakeupResponse(status: number, contentType: string, text: string): boolean {
+  if (status === 405) return false;
+  if (status === 502 || status === 504) return true;
+  const trimmed = text.trimStart();
+  const isHtml =
+    contentType.includes('text/html') ||
+    trimmed.startsWith('<!doctype') ||
+    trimmed.startsWith('<!DOCTYPE') ||
+    trimmed.startsWith('<html');
+  if (status === 503 && !contentType.includes('application/json')) return true;
+  if (isHtml && (status === 200 || status === 503 || status >= 500)) return true;
+  return false;
+}
+
+export async function warmUpClassroomServer(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 55000) : 0;
+  try {
+    await fetch('/api/health', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+  } catch {
+    // Silent best-effort warm-up for Render cold starts
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 65000);
+  const totalBudgetMs = options.timeoutMs ?? 65000;
+  const deadline = Date.now() + totalBudgetMs;
 
   const authToken = options.tokenOverride || inMemorySessionToken;
   const headers: Record<string, string> = {
@@ -469,47 +502,78 @@ async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  try {
-    const res = await fetch(url, {
-      method: options.method || 'GET',
-      credentials: 'same-origin',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: controller.signal,
-    });
+  for (let attempt = 0; attempt <= COLD_START_RETRY_DELAYS_MS.length; attempt++) {
+    const remainingMs = Math.max(4000, deadline - Date.now());
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), remainingMs);
 
-    const text = await res.text();
-    let parsed: T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
     try {
-      parsed = JSON.parse(text) as T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
-    } catch {
-      if (res.status === 405) {
-        throw new Error(
-          'Esta dirección solo sirve archivos estáticos (como GitHub Pages) y no tiene conectado el servidor del aula (HTTP 405). Abre la aplicación desde su enlace activo de Cloud Run / AI Studio.'
+      const res = await fetch(url, {
+        method: options.method || 'GET',
+        credentials: 'same-origin',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal,
+      });
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      const text = await res.text();
+
+      if (
+        attempt < COLD_START_RETRY_DELAYS_MS.length &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+        isTransientWakeupResponse(res.status, contentType, text) &&
+        Date.now() + COLD_START_RETRY_DELAYS_MS[attempt] < deadline - 2000
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, COLD_START_RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+
+      let parsed: T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
+      try {
+        parsed = JSON.parse(text) as T & {
+          ok?: boolean;
+          error?: string;
+          servidorCerrado?: boolean;
+        };
+      } catch {
+        if (res.status === 405) {
+          throw new Error(
+            'Esta dirección solo sirve archivos estáticos (como GitHub Pages) y no tiene conectado el servidor del aula (HTTP 405). Abre la aplicación desde su enlace activo de Cloud Run / AI Studio.'
+          );
+        }
+        if (isTransientWakeupResponse(res.status, contentType, text)) {
+          throw new Error(
+            'El servidor del aula está iniciando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
+          );
+        }
+        throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
+      }
+
+      if (parsed.servidorCerrado) {
+        setLocalServerClosedFlag(true);
+        throw new ServerClosedError(
+          parsed.error ||
+            'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
         );
       }
-      throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
-    }
 
-    if (parsed.servidorCerrado) {
-      setLocalServerClosedFlag(true);
-      throw new ServerClosedError(
-        parsed.error ||
-          'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
-      );
-    }
-
-    if (!res.ok) {
-      if (parsed && typeof parsed === 'object') {
-        return Object.assign({}, parsed, { httpStatus: res.status });
+      if (!res.ok) {
+        if (parsed && typeof parsed === 'object') {
+          return Object.assign({}, parsed, { httpStatus: res.status });
+        }
+        return parsed;
       }
-      return parsed;
-    }
 
-    return parsed;
-  } finally {
-    window.clearTimeout(timer);
+      return parsed;
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
+
+  throw new Error(
+    'El servidor del aula está iniciando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
+  );
 }
 
 export class ServerClosedError extends Error {
