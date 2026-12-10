@@ -237,15 +237,15 @@ export interface Pregunta4Breakdown {
 }
 
 export function getPregunta4Breakdown(ev: MoodleEvidenceSnapshot): Pregunta4Breakdown {
-  const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, ev.totalClases || PREGUNTA4_QUIZ_TOTAL);
-  const completedQuizzesRatio = Math.min(1, Math.max(0, ev.cuestionariosHechos) / totalQuizzesRef);
-  const quizPerformance = Math.max(0, Math.min(100, ev.promedioCuestionarios ?? 0)) / 100;
+  const totalQuizzesRef = Math.max(PREGUNTA4_QUIZ_TOTAL, Number(ev.totalClases) || PREGUNTA4_QUIZ_TOTAL);
+  const completedQuizzesRatio = Math.min(1, Math.max(0, Number(ev.cuestionariosHechos) || 0) / totalQuizzesRef);
+  const quizPerformance = Math.max(0, Math.min(100, Number(ev.promedioCuestionarios) || 0)) / 100;
   const quizzesPts8 = Math.round(completedQuizzesRatio * quizPerformance * PREGUNTA4_QUIZ_MAX_PTS * 10) / 10;
 
-  const completedTasksRatio = Math.min(1, Math.max(0, ev.tareasEntregadas) / PREGUNTA4_TASK_TOTAL);
+  const completedTasksRatio = Math.min(1, Math.max(0, Number(ev.tareasEntregadas) || 0) / PREGUNTA4_TASK_TOTAL);
   const taskPerformance =
     ev.promedioTareas !== undefined && ev.promedioTareas !== null
-      ? Math.max(0, Math.min(100, ev.promedioTareas)) / 100
+      ? Math.max(0, Math.min(100, Number(ev.promedioTareas) || 0)) / 100
       : 0;
   const tareasPts8 = Math.round(completedTasksRatio * taskPerformance * PREGUNTA4_TASK_MAX_PTS * 10) / 10;
 
