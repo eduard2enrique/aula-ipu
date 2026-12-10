@@ -417,3 +417,75 @@ export function requireProfessor(req: Request, res: Response, next: NextFunction
   }
   next();
 }
+
+export async function verifyClassroomSocketSession(
+  headers: Record<string, string | string[] | undefined>,
+  bearerTokenOverride?: string | null
+): Promise<AuthContextUser | null> {
+  const originHeader = Array.isArray(headers.origin) ? headers.origin[0] : headers.origin;
+  const hostHeader = Array.isArray(headers['x-forwarded-host'])
+    ? headers['x-forwarded-host'][0]
+    : headers['x-forwarded-host'] ||
+      (Array.isArray(headers.host) ? headers.host[0] : headers.host) ||
+      '';
+  const expectedHost = String(hostHeader).split(',')[0].trim();
+
+  if (originHeader && expectedHost) {
+    try {
+      const parsedOrigin = new URL(String(originHeader));
+      if (parsedOrigin.host !== expectedHost) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const cookieHeader = Array.isArray(headers.cookie) ? headers.cookie.join('; ') : headers.cookie;
+  const cookieToken = parseCookieValue(cookieHeader, CLASSROOM_COOKIE_NAME);
+  const token = (bearerTokenOverride || '').trim() || cookieToken;
+  if (!token) return null;
+
+  const classroomPayload = verifyClassroomToken(token);
+  if (classroomPayload) {
+    if (!isRoleAllowedInMode(classroomPayload.rol)) return null;
+    const srv = await readServerEpochAndActive();
+    if (classroomPayload.rol === 'estudiante') {
+      if (!srv.activo) return null;
+      if (classroomPayload.serverEpoch && srv.epoch && classroomPayload.serverEpoch !== srv.epoch) {
+        return null;
+      }
+    }
+    return {
+      id: classroomPayload.sub,
+      usuario: classroomPayload.usuario,
+      nombre: classroomPayload.nombre,
+      rol: classroomPayload.rol,
+      serverEpoch: classroomPayload.serverEpoch,
+      authMethod: bearerTokenOverride ? 'classroom-bearer' : 'classroom-cookie',
+    };
+  }
+
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    const userRow = await getOrCreateUser(decoded.uid, decoded.email || '');
+    const resolvedRole = userRow.rol === 'profesor' ? 'profesor' : 'estudiante';
+    if (!isRoleAllowedInMode(resolvedRole)) return null;
+    if (resolvedRole === 'estudiante') {
+      const srv = await readServerEpochAndActive();
+      if (!srv.activo) return null;
+    }
+    return {
+      id: String(userRow.id),
+      uid: userRow.uid,
+      usuario: userRow.email,
+      nombre: decoded.name || userRow.email,
+      email: userRow.email,
+      rol: resolvedRole,
+      authMethod: 'firebase',
+    };
+  } catch {
+    return null;
+  }
+}
+

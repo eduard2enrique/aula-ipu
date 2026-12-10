@@ -44,6 +44,7 @@ import { TELEFORMACION_COURSE } from './data/teleformacionCourse';
 import appBadgeIcon from './assets/images/aula_ipu_badge.png';
 import {
   addLocalTeamPenalty,
+  buildForumWebSocketUrl,
   clearAllLocalTeamLocks,
   clearAllLocalTeamPenalties,
   clearAllRecordsInSheets,
@@ -51,6 +52,7 @@ import {
   fetchCourseDetailsFromSheets,
   fetchCoursesFromSheets,
   fetchFinalProjectsFromSheets,
+  fetchForumPostsFromSheets,
   fetchServerStatus,
   fetchSubmissionsFromSheets,
   fetchTeamRegistryFromSheets,
@@ -71,6 +73,7 @@ import {
   tryExtendedAction,
   warmUpClassroomServer,
   wasManualLogout,
+  type RemoteForumRow,
 } from './services/appsScriptApi';
 import { useAuth } from './context/AuthContext';
 import type {
@@ -645,6 +648,71 @@ export default function App() {
     }
   }, []);
 
+  const applyRemoteForumRows = useCallback((rows: RemoteForumRow[]) => {
+    const deletedSet = new Set(deletedForumRef.current);
+    const remoteForoPosts: ForumPost[] = rows
+      .map((f) => {
+        const decoded = decodeForumReplyMessage(String(f.mensaje || ''));
+        return {
+          id: `remote-${f.id}`,
+          curso_id: f.curso_id,
+          autor: f.autor,
+          rol: f.rol,
+          fecha: f.fecha,
+          mensaje: decoded.mensaje,
+          ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
+          ...(f.titulo ? { titulo: f.titulo } : {}),
+          ...(f.estado ? { estado: f.estado } : {}),
+          ...(typeof f.fijado === 'boolean' ? { fijado: f.fijado } : {}),
+          ...(f.reacciones ? { reacciones: f.reacciones } : {}),
+          ...(f.createdAtMs ? { createdAtMs: f.createdAtMs } : {}),
+        };
+      })
+      .filter((rp) => !deletedSet.has(rp.id));
+    setForumPosts((prevLocal) => {
+      const prevById = new Map(prevLocal.map((lp) => [lp.id, lp]));
+      const pendingForumMsgs = new Set(
+        pendingSyncRef.current
+          .filter(
+            (item) =>
+              item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
+          )
+          .map((item) => decodeForumReplyMessage(String(item.payload.mensaje || '')).mensaje)
+      );
+      const unsyncedForum = prevLocal.filter(
+        (lp) =>
+          !deletedSet.has(lp.id) &&
+          pendingForumMsgs.has(lp.mensaje) &&
+          !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
+      );
+      const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id)).map(
+        (ip) => {
+          const prevMatch = prevById.get(ip.id);
+          return prevMatch?.reacciones ? { ...ip, reacciones: prevMatch.reacciones } : ip;
+        }
+      );
+      return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
+    });
+  }, []);
+
+  const lastForumSyncAtRef = useRef(0);
+  const forumWsConnectedRef = useRef(false);
+
+  const syncForumOnly = useCallback(
+    async (force = false) => {
+      if (!user) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastForumSyncAtRef.current < 1500) return;
+      lastForumSyncAtRef.current = now;
+      const rows = await fetchForumPostsFromSheets('ciberseguridad-ipu');
+      if (rows) {
+        applyRemoteForumRows(rows);
+      }
+    },
+    [user, applyRemoteForumRows]
+  );
+
   const syncFromSheets = useCallback(async () => {
     if (!user) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -813,50 +881,8 @@ export default function App() {
 
       const details = await fetchCourseDetailsFromSheets('ciberseguridad-ipu');
       if (details) {
-        const deletedSet = new Set(deletedForumRef.current);
-        const remoteForoPosts: ForumPost[] = details.foro
-          .map((f) => {
-            const decoded = decodeForumReplyMessage(String(f.mensaje || ''));
-            return {
-              id: `remote-${f.id}`,
-              curso_id: f.curso_id,
-              autor: f.autor,
-              rol: f.rol,
-              fecha: f.fecha,
-              mensaje: decoded.mensaje,
-              ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
-              ...(f.titulo ? { titulo: f.titulo } : {}),
-              ...(f.estado ? { estado: f.estado } : {}),
-              ...(typeof f.fijado === 'boolean' ? { fijado: f.fijado } : {}),
-              ...(f.reacciones ? { reacciones: f.reacciones } : {}),
-              ...(f.createdAtMs ? { createdAtMs: f.createdAtMs } : {}),
-            };
-          })
-          .filter((rp) => !deletedSet.has(rp.id));
-        setForumPosts((prevLocal) => {
-          const prevById = new Map(prevLocal.map((lp) => [lp.id, lp]));
-          const pendingForumMsgs = new Set(
-            pendingSyncRef.current
-              .filter(
-                (item) =>
-                  item.kind === 'extendedAction' && item.payload.accion === 'publicarForo'
-              )
-              .map((item) => decodeForumReplyMessage(String(item.payload.mensaje || '')).mensaje)
-          );
-          const unsyncedForum = prevLocal.filter(
-            (lp) =>
-              !deletedSet.has(lp.id) &&
-              pendingForumMsgs.has(lp.mensaje) &&
-              !remoteForoPosts.some((rp) => rp.mensaje === lp.mensaje && rp.autor === lp.autor)
-          );
-          const visibleInitial = INITIAL_FORUM_POSTS.filter((ip) => !deletedSet.has(ip.id)).map(
-            (ip) => {
-              const prevMatch = prevById.get(ip.id);
-              return prevMatch?.reacciones ? { ...ip, reacciones: prevMatch.reacciones } : ip;
-            }
-          );
-          return [...visibleInitial, ...remoteForoPosts, ...unsyncedForum];
-        });
+        lastForumSyncAtRef.current = Date.now();
+        applyRemoteForumRows(details.foro);
         setRemotePdfs(details.pdfs);
         setRemoteLessons(details.lessons);
         setRemoteQuizzes(details.quizzesByLesson);
@@ -1004,6 +1030,8 @@ export default function App() {
       }
       if (needsReconnectSyncRef.current || pendingSyncRef.current.length > 0) {
         triggerReconnectSync();
+      } else {
+        void syncForumOnly();
       }
     };
     window.addEventListener('offline', handleOffline);
@@ -1016,7 +1044,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleForegroundReturn);
       window.removeEventListener('focus', handleForegroundReturn);
     };
-  }, [user, syncFromSheets]);
+  }, [user, syncFromSheets, syncForumOnly]);
 
   useEffect(() => {
     if (!user || user.rol !== 'estudiante' || returnableProfSession) return;
@@ -1064,17 +1092,216 @@ export default function App() {
     };
   }, [user, destroyInvalidatedStudentSession]);
 
+  // Real-time WebSocket stream for instant forum threads, replies, reactions & moderation
   useEffect(() => {
-    const viewingForum =
-      Boolean(user) && (mainView === 'foro' || (mainView === 'curso' && courseTab === 'foro'));
-    if (!viewingForum) return;
+    if (!user || user.source !== 'sheets') {
+      forumWsConnectedRef.current = false;
+      return;
+    }
+    const wsUrl = buildForumWebSocketUrl();
+    if (!wsUrl || typeof WebSocket === 'undefined') return;
+
+    let closedByCleanup = false;
+    let activeSocket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let keepAliveTimer: number | null = null;
+    let reconnectDelayMs = 2000;
+    let hasConnectedOnce = false;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        reconnectTimer = window.setTimeout(connect, 4000);
+        return;
+      }
+
+      try {
+        const ws = new WebSocket(wsUrl);
+        activeSocket = ws;
+
+        ws.onopen = () => {
+          if (closedByCleanup) {
+            ws.close();
+            return;
+          }
+          const tok = user.token || getSessionTokenInMemory();
+          if (tok) {
+            try {
+              ws.send(JSON.stringify({ type: 'auth', token: tok }));
+            } catch {
+              // Cookie auth still covers same-origin sessions
+            }
+          }
+          forumWsConnectedRef.current = true;
+          reconnectDelayMs = 2000;
+          if (hasConnectedOnce) {
+            void syncForumOnly(true);
+          }
+          hasConnectedOnce = true;
+
+          if (keepAliveTimer) window.clearInterval(keepAliveTimer);
+          keepAliveTimer = window.setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              try {
+                ws.send(JSON.stringify({ type: 'ping' }));
+              } catch {
+                // Ignore
+              }
+            }
+          }, 25000);
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(String(event.data || '{}')) as
+              | {
+                  type: 'forum:created';
+                  post: {
+                    id: string;
+                    curso_id: string | number;
+                    autor: string;
+                    rol: 'profesor' | 'estudiante';
+                    fecha: string;
+                    mensaje: string;
+                    titulo?: string;
+                    estado?: ForumPostEstado;
+                    fijado?: boolean;
+                    reacciones?: Record<ForumReactionKey, string[]>;
+                    createdAtMs?: number;
+                  };
+                }
+              | {
+                  type: 'forum:reacted';
+                  id: string;
+                  reacciones: Record<ForumReactionKey, string[]>;
+                }
+              | {
+                  type: 'forum:moderated';
+                  id: string;
+                  fijado: boolean;
+                  estado: ForumPostEstado;
+                }
+              | { type: 'forum:deleted'; id: string }
+              | { type: 'forum:refresh' };
+
+            if (payload.type === 'forum:created' && payload.post) {
+              const remoteId = `remote-${payload.post.id}`;
+              if (deletedForumRef.current.includes(remoteId)) return;
+              const decoded = decodeForumReplyMessage(String(payload.post.mensaje || ''));
+              const nextPost: ForumPost = {
+                id: remoteId,
+                curso_id: payload.post.curso_id,
+                autor: payload.post.autor,
+                rol: payload.post.rol === 'profesor' ? 'profesor' : 'estudiante',
+                fecha: payload.post.fecha,
+                mensaje: decoded.mensaje,
+                ...(decoded.parentId ? { parentId: decoded.parentId } : {}),
+                ...(payload.post.titulo ? { titulo: payload.post.titulo } : {}),
+                ...(payload.post.estado ? { estado: payload.post.estado } : {}),
+                ...(typeof payload.post.fijado === 'boolean' ? { fijado: payload.post.fijado } : {}),
+                ...(payload.post.reacciones ? { reacciones: payload.post.reacciones } : {}),
+                ...(payload.post.createdAtMs ? { createdAtMs: payload.post.createdAtMs } : {}),
+              };
+              setForumPosts((prev) => {
+                if (prev.some((p) => p.id === remoteId)) return prev;
+                const withoutOptimisticDup = prev.filter(
+                  (p) =>
+                    !(
+                      p.id.startsWith('foro-') &&
+                      p.autor === nextPost.autor &&
+                      p.mensaje === nextPost.mensaje
+                    )
+                );
+                return [...withoutOptimisticDup, nextPost];
+              });
+            } else if (payload.type === 'forum:reacted' && payload.id) {
+              const targetId = `remote-${payload.id}`;
+              setForumPosts((prev) =>
+                prev.map((p) =>
+                  p.id === targetId ? { ...p, reacciones: payload.reacciones } : p
+                )
+              );
+            } else if (payload.type === 'forum:moderated' && payload.id) {
+              const targetId = `remote-${payload.id}`;
+              setForumPosts((prev) =>
+                prev.map((p) =>
+                  p.id === targetId
+                    ? { ...p, fijado: payload.fijado, estado: payload.estado }
+                    : p
+                )
+              );
+            } else if (payload.type === 'forum:deleted' && payload.id) {
+              const targetId = `remote-${payload.id}`;
+              setForumPosts((prev) =>
+                prev.filter((p) => p.id !== targetId && p.parentId !== targetId)
+              );
+            } else if (payload.type === 'forum:refresh') {
+              void syncForumOnly(true);
+            }
+          } catch {
+            // Ignore malformed socket frames
+          }
+        };
+
+        ws.onclose = () => {
+          forumWsConnectedRef.current = false;
+          if (keepAliveTimer) {
+            window.clearInterval(keepAliveTimer);
+            keepAliveTimer = null;
+          }
+          if (!closedByCleanup) {
+            const delay = reconnectDelayMs;
+            reconnectDelayMs = Math.min(15000, reconnectDelayMs * 2);
+            reconnectTimer = window.setTimeout(connect, delay);
+          }
+        };
+
+        ws.onerror = () => {
+          // onclose handles reconnect cleanly
+        };
+      } catch {
+        if (!closedByCleanup) {
+          reconnectTimer = window.setTimeout(connect, reconnectDelayMs);
+        }
+      }
+    };
+
+    connect();
+
+    return () => {
+      closedByCleanup = true;
+      forumWsConnectedRef.current = false;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (keepAliveTimer) window.clearInterval(keepAliveTimer);
+      if (activeSocket && activeSocket.readyState <= WebSocket.OPEN) {
+        try {
+          activeSocket.close();
+        } catch {
+          // Ignore close error
+        }
+      }
+    };
+  }, [user?.id, user?.source, user?.token, syncForumOnly]);
+
+  // Instant sync when entering Forum or Admin IPU, plus gentle fallback if WS is disconnected
+  useEffect(() => {
+    const viewingForumOrAdmin =
+      Boolean(user) &&
+      (mainView === 'foro' ||
+        (mainView === 'curso' && courseTab === 'foro') ||
+        mainView === 'docente');
+    if (!viewingForumOrAdmin) return;
+
+    void syncForumOnly();
+
     const timer = window.setInterval(() => {
+      if (forumWsConnectedRef.current) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      void syncFromSheets();
+      void syncForumOnly();
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [user, mainView, courseTab, syncFromSheets]);
+  }, [user, mainView, courseTab, syncForumOnly]);
 
   const allCourses = useMemo(() => {
     const mergeCourseExtras = (course: Course): Course => {
@@ -1726,7 +1953,7 @@ export default function App() {
       createdAtMs: Date.now(),
     };
 
-    setForumPosts((prev) => [...prev, post]);
+    setForumPosts((prev) => (prev.some((p) => p.id === resolvedId) ? prev : [...prev, post]));
     setSeenForumIds((prev) => (prev.includes(resolvedId) ? prev : [...prev, resolvedId]));
     if (!payload.parentId) {
       setForumDraft('');

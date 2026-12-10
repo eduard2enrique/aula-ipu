@@ -802,6 +802,36 @@ export async function getCourseDetailsRecord(cursoId: string) {
   }
 }
 
+export async function getForumPostsListRecord(cursoId: string) {
+  try {
+    await ensureClassroomInitialized();
+    const allForo = await db.select().from(forumPosts).orderBy(asc(forumPosts.id));
+    const target = String(cursoId || 'ciberseguridad-ipu');
+    const isCyber = target === 'ciberseguridad-ipu' || target === '1';
+    const matchCurso = (idVal: string) =>
+      String(idVal) === target || (isCyber && (idVal === 'ciberseguridad-ipu' || idVal === '1'));
+
+    return allForo
+      .filter((f) => matchCurso(f.cursoId))
+      .map((f) => ({
+        id: f.id,
+        curso_id: f.cursoId,
+        autor: f.autor,
+        rol: (f.rol === 'profesor' ? 'profesor' : 'estudiante') as UserRole,
+        fecha: f.fecha,
+        mensaje: f.mensaje,
+        titulo: f.titulo || '',
+        estado: normalizeForumEstado(f.estado),
+        fijado: Boolean(f.fijado),
+        reacciones: parseForumReactionsJson(f.reaccionesJson),
+        createdAtMs: f.createdAt ? new Date(f.createdAt).getTime() : undefined,
+      }));
+  } catch (error) {
+    console.error('Database query failed in getForumPostsListRecord:', error);
+    throw new Error('No se pudieron consultar los mensajes del foro.', { cause: error });
+  }
+}
+
 export async function createMaterialRecord(params: {
   cursoId: string;
   titulo: string;

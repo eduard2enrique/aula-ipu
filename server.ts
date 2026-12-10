@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import type { Request, Response } from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
 import {
   clearSessionCookie,
   issueClassroomToken,
@@ -11,6 +13,7 @@ import {
   requireClassroomAuth,
   requireProfessor,
   setSessionCookie,
+  verifyClassroomSocketSession,
 } from './src/middleware/auth.ts';
 import {
   authenticateClassroomAccount,
@@ -25,6 +28,7 @@ import {
   deleteForumPostRecord,
   ensureClassroomInitialized,
   getCourseDetailsRecord,
+  getForumPostsListRecord,
   getCoursesList,
   getFinalProjectFileById,
   getFinalProjectsList,
@@ -180,6 +184,178 @@ function enforceModeRole(appMode: ServerAppMode, rol: 'profesor' | 'estudiante' 
 async function startServer(): Promise<void> {
   const appMode = getServerAppMode();
   const app = express();
+  const httpServer = http.createServer(app);
+  const forumWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+  type ForumWsClient = WebSocket & {
+    isAlive?: boolean;
+    isAuthenticated?: boolean;
+  };
+
+  type ForumBroadcastEvent =
+    | {
+        type: 'forum:created';
+        post: {
+          id: string;
+          curso_id: string;
+          autor: string;
+          rol: 'profesor' | 'estudiante';
+          fecha: string;
+          mensaje: string;
+          titulo: string;
+          estado: ForumPostEstado;
+          fijado: boolean;
+          reacciones: Record<ForumReactionKey, string[]>;
+          createdAtMs: number;
+        };
+      }
+    | {
+        type: 'forum:reacted';
+        id: string;
+        reacciones: Record<ForumReactionKey, string[]>;
+      }
+    | {
+        type: 'forum:moderated';
+        id: string;
+        fijado: boolean;
+        estado: ForumPostEstado;
+      }
+    | {
+        type: 'forum:deleted';
+        id: string;
+      }
+    | {
+        type: 'forum:refresh';
+      };
+
+  const broadcastForumEvent = (event: ForumBroadcastEvent): void => {
+    const payload = JSON.stringify(event);
+    forumWss.clients.forEach((client) => {
+      const wsClient = client as ForumWsClient;
+      if (wsClient.readyState === WebSocket.OPEN && wsClient.isAuthenticated) {
+        try {
+          wsClient.send(payload);
+        } catch {
+          // Ignore broken pipe; heartbeat cleanup handles dead clients
+        }
+      }
+    });
+  };
+
+  const wsHeartbeatTimer = setInterval(() => {
+    forumWss.clients.forEach((client) => {
+      const wsClient = client as ForumWsClient;
+      if (wsClient.isAlive === false) {
+        wsClient.terminate();
+        return;
+      }
+      wsClient.isAlive = false;
+      try {
+        wsClient.ping();
+      } catch {
+        wsClient.terminate();
+      }
+    });
+  }, 25000);
+  wsHeartbeatTimer.unref();
+
+  httpServer.on('upgrade', async (req, socket, head) => {
+    try {
+      const pathname = (req.url || '').split('?')[0];
+      if (pathname !== '/ws/forum') {
+        return;
+      }
+
+      const originHeader = req.headers.origin;
+      const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      if (originHeader && hostHeader) {
+        try {
+          const parsedOrigin = new URL(originHeader);
+          if (parsedOrigin.host !== hostHeader) {
+            socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+        } catch {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
+
+      if (forumWss.clients.size >= 250) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      const cookieUser = await verifyClassroomSocketSession(req.headers);
+
+      forumWss.handleUpgrade(req, socket, head, (ws) => {
+        const wsClient = ws as ForumWsClient;
+        wsClient.isAlive = true;
+        wsClient.isAuthenticated = Boolean(cookieUser);
+
+        wsClient.on('pong', () => {
+          wsClient.isAlive = true;
+        });
+
+        let authTimer: ReturnType<typeof setTimeout> | null = null;
+        if (cookieUser) {
+          wsClient.send(JSON.stringify({ type: 'forum:ready' }));
+        } else {
+          authTimer = setTimeout(() => {
+            if (!wsClient.isAuthenticated && wsClient.readyState === WebSocket.OPEN) {
+              wsClient.close(4001, 'Sesión requerida');
+            }
+          }, 5000);
+        }
+
+        wsClient.on('message', async (rawData) => {
+          try {
+            const rawText = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
+            if (!rawText || rawText.length > 8192) return;
+            const msg = JSON.parse(rawText) as { type?: string; token?: string };
+            if (msg?.type === 'ping') {
+              if (wsClient.readyState === WebSocket.OPEN) {
+                wsClient.send(JSON.stringify({ type: 'pong' }));
+              }
+              return;
+            }
+            if (msg?.type === 'auth' && typeof msg.token === 'string') {
+              const verified = await verifyClassroomSocketSession(req.headers, msg.token);
+              if (verified) {
+                wsClient.isAuthenticated = true;
+                if (authTimer) {
+                  clearTimeout(authTimer);
+                  authTimer = null;
+                }
+                if (wsClient.readyState === WebSocket.OPEN) {
+                  wsClient.send(JSON.stringify({ type: 'forum:ready' }));
+                }
+              } else if (wsClient.readyState === WebSocket.OPEN) {
+                wsClient.close(4001, 'Token inválido');
+              }
+            }
+          } catch {
+            // Ignore malformed client frames
+          }
+        });
+
+        wsClient.on('close', () => {
+          if (authTimer) {
+            clearTimeout(authTimer);
+            authTimer = null;
+          }
+        });
+      });
+    } catch {
+      socket.destroy();
+    }
+  });
+
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
   app.use((_req: Request, res: Response, next) => {
@@ -778,6 +954,16 @@ async function startServer(): Promise<void> {
   }
 
   // ── Shared Forum ──────────────────────────────────────────────────────────
+  app.get('/api/forum', requireClassroomAuth, async (req: Request, res: Response) => {
+    try {
+      const cursoId = String(req.query?.cursoId || 'ciberseguridad-ipu').trim();
+      const foro = await getForumPostsListRecord(cursoId);
+      res.json({ ok: true, foro });
+    } catch {
+      res.status(500).json({ ok: false, error: 'No se pudieron consultar los mensajes del foro.' });
+    }
+  });
+
   app.post('/api/forum', requireClassroomAuth, async (req: Request, res: Response) => {
     try {
       const forumRate = checkMutationRateLimit(req, 'forum', 15);
@@ -850,6 +1036,30 @@ async function startServer(): Promise<void> {
         estado,
       });
 
+      const createdAtMs = created.createdAt ? new Date(created.createdAt).getTime() : Date.now();
+      const emptyReacciones: Record<ForumReactionKey, string[]> = {
+        duda: [],
+        suspenso: [],
+        entendi: [],
+        util: [],
+      };
+      broadcastForumEvent({
+        type: 'forum:created',
+        post: {
+          id: String(created.id),
+          curso_id: created.cursoId,
+          autor: created.autor,
+          rol: created.rol === 'profesor' ? 'profesor' : 'estudiante',
+          fecha: created.fecha,
+          mensaje: created.mensaje,
+          titulo: created.titulo || '',
+          estado: (created.estado as ForumPostEstado) || 'debate',
+          fijado: Boolean(created.fijado),
+          reacciones: emptyReacciones,
+          createdAtMs,
+        },
+      });
+
       res.status(201).json({
         ok: true,
         id: String(created.id),
@@ -858,6 +1068,7 @@ async function startServer(): Promise<void> {
         titulo: created.titulo,
         estado: created.estado,
         fijado: created.fijado,
+        createdAtMs,
       });
     } catch (err) {
       console.error('Error in POST /api/forum:', err);
@@ -890,6 +1101,13 @@ async function startServer(): Promise<void> {
         res.status(404).json({ ok: false, error: 'Publicación no encontrada.' });
         return;
       }
+      if (updated.reacciones) {
+        broadcastForumEvent({
+          type: 'forum:reacted',
+          id: String(id),
+          reacciones: updated.reacciones,
+        });
+      }
       res.json({ ok: true, reacciones: updated.reacciones });
     } catch {
       res.status(500).json({ ok: false, error: 'No se pudo registrar tu reacción.' });
@@ -920,6 +1138,12 @@ async function startServer(): Promise<void> {
             res.status(404).json({ ok: false, error: 'Publicación no encontrada.' });
             return;
           }
+          broadcastForumEvent({
+            type: 'forum:moderated',
+            id: String(id),
+            fijado: Boolean(updated.fijado),
+            estado: (updated.estado as ForumPostEstado) || 'debate',
+          });
           res.json({ ok: true, fijado: updated.fijado, estado: updated.estado });
         } catch {
           res.status(500).json({ ok: false, error: 'No se pudo moderar el hilo.' });
@@ -940,6 +1164,12 @@ async function startServer(): Promise<void> {
             return;
           }
           const deleted = await deleteForumPostRecord(id);
+          if (deleted) {
+            broadcastForumEvent({
+              type: 'forum:deleted',
+              id: String(id),
+            });
+          }
           res.json({ ok: true, deleted });
         } catch {
           res.status(500).json({ ok: false, error: 'No se pudo eliminar el comentario.' });
@@ -1082,6 +1312,7 @@ async function startServer(): Promise<void> {
             modo,
             recordIds,
           });
+          broadcastForumEvent({ type: 'forum:refresh' });
           res.json(result);
         } catch {
           res.status(500).json({ ok: false, error: 'No se pudo reiniciar el avance del equipo.' });
@@ -1116,6 +1347,7 @@ async function startServer(): Promise<void> {
       async (_req: Request, res: Response) => {
         try {
           const result = await clearAllRecordsData();
+          broadcastForumEvent({ type: 'forum:refresh' });
           res.json(result);
         } catch {
           res.status(500).json({ ok: false, error: 'No se pudieron borrar todos los registros.' });
@@ -1441,7 +1673,7 @@ self.addEventListener('activate', (event) => {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Aula Virtual servidor escuchando en http://0.0.0.0:${port}`);
   });
 }

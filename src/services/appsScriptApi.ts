@@ -1218,6 +1218,28 @@ export async function fetchCourseDetailsFromSheets(
   };
 }
 
+export async function fetchForumPostsFromSheets(
+  cursoId: string | number = 'ciberseguridad-ipu'
+): Promise<RemoteForumRow[] | null> {
+  try {
+    const cid = encodeURIComponent(String(cursoId));
+    const res = await apiFetch<{ ok: boolean; foro?: RemoteForumRow[] }>(
+      `/api/forum?cursoId=${cid}`,
+      { method: 'GET', timeoutMs: 25000 }
+    );
+    if (!res.ok || !Array.isArray(res.foro)) return null;
+    return res.foro;
+  } catch {
+    return null;
+  }
+}
+
+export function buildForumWebSocketUrl(): string | null {
+  if (typeof window === 'undefined' || !window.location?.host) return null;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws/forum`;
+}
+
 export interface ValidatedProjectFile {
   base64: string;
   dataUrl: string;
