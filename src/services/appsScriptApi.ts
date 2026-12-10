@@ -1138,7 +1138,11 @@ export async function fetchCourseDetailsFromSheets(
   const rawMateriales = Array.isArray(res.data.materiales)
     ? (res.data.materiales as RemoteMaterialRow[])
     : [];
-  const rawTareas = Array.isArray(res.data.tareas) ? (res.data.tareas as RemoteTaskRow[]) : [];
+  const rawTareas = Array.isArray(res.data.allTareas)
+    ? (res.data.allTareas as RemoteTaskRow[])
+    : Array.isArray(res.data.tareas)
+    ? (res.data.tareas as RemoteTaskRow[])
+    : [];
 
   const pdfs: PdfResource[] = [];
   const lessons: Lesson[] = [];

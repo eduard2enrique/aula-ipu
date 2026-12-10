@@ -327,6 +327,7 @@ function computeProjectMetrics(
         foroCalificadoPorDocente: liveTeamEntry.foroCalificadoPorDocente,
         foroRetroalimentacion: liveTeamEntry.foroRetroalimentacion,
         penalizacionReiniciosPts: liveTeamEntry.penalizacionPts,
+        notaPregunta4Base20: undefined,
       }
     : proj.evidencia_moodle;
 
@@ -544,12 +545,85 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [confirmFinalClose, setConfirmFinalClose] = useState(false);
   const [closingFinal, setClosingFinal] = useState(false);
   const [readingProjectId, setReadingProjectId] = useState<string | null>(null);
+  const [projectBlobPreviews, setProjectBlobPreviews] = useState<Record<string, string>>({});
+  const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [downloadingProjectId, setDownloadingProjectId] = useState<string | null>(null);
   const [copiedRubricId, setCopiedRubricId] = useState<string | null>(null);
   const [showReferencePattern, setShowReferencePattern] = useState(false);
   const [analyzingProjectId, setAnalyzingProjectId] = useState<string | null>(null);
   const [patternReports, setPatternReports] = useState<Record<string, ProjectPatternReport>>({});
   const [patternErrors, setPatternErrors] = useState<Record<string, string>>({});
   const [showPatternPerProject, setShowPatternPerProject] = useState<Record<string, boolean>>({});
+
+  const fetchAuthenticatedProjectBlobUrl = async (
+    url: string,
+    fallbackMime?: string
+  ): Promise<string | null> => {
+    if (!url) return null;
+    if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+    try {
+      const resp = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: user.token ? { Authorization: `Bearer ${user.token}` } : undefined,
+      });
+      if (!resp.ok) return null;
+      const rawBlob = await resp.blob();
+      const typedBlob =
+        fallbackMime && !rawBlob.type ? new Blob([rawBlob], { type: fallbackMime }) : rawBlob;
+      return URL.createObjectURL(typedBlob);
+    } catch {
+      return null;
+    }
+  };
+
+  const handleToggleProjectReader = async (proj: FinalProjectSubmission, fallbackPreviewUrl: string) => {
+    if (readingProjectId === proj.id) {
+      setReadingProjectId(null);
+      return;
+    }
+    setReadingProjectId(proj.id);
+    if (!projectBlobPreviews[proj.id] && fallbackPreviewUrl && !fallbackPreviewUrl.startsWith('data:')) {
+      setLoadingPreviewId(proj.id);
+      const blobUrl = await fetchAuthenticatedProjectBlobUrl(fallbackPreviewUrl, 'application/pdf');
+      setLoadingPreviewId(null);
+      if (blobUrl) {
+        setProjectBlobPreviews((prev) => ({ ...prev, [proj.id]: blobUrl }));
+      }
+    }
+  };
+
+  const handleDownloadProjectFile = async (
+    proj: FinalProjectSubmission,
+    targetUrl: string,
+    openInline = false
+  ) => {
+    clearFeedback();
+    setDownloadingProjectId(proj.id);
+    try {
+      const blobUrl = await fetchAuthenticatedProjectBlobUrl(targetUrl, proj.archivo_tipo);
+      if (!blobUrl) {
+        setErrorMsg('No se pudo abrir o descargar el archivo desde el servidor.');
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      if (openInline) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      } else {
+        link.download = proj.archivo_nombre || 'proyecto_final';
+      }
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      if (blobUrl.startsWith('blob:')) {
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      }
+    } finally {
+      setDownloadingProjectId(null);
+    }
+  };
 
   useEffect(() => {
     setDraftAbierta(uploadConfig.abierta);
@@ -5518,16 +5592,19 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         {previewUrl && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setReadingProjectId((cur) => (cur === proj.id ? null : proj.id))
-                            }
+                            onClick={() => void handleToggleProjectReader(proj, previewUrl)}
                             className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                               isReaderOpen
                                 ? 'bg-[#0F6CBF] text-white'
                                 : 'bg-blue-50 text-[#0F6CBF] border border-blue-200 hover:bg-blue-100'
                             }`}
                           >
-                            {isReaderOpen ? (
+                            {loadingPreviewId === proj.id ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                <span>Cargando visor...</span>
+                              </>
+                            ) : isReaderOpen ? (
                               <>
                                 <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Ocultar lector</span>
@@ -5542,30 +5619,39 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                         )}
 
                         {proj.archivo_download_url && isSafeHttpUrl(proj.archivo_download_url) && (
-                          <a
-                            href={proj.archivo_download_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          <button
+                            type="button"
+                            disabled={downloadingProjectId === proj.id}
+                            onClick={() =>
+                              void handleDownloadProjectFile(
+                                proj,
+                                proj.archivo_download_url || proj.archivo_url,
+                                false
+                              )
+                            }
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                           >
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            {downloadingProjectId === proj.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
                             <span>Descargar</span>
-                          </a>
+                          </button>
                         )}
 
                         {canOpenFile && (
-                          <a
-                            href={proj.archivo_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={
-                              proj.archivo_url.startsWith('data:') ? proj.archivo_nombre : undefined
+                          <button
+                            type="button"
+                            disabled={downloadingProjectId === proj.id}
+                            onClick={() =>
+                              void handleDownloadProjectFile(proj, proj.archivo_url, true)
                             }
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                           >
                             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Abrir archivo</span>
-                          </a>
+                          </button>
                         )}
 
                         {confirmDeleteId !== proj.id ? (
@@ -5865,18 +5951,19 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                           <span className="truncate text-xs font-bold text-slate-900">
                             Lectura cómoda · {proj.archivo_nombre}
                           </span>
-                          <a
-                            href={proj.archivo_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDownloadProjectFile(proj, proj.archivo_url, true)
+                            }
                             className="text-[11px] font-semibold text-[#0F6CBF] hover:underline shrink-0"
                           >
                             Pantalla completa
-                          </a>
+                          </button>
                         </div>
                         <iframe
                           title={`Visor de ${proj.archivo_nombre}`}
-                          src={previewUrl}
+                          src={projectBlobPreviews[proj.id] || previewUrl}
                           className="h-[460px] lg:h-[760px] w-full bg-white"
                         />
                         <p className="border-t border-slate-200 bg-white px-4 py-2 text-[11px] text-slate-500">

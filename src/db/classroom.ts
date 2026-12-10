@@ -795,6 +795,14 @@ export async function getCourseDetailsRecord(cursoId: string) {
           fecha_entrega: t.fechaEntrega,
           puntos: t.puntos,
         })),
+      allTareas: allTasks.map((t) => ({
+        id: t.id,
+        curso_id: t.cursoId,
+        titulo: t.titulo,
+        instrucciones: t.instrucciones,
+        fecha_entrega: t.fechaEntrega,
+        puntos: t.puntos,
+      })),
     };
   } catch (error) {
     console.error('Database query failed in getCourseDetailsRecord:', error);

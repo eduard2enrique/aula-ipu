@@ -1358,7 +1358,12 @@ export default function App() {
             String(t.curso_id) === String(course.id) ||
             (isCyber && String(t.curso_id) === 'ciberseguridad-ipu')
         ),
-        ...(isCyber ? remoteTasks : []),
+        ...remoteTasks.filter(
+          (t) =>
+            String(t.curso_id) === String(course.id) ||
+            (isCyber &&
+              (String(t.curso_id) === 'ciberseguridad-ipu' || String(t.curso_id) === '1'))
+        ),
       ];
       const uniqueTasks: Assignment[] = [];
       const seenTaskTitles = new Set<string>();
@@ -1782,6 +1787,7 @@ export default function App() {
 
     const taskPayload = {
       accion: 'entregarTarea',
+      cursoId: activeCourse.id,
       tareaId,
       estudianteId: user.id,
       estudianteNombre: studentSubmitterName,
@@ -1836,6 +1842,11 @@ export default function App() {
         localRefId: newSub.id,
       });
     } else if (isPermanentReject) {
+      setSubmissions((prev) => prev.filter((s) => s.id !== newSub.id));
+      setAssignmentDrafts((prev) => ({
+        ...prev,
+        [key]: prev[key] ? prev[key] : draft,
+      }));
       const serverErr =
         typeof syncRes.data?.error === 'string'
           ? syncRes.data.error
@@ -3962,7 +3973,17 @@ export default function App() {
                                         {taskPasteAlerts[taskKey]}
                                       </p>
                                     )}
-                                    {notice && <p className="text-xs font-medium text-emerald-700">{notice}</p>}
+                                    {notice && (
+                                      <p
+                                        className={`text-xs font-medium ${
+                                          notice.startsWith('Aviso')
+                                            ? 'text-red-700'
+                                            : 'text-emerald-700'
+                                        }`}
+                                      >
+                                        {notice}
+                                      </p>
+                                    )}
                                     <button
                                       type="submit"
                                       disabled={!draft.trim()}

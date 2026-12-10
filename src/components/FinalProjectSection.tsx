@@ -1410,7 +1410,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                           : 'text-slate-400'
                       }`}
                     >
-                      2. Envío a Drive
+                      2. Envío al servidor
                     </span>
                     <span
                       className={`text-right ${
@@ -1457,7 +1457,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                   {uploading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Subiendo a Google Drive...</span>
+                      <span>Subiendo al servidor...</span>
                     </>
                   ) : uploadsLocked ? (
                     <>
@@ -1649,7 +1649,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
                       </div>
                     ) : (
                       <p className="text-xs text-slate-600">
-                        Tu entrega ya está registrada de forma privada para el profesor. Cuando la revise y aplique la clave (40 teoría + 60 defensa y simulador), aquí verás el desglose completo de puntos.
+                        Tu entrega ya está registrada de forma privada para el profesor. Cuando la revise y aplique la clave (40 informe + 60 exposición y debate), aquí verás el desglose completo de puntos.
                       </p>
                     )}
                   </article>
