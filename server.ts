@@ -1639,17 +1639,13 @@ self.addEventListener('activate', (event) => {
       express.static(distPath, {
         setHeaders(res, filePath) {
           const baseName = path.basename(filePath);
-          if (
-            baseName === 'index.html' ||
-            baseName === 'sw.js' ||
-            baseName === 'registerSW.js' ||
-            baseName === 'manifest.webmanifest' ||
-            baseName === 'version.json'
-          ) {
+          if (baseName === 'sw.js' || baseName === 'registerSW.js' || baseName === 'version.json') {
             res.setHeader(
               'Cache-Control',
               'no-store, no-cache, must-revalidate, proxy-revalidate'
             );
+          } else if (baseName === 'index.html' || baseName === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           }
@@ -1668,7 +1664,7 @@ self.addEventListener('activate', (event) => {
       }
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Aplicación no compilada.');

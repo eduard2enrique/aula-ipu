@@ -168,6 +168,9 @@ export function sanitizeCorruptLocalStorage(): void {
 }
 
 export async function repairCachesAndReload(targetVersion?: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   window.__AULA_MANUAL_RELOAD__ = true;
   sanitizeCorruptLocalStorage();
   try {

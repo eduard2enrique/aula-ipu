@@ -105,6 +105,10 @@
           window.__AULA_MANUAL_RELOAD__ = true;
           clearRecoveryFlags();
           sanitizeBrokenStorage();
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            window.location.reload();
+            return;
+          }
           var tasks = [];
           try {
             if ('serviceWorker' in navigator) {
@@ -153,20 +157,28 @@
         function showRecoveryCard(isSlowOnly) {
           var root = document.getElementById('root');
           if (!root || window.__AULA_MOUNTED__) return;
-          var title = isSlowOnly
-            ? 'La conexión está tardando más de lo normal'
+          var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+          var title = isOfflineNow
+            ? 'Sin conexión a internet'
+            : isSlowOnly
+            ? 'El servidor está tardando en responder'
             : 'No se pudo completar la carga';
-          var desc = isSlowOnly
-            ? 'Si la pantalla sigue cargando, puedes esperar unos segundos o recargar limpiando la caché sin perder tus datos.'
+          var desc = isOfflineNow
+            ? 'No se pudo cargar la página sin conexión todavía. Conéctate un momento para terminar de guardar la aplicación en caché y vuelve a intentarlo.'
+            : isSlowOnly
+            ? 'Si el servidor del aula estaba en reposo, puede tardar hasta 50 segundos en despertar. Puedes reintentar la carga ahora.'
             : 'Es posible que quedara una versión anterior guardada en caché tras actualizar. Pulsa el botón para reparar y recargar de forma segura.';
+          var repairBtnHtml = isOfflineNow
+            ? ''
+            : '<button id="aula-repair-btn" type="button" style="width:100%;min-height:44px;border:0;border-radius:10px;background:#0F6CBF;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">Reparar caché y recargar ahora</button>';
           root.innerHTML =
             '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#F8F9FA;font-family:system-ui,-apple-system,sans-serif;">' +
             '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #DEE2E6;border-radius:16px;padding:24px;box-shadow:0 10px 25px rgba(15,23,42,0.06);">' +
             '<h2 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#1D2125;">' + title + '</h2>' +
             '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#495057;">' + desc + '</p>' +
             '<div style="display:flex;flex-direction:column;gap:8px;">' +
-            '<button id="aula-repair-btn" type="button" style="width:100%;min-height:44px;border:0;border-radius:10px;background:#0F6CBF;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">Reparar caché y recargar ahora</button>' +
-            '<button id="aula-retry-btn" type="button" style="width:100%;min-height:42px;border:1px solid #CED4DA;border-radius:10px;background:#fff;color:#1D2125;font-size:13px;font-weight:600;cursor:pointer;">Reintentar carga normal</button>' +
+            repairBtnHtml +
+            '<button id="aula-retry-btn" type="button" style="width:100%;min-height:42px;border:1px solid #CED4DA;border-radius:10px;background:#fff;color:#1D2125;font-size:13px;font-weight:600;cursor:pointer;">Reintentar carga</button>' +
             '</div></div></div>';
           var btn = document.getElementById('aula-repair-btn');
           if (btn) btn.addEventListener('click', clearAndReload);
@@ -182,6 +194,10 @@
         function handleBootFailure(autoReload) {
           if (window.__AULA_MOUNTED__ || bootFailed) return;
           bootFailed = true;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            showRecoveryCard(false);
+            return;
+          }
           if (autoReload) {
             try {
               var last = Number(sessionStorage.getItem('aula_ipu_boot_recovery') || '0');
@@ -271,7 +287,7 @@
           if (!window.__AULA_MOUNTED__) {
             showRecoveryCard(true);
           }
-        }, 15000);
+        }, 45000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

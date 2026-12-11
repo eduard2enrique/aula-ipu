@@ -176,6 +176,7 @@ export default defineConfig(({ command }) => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [],
+        includeManifestIcons: false,
         manifest: manifestConfig,
         workbox: {
           cleanupOutdatedCaches: true,
@@ -192,7 +193,7 @@ export default defineConfig(({ command }) => {
             '**/apple-touch-icon.png',
             '**/icon.svg',
           ],
-          navigateFallbackDenylist: [/version\.json/, /^\/api\//, /\/assets\//],
+          navigateFallbackDenylist: [/version\.json/, /^\/api\//, /\/assets\//, /\/docs\//],
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,
@@ -201,6 +202,48 @@ export default defineConfig(({ command }) => {
             {
               urlPattern: /\/version\.json(\?.*)?$/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/assets\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'aula-assets-cache',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/docs\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'aula-docs-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/(?:pwa-v2|apple-touch-icon-v2|icon-v2)[^/]*\.(?:png|svg)$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'aula-icons-cache',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
