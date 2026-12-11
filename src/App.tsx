@@ -1649,7 +1649,7 @@ export default function App() {
             }
           }}
         />
-        <OfflineIndicator />
+        <OfflineIndicator showServerWakeToast={false} />
       </>
     );
   }

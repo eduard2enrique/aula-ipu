@@ -454,7 +454,165 @@ interface ApiFetchOptions {
   timeoutMs?: number;
 }
 
-const COLD_START_RETRY_DELAYS_MS = [3500, 6000, 9000];
+const COLD_START_RETRY_DELAYS_MS = [3000, 4500, 6000, 8000, 9000, 10000];
+const WAKE_REVEAL_DELAY_MS = 2000;
+
+export type ServerWakePhase = 'idle' | 'waking' | 'ready' | 'timeout';
+
+export interface ServerWakeState {
+  phase: ServerWakePhase;
+  startedAt: number | null;
+  elapsedSeconds: number;
+  attempt: number;
+}
+
+let wakeState: ServerWakeState = {
+  phase: 'idle',
+  startedAt: null,
+  elapsedSeconds: 0,
+  attempt: 0,
+};
+let activeWakeRequests = 0;
+let wakeRevealTimer: number | null = null;
+let wakeTickTimer: number | null = null;
+let wakeReadyResetTimer: number | null = null;
+let inFlightWarmupPromise: Promise<boolean> | null = null;
+const wakeListeners = new Set<(state: ServerWakeState) => void>();
+
+function emitWakeState(): void {
+  const snapshot: ServerWakeState = { ...wakeState };
+  wakeListeners.forEach((listener) => {
+    try {
+      listener(snapshot);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+function clearWakeTimers(): void {
+  if (typeof window === 'undefined') return;
+  if (wakeRevealTimer !== null) {
+    window.clearTimeout(wakeRevealTimer);
+    wakeRevealTimer = null;
+  }
+  if (wakeTickTimer !== null) {
+    window.clearInterval(wakeTickTimer);
+    wakeTickTimer = null;
+  }
+}
+
+function enterWakingPhase(attempt = 1): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (wakeReadyResetTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(wakeReadyResetTimer);
+    wakeReadyResetTimer = null;
+  }
+  if (wakeRevealTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(wakeRevealTimer);
+    wakeRevealTimer = null;
+  }
+  const now = Date.now();
+  const startedAt = wakeState.phase === 'waking' && wakeState.startedAt ? wakeState.startedAt : now;
+  const elapsedSeconds = Math.max(2, Math.floor((now - startedAt) / 1000));
+  wakeState = {
+    phase: 'waking',
+    startedAt,
+    elapsedSeconds,
+    attempt: Math.max(attempt, wakeState.attempt),
+  };
+  emitWakeState();
+
+  if (typeof window !== 'undefined' && wakeTickTimer === null) {
+    wakeTickTimer = window.setInterval(() => {
+      if (wakeState.phase !== 'waking' || !wakeState.startedAt) return;
+      const nextElapsed = Math.max(2, Math.floor((Date.now() - wakeState.startedAt) / 1000));
+      if (nextElapsed !== wakeState.elapsedSeconds) {
+        wakeState = { ...wakeState, elapsedSeconds: nextElapsed };
+        emitWakeState();
+      }
+    }, 1000);
+  }
+}
+
+function beginWakeTracking(): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  activeWakeRequests += 1;
+  if (
+    typeof window !== 'undefined' &&
+    (wakeState.phase === 'idle' || wakeState.phase === 'timeout' || wakeState.phase === 'ready') &&
+    wakeRevealTimer === null
+  ) {
+    wakeRevealTimer = window.setTimeout(() => {
+      wakeRevealTimer = null;
+      if (activeWakeRequests > 0) {
+        enterWakingPhase(1);
+      }
+    }, WAKE_REVEAL_DELAY_MS);
+  }
+}
+
+function endWakeTracking(outcome: 'success' | 'timeout' | 'abort'): void {
+  activeWakeRequests = Math.max(0, activeWakeRequests - 1);
+
+  if (outcome === 'success') {
+    activeWakeRequests = 0;
+    clearWakeTimers();
+    const wasWakingOrTimeout = wakeState.phase === 'waking' || wakeState.phase === 'timeout';
+    if (wasWakingOrTimeout) {
+      wakeState = {
+        phase: 'ready',
+        startedAt: null,
+        elapsedSeconds: 0,
+        attempt: 0,
+      };
+      emitWakeState();
+      if (typeof window !== 'undefined') {
+        if (wakeReadyResetTimer !== null) window.clearTimeout(wakeReadyResetTimer);
+        wakeReadyResetTimer = window.setTimeout(() => {
+          wakeReadyResetTimer = null;
+          if (wakeState.phase === 'ready') {
+            wakeState = { phase: 'idle', startedAt: null, elapsedSeconds: 0, attempt: 0 };
+            emitWakeState();
+          }
+        }, 3200);
+      }
+    } else if (wakeState.phase !== 'idle') {
+      wakeState = { phase: 'idle', startedAt: null, elapsedSeconds: 0, attempt: 0 };
+      emitWakeState();
+    }
+    return;
+  }
+
+  if (activeWakeRequests > 0) return;
+  clearWakeTimers();
+  if (outcome === 'timeout') {
+    wakeState = {
+      phase: 'timeout',
+      startedAt: wakeState.startedAt,
+      elapsedSeconds: wakeState.elapsedSeconds,
+      attempt: wakeState.attempt,
+    };
+    emitWakeState();
+  } else if (wakeState.phase !== 'idle') {
+    wakeState = { phase: 'idle', startedAt: null, elapsedSeconds: 0, attempt: 0 };
+    emitWakeState();
+  }
+}
+
+export function getServerWakeStatus(): ServerWakeState {
+  return { ...wakeState };
+}
+
+export function subscribeServerWakeStatus(
+  listener: (state: ServerWakeState) => void
+): () => void {
+  wakeListeners.add(listener);
+  listener({ ...wakeState });
+  return () => {
+    wakeListeners.delete(listener);
+  };
+}
 
 function isTransientWakeupResponse(status: number, contentType: string, text: string): boolean {
   if (status === 405) return false;
@@ -470,25 +628,82 @@ function isTransientWakeupResponse(status: number, contentType: string, text: st
   return false;
 }
 
-export async function warmUpClassroomServer(): Promise<void> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), 55000) : 0;
-  try {
-    await fetch('/api/health', {
-      method: 'GET',
-      cache: 'no-store',
-      signal: controller?.signal,
-    });
-  } catch {
-    // Silent best-effort warm-up for Render cold starts
-  } finally {
-    if (timer) window.clearTimeout(timer);
-  }
+export async function warmUpClassroomServer(force = false): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (!force && inFlightWarmupPromise) return inFlightWarmupPromise;
+
+  const runner = (async (): Promise<boolean> => {
+    const deadline = Date.now() + 75000;
+    beginWakeTracking();
+    let outcome: 'success' | 'timeout' | 'abort' = 'abort';
+    try {
+      for (let attempt = 0; attempt <= COLD_START_RETRY_DELAYS_MS.length; attempt++) {
+        const remainingMs = Math.max(4000, deadline - Date.now());
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer =
+          controller && typeof window !== 'undefined'
+            ? window.setTimeout(() => controller.abort(), Math.min(remainingMs, 15000))
+            : 0;
+        try {
+          const res = await fetch('/api/health', {
+            method: 'GET',
+            cache: 'no-store',
+            signal: controller?.signal,
+          });
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          const text = await res.text();
+          if (res.ok && contentType.includes('application/json')) {
+            outcome = 'success';
+            return true;
+          }
+          if (
+            attempt < COLD_START_RETRY_DELAYS_MS.length &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+            isTransientWakeupResponse(res.status, contentType, text) &&
+            Date.now() + COLD_START_RETRY_DELAYS_MS[attempt] < deadline - 2000
+          ) {
+            enterWakingPhase(attempt + 1);
+            await new Promise((resolve) => setTimeout(resolve, COLD_START_RETRY_DELAYS_MS[attempt]));
+            continue;
+          }
+          outcome = isTransientWakeupResponse(res.status, contentType, text) ? 'timeout' : 'abort';
+          return false;
+        } catch (err) {
+          const isAbort = err instanceof Error && err.name === 'AbortError';
+          if (
+            (isAbort || wakeState.phase === 'waking') &&
+            attempt < COLD_START_RETRY_DELAYS_MS.length &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+            Date.now() + 3000 < deadline
+          ) {
+            enterWakingPhase(attempt + 1);
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            continue;
+          }
+          outcome = wakeState.phase === 'waking' ? 'timeout' : 'abort';
+          return false;
+        } finally {
+          if (timer && typeof window !== 'undefined') window.clearTimeout(timer);
+        }
+      }
+      outcome = 'timeout';
+      return false;
+    } finally {
+      endWakeTracking(outcome);
+    }
+  })();
+
+  inFlightWarmupPromise = runner;
+  void runner.finally(() => {
+    if (inFlightWarmupPromise === runner) {
+      inFlightWarmupPromise = null;
+    }
+  });
+  return runner;
 }
 
 async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<T> {
-  const totalBudgetMs = options.timeoutMs ?? 65000;
+  const totalBudgetMs = options.timeoutMs ?? 75000;
   const deadline = Date.now() + totalBudgetMs;
 
   const authToken = options.tokenOverride || inMemorySessionToken;
@@ -502,78 +717,106 @@ async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): Promise<
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  for (let attempt = 0; attempt <= COLD_START_RETRY_DELAYS_MS.length; attempt++) {
-    const remainingMs = Math.max(4000, deadline - Date.now());
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), remainingMs);
+  beginWakeTracking();
+  let wakeOutcome: 'success' | 'timeout' | 'abort' = 'abort';
 
-    try {
-      const res = await fetch(url, {
-        method: options.method || 'GET',
-        credentials: 'same-origin',
-        headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        signal: controller.signal,
-      });
+  try {
+    for (let attempt = 0; attempt <= COLD_START_RETRY_DELAYS_MS.length; attempt++) {
+      const remainingMs = Math.max(4000, deadline - Date.now());
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), remainingMs);
 
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      const text = await res.text();
-
-      if (
-        attempt < COLD_START_RETRY_DELAYS_MS.length &&
-        (typeof navigator === 'undefined' || navigator.onLine !== false) &&
-        isTransientWakeupResponse(res.status, contentType, text) &&
-        Date.now() + COLD_START_RETRY_DELAYS_MS[attempt] < deadline - 2000
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, COLD_START_RETRY_DELAYS_MS[attempt]));
-        continue;
-      }
-
-      let parsed: T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
       try {
-        parsed = JSON.parse(text) as T & {
-          ok?: boolean;
-          error?: string;
-          servidorCerrado?: boolean;
-        };
-      } catch {
-        if (res.status === 405) {
-          throw new Error(
-            'Esta dirección solo sirve archivos estáticos (como GitHub Pages) y no tiene conectado el servidor del aula (HTTP 405). Abre la aplicación desde su enlace activo de Cloud Run / AI Studio.'
+        const res = await fetch(url, {
+          method: options.method || 'GET',
+          credentials: 'same-origin',
+          headers,
+          body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+          signal: controller.signal,
+        });
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        const text = await res.text();
+
+        if (
+          attempt < COLD_START_RETRY_DELAYS_MS.length &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+          isTransientWakeupResponse(res.status, contentType, text) &&
+          Date.now() + COLD_START_RETRY_DELAYS_MS[attempt] < deadline - 2000
+        ) {
+          enterWakingPhase(attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, COLD_START_RETRY_DELAYS_MS[attempt]));
+          continue;
+        }
+
+        let parsed: T & { ok?: boolean; error?: string; servidorCerrado?: boolean };
+        try {
+          parsed = JSON.parse(text) as T & {
+            ok?: boolean;
+            error?: string;
+            servidorCerrado?: boolean;
+          };
+        } catch {
+          if (res.status === 405) {
+            throw new Error(
+              'Esta dirección solo sirve archivos estáticos (como GitHub Pages) y no tiene conectado el servidor del aula (HTTP 405). Abre la aplicación desde su enlace activo de Cloud Run / AI Studio.'
+            );
+          }
+          if (isTransientWakeupResponse(res.status, contentType, text)) {
+            wakeOutcome = 'timeout';
+            throw new Error(
+              'El servidor del aula sigue despertando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
+            );
+          }
+          throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
+        }
+
+        wakeOutcome = 'success';
+
+        if (parsed.servidorCerrado) {
+          setLocalServerClosedFlag(true);
+          throw new ServerClosedError(
+            parsed.error ||
+              'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
           );
         }
-        if (isTransientWakeupResponse(res.status, contentType, text)) {
-          throw new Error(
-            'El servidor del aula está iniciando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
-          );
-        }
-        throw new Error(`El servidor respondió con estado HTTP ${res.status}.`);
-      }
 
-      if (parsed.servidorCerrado) {
-        setLocalServerClosedFlag(true);
-        throw new ServerClosedError(
-          parsed.error ||
-            'El profesor desconectó esta Aula Virtual del servidor. Todas las sesiones estudiantiles fueron invalidadas.'
-        );
-      }
-
-      if (!res.ok) {
-        if (parsed && typeof parsed === 'object') {
-          return Object.assign({}, parsed, { httpStatus: res.status });
+        if (!res.ok) {
+          if (parsed && typeof parsed === 'object') {
+            return Object.assign({}, parsed, { httpStatus: res.status });
+          }
+          return parsed;
         }
+
         return parsed;
+      } catch (err) {
+        const isTransientNetworkWhileWaking =
+          wakeState.phase === 'waking' &&
+          attempt < 2 &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+          Date.now() + 3000 < deadline &&
+          err instanceof Error &&
+          err.name !== 'AbortError' &&
+          !err.message.includes('HTTP 405') &&
+          !(err instanceof ServerClosedError);
+        if (isTransientNetworkWhileWaking) {
+          enterWakingPhase(attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          continue;
+        }
+        throw err;
+      } finally {
+        window.clearTimeout(timer);
       }
-
-      return parsed;
-    } finally {
-      window.clearTimeout(timer);
     }
-  }
 
-  throw new Error(
-    'El servidor del aula está iniciando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
-  );
+    wakeOutcome = 'timeout';
+    throw new Error(
+      'El servidor del aula sigue despertando después de estar en reposo. Espera unos segundos e intenta de nuevo.'
+    );
+  } finally {
+    endWakeTracking(wakeOutcome);
+  }
 }
 
 export class ServerClosedError extends Error {

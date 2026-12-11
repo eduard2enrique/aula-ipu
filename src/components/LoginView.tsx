@@ -36,15 +36,19 @@ import {
   fetchServerStatus,
   getLocalServerClosedFlag,
   getPrimaryLocalTeamLock,
+  getServerWakeStatus,
   loginWithSheets,
   registerTeamSessionInSheets,
   resetLocalTeamLock,
   resumeRegisteredTeamSessionInSheets,
   setLocalGroupPassword,
   setLocalProfessorPassword,
+  subscribeServerWakeStatus,
   verifyLocalGroupPassword,
   verifyLocalProfessorPassword,
   verifyOrLockLocalTeamRoster,
+  warmUpClassroomServer,
+  type ServerWakeState,
 } from '../services/appsScriptApi';
 import { useAuth } from '../context/AuthContext';
 import type { GradeLevelId, UserSession } from '../types/moodle';
@@ -192,6 +196,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     getLocalServerClosedFlag()
   );
   const [checkingServerStatus, setCheckingServerStatus] = useState(false);
+  const [serverWakeState, setServerWakeState] = useState<ServerWakeState>(() => getServerWakeStatus());
   const [activeSlide, setActiveSlide] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
@@ -209,6 +214,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       setCheckingServerStatus(false);
     }
   };
+
+  const handleRetryWakeServer = async () => {
+    setError(null);
+    await warmUpClassroomServer(true);
+    await refreshServerAvailability();
+  };
+
+  useEffect(() => {
+    return subscribeServerWakeStatus(setServerWakeState);
+  }, []);
 
   useEffect(() => {
     try {
@@ -697,6 +712,88 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const isGradeActive = mode === 'profesor' || (selectedGradeInfo.active && !serverClosedForStudents);
   const liveRosterPreview = parseAndValidateTeamRoster(jefeEquipo, integrantes);
 
+  const renderServerWakeNotice = (compact = false) => {
+    if (serverWakeState.phase === 'idle') return null;
+
+    if (serverWakeState.phase === 'ready') {
+      return (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/95 text-emerald-950 ${
+            compact ? 'p-3 text-xs' : 'p-4 text-xs sm:text-sm'
+          }`}
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+          <p className="font-semibold">
+            Servidor conectado · El aula ya está lista para iniciar sesión.
+          </p>
+        </div>
+      );
+    }
+
+    if (serverWakeState.phase === 'timeout') {
+      return (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/95 text-amber-950 ${
+            compact ? 'p-3 text-xs' : 'p-4 sm:p-5 text-xs'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-bold">El servidor aún está despertando</p>
+              <p className="mt-0.5 leading-relaxed opacity-90">
+                Tras varios minutos sin uso puede tardar hasta 1 minuto en arrancar (especialmente
+                con datos móviles o VPN). Toca reintentar para completar la conexión.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={checkingServerStatus}
+            onClick={() => void handleRetryWakeServer()}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${checkingServerStatus ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Reintentar conexión</span>
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#B8D7F4] bg-[#F5F9FE] text-[#0B4A85] ${
+          compact ? 'p-3 text-xs' : 'p-4 sm:p-5 text-xs'
+        }`}
+      >
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <Loader2
+            className="h-4 w-4 shrink-0 animate-spin text-[#0F6CBF] mt-0.5"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-bold tabular-nums">
+              Despertando servidor del aula ({serverWakeState.elapsedSeconds}s)...
+            </p>
+            <p className="mt-0.5 leading-relaxed text-[#2C4E73]">
+              El servidor estaba en reposo tras unos minutos sin actividad. Este arranque suele
+              tardar entre 30 y 60 segundos; se conectará automáticamente sin recargar.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderAccessFormBody = () => (
     <>
       <form onSubmit={handleSubmit} className="space-y-5">
@@ -1150,6 +1247,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           </label>
         )}
 
+        {renderServerWakeNotice(true)}
+
         {error && (
           <div
             role="alert"
@@ -1169,7 +1268,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Verificando acceso...</span>
+                <span className="tabular-nums">
+                  {serverWakeState.phase === 'waking'
+                    ? `Despertando servidor (${serverWakeState.elapsedSeconds}s)...`
+                    : 'Verificando acceso...'}
+                </span>
               </>
             ) : cooldownSeconds > 0 ? (
               <span className="tabular-nums">Espera {cooldownSeconds}s...</span>
@@ -1486,7 +1589,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
         {IS_ADMIN_ONLY ? (
           /* Admin Console Direct Workspace (unchanged direct access for teacher) */
-          <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9">
+          <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9 space-y-5">
+            {renderServerWakeNotice(false)}
             <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
               <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
                 <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
@@ -1578,6 +1682,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         ) : (
           /* Clean, Modern School-Wide Public Landing for Aula IPU */
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10 space-y-10">
+            {renderServerWakeNotice(false)}
             {/* Server Closed Banner when the teacher closed student access */}
             {serverClosedForStudents && (
               <div

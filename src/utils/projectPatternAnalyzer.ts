@@ -315,124 +315,151 @@ function extractTextFromPdfOperatorStream(
   streamStr: string,
   fontMaps?: Map<string, Map<number, string>>
 ): string {
-  const chunks: string[] = [];
-  const btEtMatches = streamStr.match(/BT[\s\S]*?ET/g) || [streamStr];
-  for (const block of btEtMatches) {
-    let i = 0;
-    let blockText = '';
-    let curFont = '';
-    let curFontSize = 11;
-    let prevX = 0;
-    let prevY = 0;
-    let hasPos = false;
+  const hasBtTokens = /\bBT\b/.test(streamStr);
+  let i = 0;
+  let outText = '';
+  let inText = !hasBtTokens;
+  let curFont = '';
+  let curFontSize = 11;
+  let prevX = 0;
+  let prevY = 0;
+  let hasPos = false;
+  let hadHexChars = false;
 
-    while (i < block.length) {
-      if (block[i] === '(') {
-        let depth = 1;
-        let j = i + 1;
-        while (j < block.length && depth > 0) {
-          if (block[j] === '\\') {
-            j += 2;
-            continue;
-          }
-          if (block[j] === '(') depth++;
-          else if (block[j] === ')') depth--;
-          j++;
-        }
-        const inner = block.slice(i + 1, j - 1);
-        const decoded = decodePdfStringLiteral(inner);
-        if (decoded) {
-          const after = block.slice(j, j + 16);
-          if (/^\s*Tj\b/.test(after) && !decoded.endsWith(' ')) {
-            blockText += decoded + ' ';
-          } else {
-            blockText += decoded;
-          }
-        }
-        i = j;
+  while (i < streamStr.length) {
+    if (!inText) {
+      const btIdx = streamStr.indexOf('BT', i);
+      if (btIdx < 0) break;
+      const beforeCh = btIdx > 0 ? streamStr[btIdx - 1] : ' ';
+      const afterCh = btIdx + 2 < streamStr.length ? streamStr[btIdx + 2] : ' ';
+      if (/[A-Za-z0-9_]/.test(beforeCh) || /[A-Za-z0-9_\/]/.test(afterCh)) {
+        i = btIdx + 2;
         continue;
       }
+      inText = true;
+      i = btIdx + 2;
+      continue;
+    }
 
-      if (block[i] === '<' && block[i + 1] !== '<') {
-        const endHex = block.indexOf('>', i + 1);
-        if (endHex > i + 1) {
-          const hexInner = block.slice(i + 1, endHex);
-          if (/^[0-9a-fA-F\s]+$/.test(hexInner)) {
-            const decoded = decodePdfHexWithFontMap(
-              hexInner,
-              curFont ? fontMaps?.get(curFont) : undefined
-            );
-            if (decoded) blockText += decoded;
-          }
-          i = endHex + 1;
+    if (streamStr[i] === '(') {
+      let depth = 1;
+      let j = i + 1;
+      while (j < streamStr.length && depth > 0) {
+        if (streamStr[j] === '\\') {
+          j += 2;
           continue;
         }
+        if (streamStr[j] === '(') depth++;
+        else if (streamStr[j] === ')') depth--;
+        j++;
       }
-
-      const rest = block.slice(i);
-      const tfMatch = rest.match(/^\/([A-Za-z0-9_.-]+)\s+([\d.]+)\s+Tf\b/);
-      if (tfMatch) {
-        curFont = tfMatch[1];
-        const parsedSz = Number(tfMatch[2]);
-        if (parsedSz > 0) curFontSize = parsedSz;
-        i += tfMatch[0].length;
-        continue;
+      const decoded = decodePdfStringLiteral(streamStr.slice(i + 1, j - 1));
+      if (decoded) {
+        const after = streamStr.slice(j, j + 16);
+        if (/^\s*Tj\b/.test(after) && !decoded.endsWith(' ')) {
+          outText += decoded + ' ';
+        } else {
+          outText += decoded;
+        }
       }
+      i = j;
+      continue;
+    }
 
-      const tdMatch = rest.match(/^(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(?:Td|TD)\b/);
-      if (tdMatch) {
-        const dx = Number(tdMatch[1]);
-        const dy = Number(tdMatch[2]);
-        const thresh = curFontSize >= 50 ? curFontSize * 0.72 : curFontSize * 0.45;
-        if (hasPos) {
-          if (Math.abs(dy - prevY) > curFontSize * 0.45) {
-            if (blockText && !blockText.endsWith('\n')) blockText += '\n';
-          } else if (dx - prevX > thresh) {
-            if (blockText && !blockText.endsWith(' ') && !blockText.endsWith('\n')) {
-              blockText += ' ';
-            }
+    if (streamStr[i] === '<' && streamStr[i + 1] !== '<') {
+      const endHex = streamStr.indexOf('>', i + 1);
+      if (endHex > i + 1) {
+        const hexInner = streamStr.slice(i + 1, endHex);
+        if (/^[0-9a-fA-F\s]+$/.test(hexInner)) {
+          const decoded = decodePdfHexWithFontMap(
+            hexInner,
+            curFont ? fontMaps?.get(curFont) : undefined
+          );
+          if (decoded) {
+            outText += decoded;
+            hadHexChars = true;
           }
         }
-        prevX = dx;
-        prevY = dy;
-        hasPos = true;
-        i += tdMatch[0].length;
+        i = endHex + 1;
         continue;
       }
+    }
 
-      const tmMatch = rest.match(
-        /^(?:-?\d*\.?\d+\s+){4}(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Tm\b/
-      );
-      if (tmMatch) {
-        const tx = Number(tmMatch[1]);
-        const ty = Number(tmMatch[2]);
+    const rest = streamStr.slice(i, i + 120);
+
+    if (hasBtTokens && /^ET(?![A-Za-z0-9_])/.test(rest)) {
+      if (!hadHexChars && outText && !outText.endsWith(' ') && !outText.endsWith('\n')) {
+        outText += ' ';
+      }
+      inText = false;
+      i += 2;
+      continue;
+    }
+
+    const tfMatch = rest.match(/^\/([A-Za-z0-9_.-]+)\s+([\d.]+)\s+Tf\b/);
+    if (tfMatch) {
+      curFont = tfMatch[1];
+      const parsedSz = Number(tfMatch[2]);
+      if (parsedSz > 0) curFontSize = parsedSz;
+      i += tfMatch[0].length;
+      continue;
+    }
+
+    const tdMatch = rest.match(/^(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(?:Td|TD)\b/);
+    if (tdMatch) {
+      const dx = Number(tdMatch[1]);
+      const dy = Number(tdMatch[2]);
+      const thresh = curFontSize >= 50 ? curFontSize * 0.72 : curFontSize * 0.52;
+      if (hasPos) {
+        if (Math.abs(dy - prevY) > Math.max(8, curFontSize * 0.45)) {
+          if (outText && !outText.endsWith('\n')) outText += '\n';
+        } else if (dx - prevX > thresh || dx < prevX - curFontSize * 0.5) {
+          if (outText && !outText.endsWith(' ') && !outText.endsWith('\n')) {
+            outText += ' ';
+          }
+        }
+      }
+      prevX = dx;
+      prevY = dy;
+      hasPos = true;
+      i += tdMatch[0].length;
+      continue;
+    }
+
+    const tmMatch = rest.match(
+      /^(?:-?\d*\.?\d+\s+){4}(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Tm\b/
+    );
+    if (tmMatch) {
+      const tx = Number(tmMatch[1]);
+      const ty = Number(tmMatch[2]);
+      if (tx !== 0 || ty !== 0) {
         if (hasPos) {
           if (Math.abs(ty - prevY) > 4) {
-            if (blockText && !blockText.endsWith('\n')) blockText += '\n';
-          } else if (Math.abs(tx - prevX) > 4) {
-            if (blockText && !blockText.endsWith(' ') && !blockText.endsWith('\n')) {
-              blockText += ' ';
+            if (outText && !outText.endsWith('\n')) outText += '\n';
+          } else if (tx < prevX - 10 || tx - prevX > curFontSize * 0.6) {
+            if (outText && !outText.endsWith(' ') && !outText.endsWith('\n')) {
+              outText += ' ';
             }
           }
         }
         prevX = tx;
         prevY = ty;
         hasPos = true;
-        i += tmMatch[0].length;
-        continue;
       }
-
-      if (/^T\*\b/.test(rest)) {
-        if (blockText && !blockText.endsWith('\n')) blockText += '\n';
-        i += 2;
-        continue;
-      }
-
-      i++;
+      i += tmMatch[0].length;
+      continue;
     }
-    if (blockText.trim()) chunks.push(blockText.trim());
+
+    if (/^T\*(?![A-Za-z0-9_])/.test(rest)) {
+      if (outText && !outText.endsWith('\n')) outText += '\n';
+      i += 2;
+      continue;
+    }
+
+    i++;
   }
-  return chunks.join(' ').replace(/\s*\n\s*/g, '\n');
+
+  return outText.replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 }
 
 function hasPdfStreamAesthetics(streamStr: string): boolean {
