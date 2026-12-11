@@ -1203,7 +1203,11 @@ export async function tryExtendedAction(
     }
 
     if (accion === 'getServidorEstado') {
-      const data = await apiFetch<Record<string, unknown>>('/api/server/status', {
+      const qs = new URLSearchParams();
+      if (params.grupo) qs.set('grupo', String(params.grupo));
+      if (params.equipo) qs.set('equipo', String(params.equipo));
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      const data = await apiFetch<Record<string, unknown>>(`/api/server/status${suffix}`, {
         method: 'GET',
       });
       return { synced: Boolean(data.ok), data };
@@ -1850,7 +1854,39 @@ export async function clearAllFinalProjectsInSheets(params: {
   });
 }
 
-export async function fetchServerStatus(): Promise<{
+export interface ServerTeamResetState {
+  exists: boolean;
+  registered: boolean;
+  reinicios: number;
+  penalizacionPts: number;
+  ultimoMotivoReinicio: string;
+}
+
+const TEAM_RESET_NOTICE_KEY = `${STORAGE_NS}team_reset_notice_v1`;
+
+export function storeTeamResetNotice(message: string): void {
+  try {
+    sessionStorage.setItem(TEAM_RESET_NOTICE_KEY, message);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function consumeTeamResetNotice(): string | null {
+  try {
+    const raw = sessionStorage.getItem(TEAM_RESET_NOTICE_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(TEAM_RESET_NOTICE_KEY);
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchServerStatus(team?: {
+  grupo?: string;
+  equipo?: string;
+}): Promise<{
   ok: boolean;
   serverVersion?: string;
   servidorActivo?: boolean;
@@ -1858,9 +1894,14 @@ export async function fetchServerStatus(): Promise<{
   fechaLimite?: string;
   botonProfesorVisible?: boolean;
   uploadConfig?: UploadControlConfig;
+  teamState?: ServerTeamResetState;
   unsupportedAction?: boolean;
 }> {
-  const res = await tryExtendedAction({ accion: 'getServidorEstado' });
+  const res = await tryExtendedAction({
+    accion: 'getServidorEstado',
+    grupo: team?.grupo,
+    equipo: team?.equipo,
+  });
   if (!res.synced || !res.data) {
     return { ok: false };
   }
@@ -1878,6 +1919,17 @@ export async function fetchServerStatus(): Promise<{
         gruposCerrados: Array.isArray(rawCfg.gruposCerrados)
           ? rawCfg.gruposCerrados.map((g) => String(g))
           : [],
+      }
+    : undefined;
+
+  const rawTeamState = res.data.teamState as Partial<ServerTeamResetState> | undefined;
+  const teamState: ServerTeamResetState | undefined = rawTeamState
+    ? {
+        exists: Boolean(rawTeamState.exists),
+        registered: Boolean(rawTeamState.registered),
+        reinicios: Number(rawTeamState.reinicios || 0),
+        penalizacionPts: Number(rawTeamState.penalizacionPts || 0),
+        ultimoMotivoReinicio: String(rawTeamState.ultimoMotivoReinicio || ''),
       }
     : undefined;
 
@@ -1906,6 +1958,7 @@ export async function fetchServerStatus(): Promise<{
     fechaLimite,
     botonProfesorVisible: btnVisible,
     uploadConfig,
+    teamState,
   };
 }
 
@@ -2028,6 +2081,7 @@ export interface TeamRegistrationResult {
   fechaLimite?: string;
   entregasCount?: number;
   penalizacionPts?: number;
+  reinicios?: number;
   jefeRegistrado?: string;
   unsupportedAction?: boolean;
   error?: string;

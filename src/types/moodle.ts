@@ -16,6 +16,7 @@ export interface UserSession {
   continuingProgress?: boolean;
   fechaLimite?: string;
   penalizacionPts?: number;
+  teamReinicios?: number;
   needsPasswordChange?: boolean;
 }
 

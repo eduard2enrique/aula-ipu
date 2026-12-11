@@ -70,10 +70,12 @@ import {
   resetTeamProgressInSheets,
   restoreSessionFromServer,
   setLocalTeamPenalty,
+  storeTeamResetNotice,
   tryExtendedAction,
   warmUpClassroomServer,
   wasManualLogout,
   type RemoteForumRow,
+  type ServerTeamResetState,
 } from './services/appsScriptApi';
 import { useAuth } from './context/AuthContext';
 import type {
@@ -648,6 +650,122 @@ export default function App() {
     }
   }, []);
 
+  const hasTeacherResetTeam = useCallback(
+    (
+      teamState: ServerTeamResetState | undefined,
+      sessionReinicios: number | undefined,
+      queue: PendingSyncItem[],
+      grupo: string | undefined,
+      equipo: string | undefined
+    ): boolean => {
+      if (!teamState || !grupo || !equipo) return false;
+      if (typeof sessionReinicios === 'number' && teamState.reinicios > sessionReinicios) {
+        return true;
+      }
+      if (!teamState.registered) {
+        const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+        const gNorm = compact(grupo);
+        const eNorm = compact(equipo);
+        const hasUnsyncedTeamReg = queue.some(
+          (item) =>
+            item.kind === 'teamSession' &&
+            compact(String((item.payload as { grupo?: string }).grupo || '')) === gNorm &&
+            compact(String((item.payload as { equipo?: string }).equipo || '')) === eNorm
+        );
+        if (teamState.reinicios > 0 || !hasUnsyncedTeamReg) {
+          return true;
+        }
+      }
+      return false;
+    },
+    []
+  );
+
+  const resetLocalTeamAfterTeacherReset = useCallback(
+    (grupo: string, equipo: string, teamState: ServerTeamResetState) => {
+      const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+      const gNorm = compact(grupo);
+      const eNorm = compact(equipo);
+      const teamLabelNorm = compact(`${grupo}·${equipo}`);
+
+      resetLocalTeamLock(grupo, equipo);
+      setLocalTeamPenalty(grupo, equipo, teamState.penalizacionPts || 0);
+
+      setQuizAttempts((prev) => {
+        const next: Record<string, QuizAttempt> = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          const prefix = k.includes('::') ? compact(k.split('::')[0] || '') : '';
+          if (prefix && prefix === teamLabelNorm) {
+            return;
+          }
+          next[k] = v;
+        });
+        return next;
+      });
+
+      setCompletedLessons([]);
+      setLabCompleted(false);
+      setAssignmentDrafts({});
+      setAssignmentNotices({});
+
+      setSubmissions((prev) =>
+        prev.filter((s) => compact(s.estudiante_nombre) !== teamLabelNorm)
+      );
+
+      setForumPosts((prev) =>
+        prev.filter((p) => compact(p.autor) !== teamLabelNorm)
+      );
+
+      const nextQueue = pendingSyncRef.current.filter((item) => {
+        if (item.kind === 'teamSession') {
+          const p = item.payload as { grupo?: string; equipo?: string };
+          return !(
+            compact(String(p.grupo || '')) === gNorm &&
+            compact(String(p.equipo || '')) === eNorm
+          );
+        }
+        if (item.kind === 'extendedAction') {
+          const p = item.payload as Record<string, unknown>;
+          const accion = String(p.accion || '');
+          if (accion === 'entregarTarea' || accion === 'enviarProyectoFinal') {
+            const pEquipo = compact(String(p.equipo || ''));
+            const pEst = compact(String(p.estudianteNombre || ''));
+            if (pEst === teamLabelNorm || pEquipo === eNorm || item.id.includes(`:${grupo} · ${equipo}:`)) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+      pendingSyncRef.current = nextQueue;
+      setPendingSyncQueue(nextQueue);
+      try {
+        localStorage.setItem(STORAGE_KEYS.pendingSyncQueue, JSON.stringify(nextQueue));
+        localStorage.removeItem(STORAGE_KEYS.session);
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (teamState.ultimoMotivoReinicio === 'injustificado' || teamState.penalizacionPts > 0) {
+        storeTeamResetNotice(
+          `El docente reinició el registro de ${grupo} · ${equipo} (penalización vigente: -${teamState.penalizacionPts} pts). Debes volver a registrar el equipo.`
+        );
+      } else if (teamState.ultimoMotivoReinicio === 'probando') {
+        storeTeamResetNotice(
+          `El docente reinició la prueba de ${grupo} · ${equipo} sin penalización. Vuelve a registrar el equipo para continuar.`
+        );
+      } else {
+        storeTeamResetNotice(
+          `El docente reinició el registro de ${grupo} · ${equipo} (Justificado · 0 pts de penalización). Vuelve a registrar el equipo para iniciar de nuevo.`
+        );
+      }
+
+      setUser(null);
+      void logoutFromClassroom();
+    },
+    []
+  );
+
   const applyRemoteForumRows = useCallback((rows: RemoteForumRow[]) => {
     const deletedSet = new Set(deletedForumRef.current);
     const remoteForoPosts: ForumPost[] = rows
@@ -726,7 +844,11 @@ export default function App() {
           destroyInvalidatedStudentSession();
           return;
         }
-        const srv = await fetchServerStatus();
+        const activeTeam = (user.equipo || studentTeam || '').trim();
+        const activeGroup = (user.grupo || user.usuario || '').trim();
+        const srv = await fetchServerStatus(
+          activeGroup && activeTeam ? { grupo: activeGroup, equipo: activeTeam } : undefined
+        );
         if (
           srv.ok &&
           (srv.servidorActivo === false ||
@@ -734,6 +856,36 @@ export default function App() {
         ) {
           destroyInvalidatedStudentSession();
           return;
+        }
+        if (
+          srv.ok &&
+          srv.teamState &&
+          hasTeacherResetTeam(
+            srv.teamState,
+            user.teamReinicios,
+            pendingSyncRef.current,
+            activeGroup,
+            activeTeam
+          )
+        ) {
+          resetLocalTeamAfterTeacherReset(activeGroup, activeTeam, srv.teamState);
+          return;
+        }
+        if (srv.ok && srv.teamState && activeGroup && activeTeam) {
+          const srvReinicios = srv.teamState.reinicios;
+          const srvPen = srv.teamState.penalizacionPts;
+          setLocalTeamPenalty(activeGroup, activeTeam, srvPen);
+          setUser((prev) => {
+            if (!prev) return prev;
+            if (prev.teamReinicios === srvReinicios && (prev.penalizacionPts || 0) === srvPen) {
+              return prev;
+            }
+            return {
+              ...prev,
+              teamReinicios: srvReinicios,
+              penalizacionPts: srvPen,
+            };
+          });
         }
       }
 
@@ -801,8 +953,20 @@ export default function App() {
           );
 
           const remoteQuizRows = mappedSubs.filter((r) => String(r.tarea_id).startsWith('quiz-'));
+          const remoteLessonIds = new Set(
+            remoteQuizRows.map((r) => String(r.tarea_id).replace(/^quiz-/, ''))
+          );
           setQuizAttempts((prev) => {
             const next = { ...prev };
+            const prefixWithSep = `${teamQuizPrefix}::`;
+            Object.keys(next).forEach((storageKey) => {
+              if (storageKey.startsWith(prefixWithSep)) {
+                const lessonId = storageKey.slice(prefixWithSep.length);
+                if (!remoteLessonIds.has(lessonId) && !pendingQuizLessons.has(lessonId)) {
+                  delete next[storageKey];
+                }
+              }
+            });
             remoteQuizRows.forEach((row) => {
               const lessonId = String(row.tarea_id).replace(/^quiz-/, '');
               const storageKey = `${teamQuizPrefix}::${lessonId}`;
@@ -907,7 +1071,18 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  }, [user, returnableProfSession, studentSubmitterName, teamQuizPrefix, flushPendingSyncQueue, destroyInvalidatedStudentSession]);
+  }, [
+    user,
+    returnableProfSession,
+    studentTeam,
+    studentSubmitterName,
+    teamQuizPrefix,
+    flushPendingSyncQueue,
+    destroyInvalidatedStudentSession,
+    hasTeacherResetTeam,
+    resetLocalTeamAfterTeacherReset,
+    applyRemoteForumRows,
+  ]);
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -924,14 +1099,25 @@ export default function App() {
         return;
       }
 
-      void restoreSessionFromServer().then((res) => {
+      void Promise.all([
+        restoreSessionFromServer(),
+        fetchServerStatus({ grupo: savedLock.grupo, equipo: savedLock.equipo }),
+      ]).then(([res, srv]) => {
         if (cancelled) return;
+        if (srv.ok && srv.teamState && !srv.teamState.registered) {
+          resetLocalTeamAfterTeacherReset(savedLock.grupo, savedLock.equipo, srv.teamState);
+          return;
+        }
         if (res.ok && res.usuario && res.usuario.rol === 'estudiante') {
           const compact = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
           if (compact(res.usuario.usuario) === compact(savedLock.grupo)) {
             markManualLogout(false);
             setStudentTeam(savedLock.equipo);
             setStudentMemberName(savedLock.jefeEquipo);
+            const serverPen = srv.ok && srv.teamState ? srv.teamState.penalizacionPts : undefined;
+            if (typeof serverPen === 'number') {
+              setLocalTeamPenalty(savedLock.grupo, savedLock.equipo, serverPen);
+            }
             setUser({
               id: res.usuario.id,
               nombre: `${savedLock.jefeEquipo} (${savedLock.grupo} · ${savedLock.equipo})`,
@@ -944,7 +1130,11 @@ export default function App() {
               continuingProgress: true,
               fechaLimite: res.fechaLimite || savedLock.fechaLimite,
               serverEpoch: res.serverEpoch,
-              penalizacionPts: getLocalTeamPenalty(savedLock.grupo, savedLock.equipo),
+              penalizacionPts:
+                typeof serverPen === 'number'
+                  ? serverPen
+                  : getLocalTeamPenalty(savedLock.grupo, savedLock.equipo),
+              teamReinicios: srv.ok && srv.teamState ? srv.teamState.reinicios : undefined,
               source: 'sheets',
             });
           }
@@ -996,7 +1186,14 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, user?.rol, user?.source, returnableProfSession, destroyInvalidatedStudentSession]);
+  }, [
+    user?.id,
+    user?.rol,
+    user?.source,
+    returnableProfSession,
+    destroyInvalidatedStudentSession,
+    resetLocalTeamAfterTeacherReset,
+  ]);
 
   const syncFromSheetsRef = useRef(syncFromSheets);
   syncFromSheetsRef.current = syncFromSheets;
@@ -1055,13 +1252,31 @@ export default function App() {
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
-        const srv = await fetchServerStatus();
+        const activeTeam = (user.equipo || studentTeam || '').trim();
+        const activeGroup = (user.grupo || user.usuario || '').trim();
+        const srv = await fetchServerStatus(
+          activeGroup && activeTeam ? { grupo: activeGroup, equipo: activeTeam } : undefined
+        );
         if (
           srv.ok &&
           (srv.servidorActivo === false ||
             (user.serverEpoch && srv.serverEpoch && srv.serverEpoch !== user.serverEpoch))
         ) {
           destroyInvalidatedStudentSession();
+          return;
+        }
+        if (
+          srv.ok &&
+          srv.teamState &&
+          hasTeacherResetTeam(
+            srv.teamState,
+            user.teamReinicios,
+            pendingSyncRef.current,
+            activeGroup,
+            activeTeam
+          )
+        ) {
+          resetLocalTeamAfterTeacherReset(activeGroup, activeTeam, srv.teamState);
           return;
         }
         if (srv.ok && srv.uploadConfig) {
@@ -1090,7 +1305,14 @@ export default function App() {
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [user, destroyInvalidatedStudentSession]);
+  }, [
+    user,
+    studentTeam,
+    returnableProfSession,
+    destroyInvalidatedStudentSession,
+    hasTeacherResetTeam,
+    resetLocalTeamAfterTeacherReset,
+  ]);
 
   // Real-time WebSocket stream for instant forum threads, replies, reactions & moderation
   useEffect(() => {
@@ -1634,6 +1856,10 @@ export default function App() {
                             typeof res.penalizacionPts === 'number'
                               ? res.penalizacionPts
                               : prev.penalizacionPts,
+                          teamReinicios:
+                            typeof res.reinicios === 'number'
+                              ? res.reinicios
+                              : prev.teamReinicios,
                         }
                       : prev
                   );

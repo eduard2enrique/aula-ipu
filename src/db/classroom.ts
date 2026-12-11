@@ -1589,6 +1589,7 @@ export async function registerTeamSessionRecord(params: {
         registroVigente: true,
         fechaLimite: updated.fechaLimite,
         penalizacionPts: updated.penalizacionPts,
+        reinicios: updated.reinicios,
       };
     }
 
@@ -1629,6 +1630,7 @@ export async function registerTeamSessionRecord(params: {
         registroVigente: true,
         fechaLimite: reclaimed.fechaLimite,
         penalizacionPts: reclaimed.penalizacionPts,
+        reinicios: reclaimed.reinicios,
       };
     }
 
@@ -1656,6 +1658,7 @@ export async function registerTeamSessionRecord(params: {
       registroVigente: true,
       fechaLimite: created.fechaLimite,
       penalizacionPts: 0,
+      reinicios: 0,
     };
   } catch (error) {
     console.error('Database query failed in registerTeamSessionRecord:', error);
@@ -1732,22 +1735,88 @@ export async function resumeRegisteredTeamSessionRecord(params: {
       .where(eq(teamRegistry.id, existingTeamRow.id))
       .returning();
 
-    return {
-      ok: true,
-      id: String(updated.id),
-      actualizado: true,
-      continuandoProgreso: true,
-      registroVigente: true,
-      grupo: updated.grupo,
-      equipo: updated.equipo,
-      jefeEquipo: updated.jefeEquipo,
-      integrantes: updated.integrantes,
-      fechaLimite: updated.fechaLimite,
-      penalizacionPts: updated.penalizacionPts,
-    };
+      return {
+        ok: true,
+        id: String(updated.id),
+        actualizado: true,
+        continuandoProgreso: true,
+        registroVigente: true,
+        grupo: updated.grupo,
+        equipo: updated.equipo,
+        jefeEquipo: updated.jefeEquipo,
+        integrantes: updated.integrantes,
+        fechaLimite: updated.fechaLimite,
+        penalizacionPts: updated.penalizacionPts,
+        reinicios: updated.reinicios,
+      };
   } catch (error) {
     console.error('Database query failed in resumeRegisteredTeamSessionRecord:', error);
     throw new Error('No se pudo reanudar la sesión del equipo registrado.', { cause: error });
+  }
+}
+
+export async function getTeamStatusForResetCheck(
+  grupo: string,
+  equipo: string
+): Promise<{
+  exists: boolean;
+  registered: boolean;
+  reinicios: number;
+  penalizacionPts: number;
+  ultimoMotivoReinicio: string;
+}> {
+  try {
+    await ensureClassroomInitialized();
+    const gNorm = compactNorm(grupo);
+    const eNorm = compactNorm(equipo);
+    if (!gNorm || !eNorm) {
+      return {
+        exists: false,
+        registered: false,
+        reinicios: 0,
+        penalizacionPts: 0,
+        ultimoMotivoReinicio: '',
+      };
+    }
+    const allRows = await db
+      .select({
+        grupo: teamRegistry.grupo,
+        equipo: teamRegistry.equipo,
+        jefeEquipo: teamRegistry.jefeEquipo,
+        reinicios: teamRegistry.reinicios,
+        penalizacionPts: teamRegistry.penalizacionPts,
+        ultimoMotivoReinicio: teamRegistry.ultimoMotivoReinicio,
+      })
+      .from(teamRegistry);
+
+    const row = allRows.find(
+      (r) => compactNorm(r.grupo) === gNorm && compactNorm(r.equipo) === eNorm
+    );
+    if (!row) {
+      return {
+        exists: false,
+        registered: false,
+        reinicios: 0,
+        penalizacionPts: 0,
+        ultimoMotivoReinicio: '',
+      };
+    }
+    return {
+      exists: true,
+      registered: Boolean(row.jefeEquipo && row.jefeEquipo.trim().length > 0),
+      reinicios: Number(row.reinicios || 0),
+      penalizacionPts: Number(row.penalizacionPts || 0),
+      ultimoMotivoReinicio: String(row.ultimoMotivoReinicio || ''),
+    };
+  } catch (error) {
+    console.error('Database query failed in getTeamStatusForResetCheck:', error);
+    return {
+      exists: false,
+      registered: false,
+      reinicios: 0,
+      penalizacionPts: 0,
+      ultimoMotivoReinicio: '',
+    };
   }
 }
 

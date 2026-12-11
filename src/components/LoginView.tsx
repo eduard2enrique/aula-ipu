@@ -33,6 +33,7 @@ import {
   ServerClosedError,
   authenticateProfessorWithGoogle,
   authenticateStudentGroupWithSheets,
+  consumeTeamResetNotice,
   fetchServerStatus,
   getLocalServerClosedFlag,
   getPrimaryLocalTeamLock,
@@ -197,6 +198,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   );
   const [checkingServerStatus, setCheckingServerStatus] = useState(false);
   const [serverWakeState, setServerWakeState] = useState<ServerWakeState>(() => getServerWakeStatus());
+  const [teamResetNotice, setTeamResetNotice] = useState<string | null>(() => consumeTeamResetNotice());
   const [activeSlide, setActiveSlide] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
@@ -562,6 +564,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               typeof resumeRes.penalizacionPts === 'number'
                 ? resumeRes.penalizacionPts
                 : session.penalizacionPts,
+            teamReinicios:
+              typeof resumeRes.reinicios === 'number' ? resumeRes.reinicios : undefined,
           });
           return;
         }
@@ -622,6 +626,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             typeof regRes.penalizacionPts === 'number'
               ? regRes.penalizacionPts
               : session.penalizacionPts,
+          teamReinicios:
+            typeof regRes.reinicios === 'number' ? regRes.reinicios : undefined,
         });
         return;
       } catch (err) {
@@ -1684,6 +1690,27 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           /* Clean, Modern School-Wide Public Landing for Aula IPU */
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10 space-y-10">
             {renderServerWakeNotice(false)}
+            {teamResetNotice && (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#B8DAFF] bg-[#EBF4FD] p-4 sm:p-5 flex items-start justify-between gap-3 text-xs text-[#0B4A85]"
+              >
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-[#0F6CBF]">
+                    Registro del equipo reiniciado por el docente
+                  </p>
+                  <p className="leading-relaxed">{teamResetNotice}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTeamResetNotice(null)}
+                  aria-label="Cerrar aviso"
+                  className="rounded-lg p-1.5 text-[#0F6CBF] hover:bg-white/70 shrink-0"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <PWAInstallBanner />
             {/* Server Closed Banner when the teacher closed student access */}
             {serverClosedForStudents && (

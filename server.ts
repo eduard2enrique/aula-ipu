@@ -35,6 +35,7 @@ import {
   getServerStatusConfig,
   getSubmissionsList,
   getTeamRegistryList,
+  getTeamStatusForResetCheck,
   gradeFinalProjectRecord,
   gradeSubmissionRecord,
   isProfessorUsingDefaultPassword,
@@ -381,10 +382,19 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get('/api/server/status', async (_req: Request, res: Response) => {
+  app.get('/api/server/status', async (req: Request, res: Response) => {
     try {
       const status = await getServerStatusConfig();
-      res.json({ ok: true, ...status, mode: appMode });
+      const grupo = String(req.query?.grupo || '').trim();
+      const equipo = String(req.query?.equipo || '').trim();
+      const teamState =
+        grupo && equipo ? await getTeamStatusForResetCheck(grupo, equipo) : undefined;
+      res.json({
+        ok: true,
+        ...status,
+        ...(teamState ? { teamState } : {}),
+        mode: appMode,
+      });
     } catch {
       res.status(500).json({ ok: false, error: 'No se pudo consultar el estado del aula.' });
     }
