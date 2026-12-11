@@ -33,7 +33,7 @@ import type {
   UserRole,
 } from '../types/moodle.ts';
 
-const DEFAULT_SERVER_VERSION = 'pg-v2.9';
+const DEFAULT_SERVER_VERSION = 'pg-v2.10';
 const DEFAULT_DEADLINE_LABEL = 'Fin del período académico';
 const ALLOWED_GROUPS = ['12mo 1', '12mo 2', '12mo 3', '12mo 4'] as const;
 
