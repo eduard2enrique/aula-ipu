@@ -482,7 +482,7 @@ export const FinalProjectSection: React.FC<FinalProjectSectionProps> = ({
           </div>
 
           <a
-            href="./assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf"
+            href="./docs/guia_proyecto_final_12mo.pdf"
             target="_blank"
             rel="noopener noreferrer"
             download="Proyecto_Final_Informatica_12mo.pdf"

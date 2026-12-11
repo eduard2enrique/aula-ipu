@@ -406,7 +406,7 @@ export const CYBERSECURITY_COURSE: Course = {
       titulo: 'Orientaciones Oficiales · Proyecto Final Teórico-Práctico (12mo)',
       descripcion:
         'Guía oficial del proyecto "Moodle: plataforma de teleformación" (100 pts totales: Informe 40 + Exposición oral 60; Pregunta 4 = 20 pts en Moodle).',
-      url: './assets/aistudio/trabajo_final_inform_tica_12mo_grado_1d4433c6.pdf',
+      url: './docs/guia_proyecto_final_12mo.pdf',
       origen: 'enlace',
       tamano: 'PDF Oficial',
       fecha: 'Curso 2025-2026',

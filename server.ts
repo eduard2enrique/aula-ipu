@@ -184,6 +184,7 @@ function enforceModeRole(appMode: ServerAppMode, rol: 'profesor' | 'estudiante' 
 async function startServer(): Promise<void> {
   const appMode = getServerAppMode();
   const app = express();
+  app.disable('x-powered-by');
   const httpServer = http.createServer(app);
   const forumWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
@@ -1631,6 +1632,9 @@ self.addEventListener('activate', (event) => {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    app.use('/assets/aistudio', (_req: Request, res: Response) => {
+      res.status(404).end();
+    });
     app.use(
       express.static(distPath, {
         setHeaders(res, filePath) {

@@ -150,6 +150,10 @@ export default defineConfig(({ command }) => {
           if (error) return;
           const distDir = path.resolve(__dirname, 'dist');
           if (fs.existsSync(distDir)) {
+            const internalAssetsDir = path.join(distDir, 'assets', 'aistudio');
+            if (fs.existsSync(internalAssetsDir)) {
+              fs.rmSync(internalAssetsDir, { recursive: true, force: true });
+            }
             fs.writeFileSync(
               path.join(distDir, 'version.json'),
               JSON.stringify(
@@ -177,8 +181,7 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
           globIgnores: [
-            '**/assets/aistudio/*.png',
-            '**/assets/aistudio/*.gs',
+            '**/assets/aistudio/**',
             '**/version.json',
             '**/src/assets/**',
             '**/pwa-192x192.png',
