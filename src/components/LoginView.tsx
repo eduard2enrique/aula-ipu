@@ -52,7 +52,7 @@ import {
 } from '../services/appsScriptApi';
 import { useAuth } from '../context/AuthContext';
 import type { GradeLevelId, UserSession } from '../types/moodle';
-import { PWAInstallButton } from './PWAInstallButton';
+import { PWAInstallBanner, PWAInstallButton } from './PWAInstallButton';
 import { ProfessorLogo } from './ProfessorLogo';
 import { ModernSelect } from './ModernSelect';
 import schoolHeroCover from '../assets/images/ipu_school_cover_1796249442790.jpg';
@@ -1382,7 +1382,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <PWAInstallButton variant="icon" />
+              <PWAInstallButton variant="header" />
             </div>
           </div>
         </header>
@@ -1454,7 +1454,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 </nav>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <PWAInstallButton variant="icon" />
+                  <PWAInstallButton variant="hero" />
                   <button
                     type="button"
                     onClick={() => openStudentModal()}
@@ -1591,6 +1591,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           /* Admin Console Direct Workspace (unchanged direct access for teacher) */
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-9 space-y-5">
             {renderServerWakeNotice(false)}
+            <PWAInstallBanner compact />
             <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
               <section className="order-2 lg:order-1 lg:col-span-6 space-y-5">
                 <div className="rounded-2xl border border-[#DEE2E6] bg-white p-5 sm:p-6 space-y-5">
@@ -1683,6 +1684,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           /* Clean, Modern School-Wide Public Landing for Aula IPU */
           <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10 space-y-10">
             {renderServerWakeNotice(false)}
+            <PWAInstallBanner />
             {/* Server Closed Banner when the teacher closed student access */}
             {serverClosedForStudents && (
               <div

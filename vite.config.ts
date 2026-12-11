@@ -47,6 +47,8 @@ export default defineConfig(({ command }) => {
     theme_color: '#FFFFFF',
     background_color: '#F8F9FA',
     display: 'standalone' as const,
+    display_override: ['standalone', 'minimal-ui'] as ('standalone' | 'minimal-ui')[],
+    prefer_related_applications: false,
     orientation: 'portrait-primary' as const,
     start_url: './',
     scope: './',

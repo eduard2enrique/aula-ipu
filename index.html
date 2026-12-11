@@ -41,6 +41,30 @@
       (function () {
         window.__AULA_MOUNTED__ = false;
         window.__AULA_MANUAL_RELOAD__ = false;
+        window.__AULA_DEFERRED_PWA_PROMPT__ = null;
+        window.__AULA_PWA_INSTALLED__ =
+          (typeof window.matchMedia === 'function' &&
+            window.matchMedia('(display-mode: standalone)').matches) ||
+          window.navigator.standalone === true ||
+          (typeof document.referrer === 'string' &&
+            document.referrer.indexOf('android-app://') === 0);
+
+        window.addEventListener('beforeinstallprompt', function (ev) {
+          ev.preventDefault();
+          window.__AULA_DEFERRED_PWA_PROMPT__ = ev;
+          try {
+            window.dispatchEvent(new CustomEvent('aula:pwa-prompt-ready'));
+          } catch (e) {}
+        });
+
+        window.addEventListener('appinstalled', function () {
+          window.__AULA_PWA_INSTALLED__ = true;
+          window.__AULA_DEFERRED_PWA_PROMPT__ = null;
+          try {
+            window.dispatchEvent(new CustomEvent('aula:pwa-installed'));
+          } catch (e) {}
+        });
+
         var bootFailed = false;
 
         function clearRecoveryFlags() {

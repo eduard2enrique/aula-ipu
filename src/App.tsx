@@ -100,7 +100,7 @@ import type {
 import { ALLOW_ADMIN_UI, IS_ADMIN_ONLY, IS_STUDENT_ONLY, STORAGE_NS } from './config/appMode';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { PWAInstallButton } from './components/PWAInstallButton';
+import { PWAInstallBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { ProfessorLogo } from './components/ProfessorLogo';
 import { LessonDiagram } from './components/LessonDiagram';
 import { QuizPlayer } from './components/QuizPlayer';
@@ -2894,6 +2894,7 @@ export default function App() {
 
       {/* Main Container */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:py-8">
+        <PWAInstallBanner compact />
         {justUpdatedVer && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
             <span>
